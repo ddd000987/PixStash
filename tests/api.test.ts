@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import {
+  fetchWorkSnapshot,
+  mapWorkBody,
+  partialWorkSnapshot,
+  type PixivIllustBody,
+} from '../src/lib/pixiv/api';
+
+const sampleBody: PixivIllustBody = {
+  illustId: '12345678',
+  illustTitle: 'Sunset Over Harbor',
+  userId: '999',
+  userName: 'ArtistA',
+  tags: {
+    tags: [{ tag: 'landscape' }, { tag: 'sunset' }],
+  },
+  xRestrict: 0,
+  aiType: 1,
+  illustType: 0,
+  pageCount: 3,
+  width: 1920,
+  height: 1080,
+  createDate: '2026-11-20T10:00:00+00:00',
+  urls: {
+    mini: 'https://i.pximg.net/c/48x48/12345678_p0_square1200.jpg',
+    thumb: 'https://i.pximg.net/c/250x250/12345678_p0_square1200.jpg',
+    small: 'https://i.pximg.net/c/540x540/12345678_p0_master1200.jpg',
+    regular: 'https://i.pximg.net/img-master/12345678_p0_master1200.jpg',
+    original: 'https://i.pximg.net/img-original/12345678_p0.png',
+  },
+};
+
+describe('mapWorkBody', () => {
+  it('maps a realistic Pixiv ajax body', () => {
+    const snap = mapWorkBody(sampleBody, 1700000000000);
+    expect(snap).toEqual({
+      title: 'Sunset Over Harbor',
+      userId: '999',
+      userName: 'ArtistA',
+      tags: ['landscape', 'sunset'],
+      xRestrict: 0,
+      aiType: 1,
+      illustType: 0,
+      pageCount: 3,
+      width: 1920,
+      height: 1080,
+      createDate: '2026-11-20T10:00:00+00:00',
+      thumbUrl: 'https://i.pximg.net/c/540x540/12345678_p0_master1200.jpg',
+      fetchedAt: 1700000000000,
+    });
+  });
+
+  it('handles null urls gracefully', () => {
+    const bodyWithNullUrls: PixivIllustBody = {
+      ...sampleBody,
+      xRestrict: 1,
+      urls: {
+        mini: null,
+        thumb: null,
+        small: null,
+        regular: null,
+        original: null,
+      },
+    };
+    const snap = mapWorkBody(bodyWithNullUrls, 100);
+    expect(snap.thumbUrl).toBe('');
+    expect(snap.xRestrict).toBe(1);
+
+    const bodyFallbackThumb: PixivIllustBody = {
+      ...sampleBody,
+      urls: {
+        small: null,
+        thumb: 'https://i.pximg.net/c/250x250/12345678_p0_square1200.jpg',
+        mini: 'https://i.pximg.net/c/48x48/12345678_p0_square1200.jpg',
+      },
+    };
+    expect(mapWorkBody(bodyFallbackThumb, 100).thumbUrl).toBe(
+      'https://i.pximg.net/c/250x250/12345678_p0_square1200.jpg',
+    );
+  });
+});
+
+describe('partialWorkSnapshot', () => {
+  it('returns an empty zeroed snapshot', () => {
+    expect(partialWorkSnapshot('123', 42)).toEqual({
+      title: '',
+      userId: '',
+      userName: '',
+      tags: [],
+      xRestrict: 0,
+      aiType: 0,
+      illustType: 0,
+      pageCount: 0,
+      width: 0,
+      height: 0,
+      createDate: '',
+      thumbUrl: '',
+      fetchedAt: 42,
+    });
+  });
+});
+
+describe('fetchWorkSnapshot', () => {
+  it('fetches with credentials and maps the body', async () => {
+    let calledUrl = '';
+    let calledInit: RequestInit | undefined;
+    const fakeFetch: typeof fetch = async (input, init) => {
+      calledUrl = String(input);
+      calledInit = init;
+      return new Response(
+        JSON.stringify({ error: false, message: '', body: sampleBody }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const snap = await fetchWorkSnapshot('12345678', fakeFetch);
+    expect(calledUrl).toBe('https://www.pixiv.net/ajax/illust/12345678');
+    expect(calledInit?.credentials).toBe('include');
+    expect(snap.title).toBe('Sunset Over Harbor');
+  });
+
+  it('throws the Pixiv error message when error is true', async () => {
+    const fakeFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          error: true,
+          message: 'Work has been deleted or the ID does not exist.',
+          body: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    await expect(fetchWorkSnapshot('12345678', fakeFetch)).rejects.toThrow(
+      'Work has been deleted or the ID does not exist.',
+    );
+  });
+
+  it('throws on non-ok HTTP status', async () => {
+    const fakeFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({ error: true, message: 'Forbidden', body: [] }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    await expect(fetchWorkSnapshot('12345678', fakeFetch)).rejects.toThrow(
+      'Forbidden',
+    );
+  });
+});

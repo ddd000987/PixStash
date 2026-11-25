@@ -1,0 +1,94 @@
+export type LanguageSetting = 'auto' | 'en' | 'zh-TW';
+
+export interface HotkeySettings {
+  stash: string;
+  stashWithPicker: string;
+  stashWork: string;
+  stashUser: string;
+  toggleFollow: string;
+}
+
+export interface Settings {
+  language: LanguageSetting;
+  hotkeys: HotkeySettings;
+  cacheThumbnails: boolean;
+  requestGapMs: number;
+  showStashedMarkers: boolean;
+  showPbdBadge: boolean;
+  blurR18: boolean;
+}
+
+export type SettingsPatch = Partial<Omit<Settings, 'hotkeys'>> & {
+  hotkeys?: Partial<HotkeySettings>;
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  language: 'auto',
+  hotkeys: {
+    stash: 'S',
+    stashWithPicker: 'Shift+S',
+    stashWork: 'Shift+W',
+    stashUser: 'Shift+A',
+    toggleFollow: 'Shift+F',
+  },
+  cacheThumbnails: true,
+  requestGapMs: 1000,
+  showStashedMarkers: true,
+  showPbdBadge: true,
+  blurR18: false,
+};
+
+const STORAGE_KEY = 'settings';
+
+function mergeSettings(raw: unknown): Settings {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...DEFAULT_SETTINGS,
+      hotkeys: { ...DEFAULT_SETTINGS.hotkeys },
+    };
+  }
+  const obj = raw as SettingsPatch;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...obj,
+    hotkeys: {
+      ...DEFAULT_SETTINGS.hotkeys,
+      ...(obj.hotkeys ?? {}),
+    },
+  };
+}
+
+export async function getSettings(): Promise<Settings> {
+  const result = await browser.storage.local.get(STORAGE_KEY);
+  return mergeSettings(result[STORAGE_KEY]);
+}
+
+export async function setSettings(patch: SettingsPatch): Promise<Settings> {
+  const current = await getSettings();
+  const next: Settings = {
+    ...current,
+    ...patch,
+    hotkeys: {
+      ...current.hotkeys,
+      ...(patch.hotkeys ?? {}),
+    },
+  };
+  await browser.storage.local.set({ [STORAGE_KEY]: next });
+  return next;
+}
+
+export function onSettingsChanged(cb: (settings: Settings) => void): () => void {
+  const listener = (
+    changes: Record<string, { newValue?: unknown }>,
+    areaName: string,
+  ) => {
+    if (areaName !== 'local') return;
+    const change = changes[STORAGE_KEY];
+    if (!change) return;
+    cb(mergeSettings(change.newValue));
+  };
+  browser.storage.onChanged.addListener(listener);
+  return () => {
+    browser.storage.onChanged.removeListener(listener);
+  };
+}

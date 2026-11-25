@@ -1,0 +1,302 @@
+# PixStash — Specification
+
+Status: draft v1 (2026-11-25). This document is the source of truth for product behavior. Change it before changing behavior.
+
+## 1. Overview
+
+PixStash is a Chrome / Edge extension that keeps a **private, local stash** of Pixiv content:
+
+- **Users** (authors)
+- **Works** (a whole illustration / manga post)
+- **Images** (a single page of a work, or an ugoira animation)
+
+Stashed items are organized into **folders**, and folders are organized into **categories**. A separate local **follow list** tracks authors and shows their new works. A standalone **library page** (an extension page, outside pixiv.net) shows everything. The whole library, or a single folder, can be exported to a file and imported back.
+
+PixStash works on its own, and also integrates with the hover preview of [PixivBatchDownloader](https://github.com/xuejianxianzun/PixivBatchDownloader) (PBD): while PBD previews page 4 of a work, pressing `S` stashes page 4.
+
+### Non-goals
+
+- **No writes to Pixiv.** PixStash never adds Pixiv bookmarks, never follows/unfollows on Pixiv, never sends `POST` requests to Pixiv.
+- No Firefox support.
+- No downloading of original images (that is PBD's job).
+- No cloud sync. Moving data between devices is done with export / import.
+
+## 2. Terminology
+
+| Term | Meaning |
+|---|---|
+| Item | One stashed user, work, or image |
+| Folder | Named container of items. An item can be in many folders |
+| Category | Named group of folders. A folder is in at most one category |
+| Unsorted | Built-in folder used by direct stashing. Cannot be deleted, has no category, can be renamed |
+| Follow | Entry in the local follow list. Independent from stashing a user |
+| Snapshot | Metadata copied from Pixiv at stash time, so the library works offline and survives deleted works |
+
+## 3. Platform and stack
+
+- Manifest V3, Chromium only (Chrome, Edge).
+- TypeScript, built with [WXT](https://wxt.dev).
+- Library page UI: Svelte (any light component framework is acceptable; decide in phase 1 and record here).
+- Storage: IndexedDB via Dexie, owned by the extension origin. Settings in `chrome.storage.local`.
+- Zip: `fflate`.
+- Permissions: `storage`, `unlimitedStorage`, `declarativeNetRequest`; host permissions `*://www.pixiv.net/*`, `*://i.pximg.net/*`.
+
+## 4. Architecture
+
+```
+pixiv.net tab                         extension origin
+┌──────────────────────┐   messages   ┌───────────────────────────┐
+│ content script       │ ───────────▶ │ background service worker │
+│  - target detection  │ ◀─────────── │  - only DB writer         │
+│  - PBD adapter       │  broadcasts  │  - metadata fetch         │
+│  - hotkeys, picker   │              │  - thumbnail cache        │
+│  - stashed markers   │              │  - import / export        │
+└──────────────────────┘              └─────────────┬─────────────┘
+                                                    │ Dexie (IndexedDB)
+                                      ┌─────────────┴─────────────┐
+                                      │ library.html (ext. page)  │
+                                      └───────────────────────────┘
+```
+
+- The background worker is the **only writer** to the database. Content scripts and the library page send typed messages (`stash`, `unstash`, `moveItems`, `createFolder`, `export`, `import`, ...).
+- After every write the background broadcasts `dbChanged { keys[] }` to all pixiv.net tabs and library pages, so markers and views refresh.
+- The library page may read Dexie directly for speed, but writes through the background.
+- Pixiv metadata is fetched with `GET` requests to Pixiv's public `ajax` endpoints, using the user's cookies (needed for R-18 works). Requests are queued with a minimum gap (default 1 s) to avoid rate limits.
+- Stash requests sent from a pixiv.net tab carry a snapshot fetched by the content script (same origin, so cookies always apply). The background fetches metadata itself only when there is no pixiv.net context (metadata refresh, following feed).
+- Images from `i.pximg.net` need `Referer: https://www.pixiv.net/`. A dynamic `declarativeNetRequest` rule, registered on install, sets this header for requests whose initiator is the extension.
+
+## 5. Data model
+
+```ts
+type ItemType = 'user' | 'work' | 'image'
+
+interface Item {
+  key: string              // 'user:{userId}' | 'work:{illustId}' | 'image:{illustId}:{page}'
+  type: ItemType
+  pixivId: string          // userId or illustId
+  page?: number            // image only, 0-based
+  isUgoira?: boolean       // image only
+  snapshot: WorkSnapshot | UserSnapshot
+  addedAt: number          // epoch ms
+  note?: string
+}
+
+interface WorkSnapshot {
+  title: string
+  userId: string
+  userName: string
+  tags: string[]
+  xRestrict: 0 | 1 | 2     // all ages / R-18 / R-18G
+  aiType: number           // 2 = AI generated
+  illustType: 0 | 1 | 2    // illust / manga / ugoira
+  pageCount: number
+  width: number            // of the stashed page when known, else page 0
+  height: number
+  createDate: string       // ISO
+  thumbUrl: string         // i.pximg.net URL of the stashed page (or page 0)
+  fetchedAt: number
+}
+
+interface UserSnapshot {
+  name: string
+  avatarUrl: string
+  comment?: string
+  fetchedAt: number
+}
+
+interface Category { id: string; name: string; order: number; createdAt: number }
+
+interface Folder {
+  id: string               // 'unsorted' for the built-in folder
+  name: string
+  categoryId: string | null
+  order: number
+  createdAt: number
+}
+
+interface FolderItem { folderId: string; itemKey: string; addedAt: number }
+
+interface Follow {
+  userId: string
+  snapshot: UserSnapshot
+  followedAt: number
+  lastCheckedAt?: number
+  lastSeenWorkId?: string  // highest work id the user has seen in the feed
+}
+
+interface Thumb { itemKey: string; blob: Blob; mime: string; savedAt: number }
+```
+
+Dexie stores and indexes:
+
+```
+items:       key, type, pixivId, addedAt, *snapshot.tags, snapshot.userId
+categories:  id, order
+folders:     id, categoryId, order
+folderItems: [folderId+itemKey], folderId, itemKey, addedAt
+follows:     userId, followedAt
+thumbs:      itemKey
+```
+
+Rules:
+
+- Items are unique by `key`. Stashing an existing item only adds missing folder memberships.
+- An item with no folder membership still exists and appears under **All**. Deleting from the library removes the item, its memberships, and its thumb.
+- A work and an image of the same work are separate items.
+- Deleting a category moves its folders to "no category". Deleting a folder removes its memberships, not the items.
+- Schema changes bump the Dexie version with a migration.
+
+## 6. Pixiv page features (content script)
+
+### 6.1 Target detection
+
+On each hotkey press, the target is resolved in this order:
+
+1. **PBD preview** — `#previewWorkWrap` exists and its computed `display` is not `none`. Parse the `src` of its `img` with `/\/(\d+)_p(\d+)[_.]/` → `illustId`, `page`. Ugoira is decided from fetched metadata (`illustType === 2`).
+2. **Hovered image on an artwork page** — the pointer is over an `img` from `i.pximg.net` whose URL matches the pattern above → that image.
+3. **Hovered thumbnail** — the pointer is inside an element containing a link to `/artworks/{id}` → that work.
+4. **Current page** — on `/artworks/{id}` → that work; on `/users/{id}` → that user (for user actions only).
+
+The PBD adapter lives in its own module and is feature-detected at runtime. If PBD's DOM changes, only this module changes. PixStash does not copy PBD code (PBD is GPL-3.0).
+
+### 6.2 Hotkeys
+
+Defaults, all rebindable in settings. Hotkeys are ignored while focus is in an `input`, `textarea`, or `contenteditable`.
+
+| Key | Action |
+|---|---|
+| `S` | Stash the target into **Unsorted**. Image when the target is an image, otherwise work |
+| `Shift+S` | Same target, open the folder picker |
+| `Shift+W` | Stash the whole work of the target (even when the target is an image) |
+| `Shift+A` | Stash the author of the target, open the folder picker |
+| `Shift+F` | Toggle the author of the target in the follow list |
+
+PBD consumes `B C D V F L Esc`, arrow keys and `Space` without modifiers, and ignores keys with modifiers, so the defaults do not conflict. The listener is registered on `window` in the capture phase and calls `preventDefault` / `stopPropagation` only for keys it handles.
+
+### 6.3 Folder picker
+
+Small floating panel near the target:
+
+- Search box (focused), list of folders grouped by category, checkboxes for multi-folder selection.
+- Already-member folders are pre-checked; unchecking removes the membership.
+- "New folder" inline, with category selector.
+- `Enter` confirms, `Esc` closes. While the picker is open, PBD's preview must not close (PixStash stops propagation of `Esc` and keys typed in the picker).
+
+### 6.4 Feedback
+
+- Toast on every action: "Saved page 4 of *Title* to Unsorted", with **Change folder** and **Undo** buttons (5 s).
+- Toast when the item already existed: "Already in Unsorted".
+- Errors (metadata fetch failed, not logged in for R-18) are shown as toasts; the item is still saved with a partial snapshot and marked for refresh.
+
+### 6.5 Stashed markers
+
+- Thumbnails of stashed works get a small corner icon. When only some pages are stashed as images, it shows `3/10`.
+- When PBD previews a page that is stashed as an image, a small badge is shown next to the preview.
+- Markers update on `dbChanged` broadcasts. Thumbnails are found with a `MutationObserver` (Pixiv is an SPA).
+
+## 7. Library page
+
+Opened from the extension toolbar icon (`library.html`).
+
+- **Sidebar**: All, Unsorted, Users, Following (feed), then categories → folders tree, then "No category" folders. Drag to reorder folders and categories, drag folders between categories.
+- **Main grid**: thumbnail cards, virtualized. Card shows thumb, title, author, page badge (`p4`), ugoira / AI / R-18 flags. Click opens the work on Pixiv; image items open the work with that page.
+- **Filters**: type (user / work / image / ugoira), tags, author, AI, R-18, text search on title / author / tags. Sort by added time, created time.
+- **Selection**: multi-select (click, Shift-click, marquee), then add to folder, remove from folder, delete, export selection.
+- **Drag and drop** items onto sidebar folders to add membership (`Alt` to move instead of add).
+- **R-18 blur** toggle in the toolbar, remembered.
+- **Detail panel**: snapshot, note editor, folder memberships, "Refresh metadata".
+- Metadata refresh and the feed run from the background worker (with host permissions and cookies). If a request fails because the user is not logged in, the page says so.
+
+## 8. Following
+
+- The follow list is local and separate from stashed users. The same user can be both.
+- **Feed** (Following tab): when the tab is opened, fetch each followed user's work id list, newest first, queued with the request gap. Results stream in as they arrive.
+- New works = ids greater than `lastSeenWorkId`. Opening the feed shows new works first and a count per user; "Mark all seen" updates `lastSeenWorkId`.
+- No background polling. No badge on the toolbar icon.
+- Feed cards support the same stash actions as the grid.
+
+## 9. Import and export
+
+### 9.1 Format
+
+Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing `pixstash.json` and `thumbs/{encodedItemKey}.{ext}`.
+
+```json
+{
+  "format": "pixstash",
+  "version": 1,
+  "exportedAt": "2026-11-25T12:00:00Z",
+  "scope": { "type": "all" },
+  "categories": [],
+  "folders": [],
+  "items": [],
+  "folderItems": [],
+  "follows": []
+}
+```
+
+`scope` is `{ "type": "all" }`, `{ "type": "folders", "folderIds": [...] }`, or `{ "type": "selection" }`.
+
+- **Folder export** includes the folders, their categories (name only, for re-creation), their items and memberships. Follows are not included.
+- **Selection export** includes items only, no folders.
+- The exporter asks whether to include thumbnails (zip) or not (json).
+
+### 9.2 Import flow
+
+1. Pick a `.json` or `.zip`. Validate `format` and `version`; older versions are migrated, newer versions are rejected with a message.
+2. **Preview**: counts of new items, duplicate items (same `key`), new folders, folders whose name matches an existing folder in the same category, new categories, follows.
+3. **Choose** (no default; every import asks):
+   - Duplicate items: *merge* (keep existing snapshot, add memberships) / *overwrite* (replace snapshot and note) / *skip*.
+   - Same-name folders: *merge into existing* / *import as new* (`Name (2)`).
+   - Same-name categories: *merge* / *import as new*.
+4. Import runs in a single transaction. All folder and category ids are remapped; ids from the file are never reused. Thumbs from the zip are written only for items that were imported or overwritten.
+5. Show a summary.
+
+## 10. Settings
+
+Stored in `chrome.storage.local`, edited on the library page.
+
+| Setting | Default |
+|---|---|
+| Language | Follow system, fallback English |
+| Hotkeys | As in 6.2 |
+| Cache thumbnails locally | On |
+| Request gap (ms) | 1000 |
+| Show stashed markers on Pixiv | On |
+| Show PBD preview badge | On |
+| Blur R-18 in library | Off |
+
+## 11. Internationalization
+
+- All UI strings live in locale files `src/locales/{lang}.json`. Adding a language is adding one file.
+- Shipped: `en`, `zh-TW`.
+- Language is switchable at runtime on the library page; default follows `navigator.language`, fallback `en`. `chrome.i18n` is used only for the manifest name and description, because it cannot switch at runtime.
+- The content script reads the same locale files and the same language setting.
+
+## 12. Phases and acceptance criteria
+
+1. **Foundation**
+   - WXT project, Dexie schema, background message API, settings storage, i18n loader.
+   - `S` / `Shift+W` on a hovered thumbnail or artwork page stashes the work into Unsorted with a full snapshot; toast shown.
+   - A minimal library page lists all items.
+2. **PBD integration and Pixiv UI**
+   - With PBD installed, scrolling the preview to page 4 and pressing `S` stashes `image:{id}:3`. Works for ugoira (`isUgoira: true`).
+   - Without PBD, all non-preview paths still work.
+   - Folder picker, Undo / Change folder in toast, stashed markers incl. `3/10`, PBD preview badge.
+3. **Library page**
+   - Local thumbnail cache (setting on by default) with storage usage and "clear cache" in settings.
+   - Sidebar tree with CRUD and drag reorder, grid with virtualization (10 000 items scroll smoothly), filters, multi-select, drag to folder, detail panel, R-18 blur, settings page, language switch.
+4. **Import / export**
+   - Full, folder and selection export; json and zip.
+   - Import preview and conflict choices; round-trip test: export all → clear DB → import → identical data.
+5. **Following**
+   - `Shift+F`, follow list management, Following feed with streaming results and "Mark all seen".
+6. **Polish**
+   - Ugoira playback in the detail panel, `README.md` and `README.zh-TW.md`, store assets.
+
+## 13. Risks
+
+- **PBD DOM changes** (`#previewWorkWrap`, image URL pattern). Mitigation: isolated adapter, runtime detection, a test page fixture.
+- **Pixiv ajax changes or rate limits.** Mitigation: one fetch module, request queue with gap, partial snapshots with "needs refresh" flag.
+- **Pixiv cookies from the service worker** may not be sent in some browser configurations. Fallback: run metadata fetches through an open pixiv.net tab's content script.
+- **Storage size** with thumbnail cache. Mitigation: `unlimitedStorage`, cache small thumbnails only (~20–60 KB), show usage in settings with a "clear cache" button.

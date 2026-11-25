@@ -1,0 +1,59 @@
+import Dexie, { type Table } from 'dexie';
+import {
+  UNSORTED_FOLDER_ID,
+  type Category,
+  type Folder,
+  type FolderItem,
+  type Follow,
+  type Item,
+  type Thumb,
+} from './types';
+
+export class PixStashDB extends Dexie {
+  items!: Table<Item, string>;
+  categories!: Table<Category, string>;
+  folders!: Table<Folder, string>;
+  folderItems!: Table<FolderItem, [string, string]>;
+  follows!: Table<Follow, string>;
+  thumbs!: Table<Thumb, string>;
+
+  constructor(name = 'PixStashDB') {
+    super(name);
+    this.version(1).stores({
+      items: 'key, type, pixivId, addedAt, *snapshot.tags, snapshot.userId',
+      categories: 'id, order',
+      folders: 'id, categoryId, order',
+      folderItems: '[folderId+itemKey], folderId, itemKey, addedAt',
+      follows: 'userId, followedAt',
+      thumbs: 'itemKey',
+    });
+
+    this.on('populate', () => {
+      return ensureUnsortedFolder(this);
+    });
+  }
+}
+
+export async function ensureUnsortedFolder(database: PixStashDB): Promise<void> {
+  const existing = await database.folders.get(UNSORTED_FOLDER_ID);
+  if (existing) return;
+  try {
+    await database.folders.add({
+      id: UNSORTED_FOLDER_ID,
+      name: '',
+      categoryId: null,
+      order: 0,
+      createdAt: Date.now(),
+    });
+  } catch (err) {
+    if (
+      err instanceof Dexie.ConstraintError ||
+      (err as { name?: string } | null)?.name === 'ConstraintError'
+    ) {
+      return;
+    }
+    throw err;
+  }
+}
+
+export const db = new PixStashDB();

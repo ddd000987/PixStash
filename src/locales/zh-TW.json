@@ -1,0 +1,19 @@
+{
+  "folder.unsorted": "未整理",
+  "toast.saved": "已將「{title}」存到「{folder}」",
+  "toast.alreadyIn": "「{title}」已在「{folder}」中",
+  "toast.savedPartial": "已存到「{folder}」（無法載入作品資訊）",
+  "toast.error": "收藏失敗：{message}",
+  "toast.noTarget": "這裡沒有可收藏的內容",
+  "library.title": "PixStash 收藏庫",
+  "library.empty": "還沒有任何收藏。在 Pixiv 作品上按 S 即可收藏。",
+  "library.itemCount": "{count} 個項目",
+  "library.language": "語言",
+  "language.auto": "跟隨系統",
+  "language.en": "English",
+  "language.zh-TW": "繁體中文",
+  "type.user": "作者",
+  "type.work": "作品",
+  "type.image": "圖片",
+  "untitled": "無標題"
+}

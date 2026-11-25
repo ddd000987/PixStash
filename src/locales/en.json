@@ -1,0 +1,19 @@
+{
+  "folder.unsorted": "Unsorted",
+  "toast.saved": "Saved {title} to {folder}",
+  "toast.alreadyIn": "{title} is already in {folder}",
+  "toast.savedPartial": "Saved to {folder} (metadata could not be loaded)",
+  "toast.error": "Could not stash: {message}",
+  "toast.noTarget": "Nothing to stash here",
+  "library.title": "PixStash Library",
+  "library.empty": "No stashed items yet. Press S on a Pixiv artwork to stash it.",
+  "library.itemCount": "{count} items",
+  "library.language": "Language",
+  "language.auto": "Auto",
+  "language.en": "English",
+  "language.zh-TW": "繁體中文",
+  "type.user": "User",
+  "type.work": "Work",
+  "type.image": "Image",
+  "untitled": "Untitled"
+}
