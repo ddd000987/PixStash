@@ -52,6 +52,10 @@ PixStash works on its own, and it also fits in with [PixivBatchDownloader](https
 2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
 3. Click **Load unpacked** and select the unzipped folder.
 
+Keep the folder where it is: the browser loads PixStash from it every time it starts.
+
+**Updating.** Download and unzip the new release, replace the files in the old folder with the new ones, and click the reload button on PixStash's card in `chrome://extensions`. Your library is kept, because every release has the same extension id. Do not click **Remove** on PixStash: removing the extension deletes its library. Export a backup first if you are unsure.
+
 To build PixStash yourself instead, see [Development](#development).
 
 ## Quick start
@@ -138,7 +142,8 @@ Sign-in, sync and publishing need a Google OAuth client id. Put it in `.env.loca
 |---|---|
 | `npm run dev` | Start WXT in development mode |
 | `npm run build` | Build the extension into `.output/chrome-mv3` |
-| `npm run zip` | Package the built extension into a `.zip` file in `.output/` |
+| `npm run zip` | Package the built extension into a `.zip` file in `.output/` (the zip published on GitHub, with the fixed extension id) |
+| `npm run zip:store` | Same, without the manifest `key`, for uploading to the Chrome Web Store or Edge Add-ons |
 | `npm run check` | Run `svelte-check` and TypeScript type checking |
 | `npm test` | Run unit tests with Vitest |
 | `npm run assets` | Render the extension icons from `assets/icon.svg` and the store promo tile with headless Chrome |

@@ -442,7 +442,7 @@ Google Drive is the only provider. Drive access lives behind one module (`src/li
 - Reading public files (13.3, 13.6) needs **no Google Cloud project and no API key**; it uses Drive's direct download URL (13.2).
 - Sign-in, sync and publishing (phases 7–8) need a Google Cloud project with the Drive API enabled and an OAuth client, created once by the developer (see `docs/google-cloud-setup.md`). The client id is a build-time value `WXT_GOOGLE_CLIENT_ID` in `.env.local` (not committed; `.env.example` is). Without it, the sign-in features are hidden.
 - OAuth scope: **only `https://www.googleapis.com/auth/drive.file`**. It is a non-sensitive scope (no security assessment) and gives access only to files PixStash created. Broader Drive scopes are not used.
-- Sign-in uses `chrome.identity.launchWebAuthFlow` (works in Chrome and Edge; `getAuthToken` does not work in Edge). The redirect URI is `https://{extension-id}.chromiumapp.org/`, so the extension id must be stable (manifest `key` in development, the store id in release).
+- Sign-in uses `chrome.identity.launchWebAuthFlow` (works in Chrome and Edge; `getAuthToken` does not work in Edge). The redirect URI is `https://{extension-id}.chromiumapp.org/`, so the extension id must be stable (manifest `key` in development and GitHub builds, the store id in store builds).
 
 ### 13.2 Drive access
 
@@ -475,7 +475,7 @@ Modules: `src/lib/cloud/auth.ts` (sign-in, tokens), `driveApi.ts` (signed-in Dri
   - The access token and its expiry are kept in `chrome.storage.session` (gone when the browser closes). The account (`about.get`: e-mail, name) is kept in `chrome.storage.local`, so PixStash knows it is signed in.
   - An expired token is renewed silently (`interactive: false`, `prompt=none`, `login_hint` = the account e-mail). When that fails, sync stops with `authRequired` and Settings shows "Sign in again".
   - Sign out revokes the token (fire-and-forget), forgets the account and the sync state. Local data is kept.
-- **Stable extension id**: development builds (`wxt` dev mode) set a fixed manifest `key`, giving the id `faklnlahkkffdplfebfficecilaghgke`; its redirect URI must be registered on the OAuth client. Store builds use the store ids.
+- **Stable extension id**: development builds and the builds published on GitHub (`npm run build` / `npm run zip`) set a fixed manifest `key`, giving the id `faklnlahkkffdplfebfficecilaghgke`; its redirect URI must be registered on the OAuth client. The fixed id also keeps an unpacked install's data when it is replaced by a newer version. Store builds (`npm run zip:store`, `PIXSTASH_STORE_BUILD=1`) leave the key out and use the store ids, whose redirect URIs are registered as well.
 - **Remote file**: `library.json` in a Drive folder `PixStash`, both created by PixStash; the file is tagged `appProperties: { pixstash: "library" }`. A device finds it with `files.list` on that tag (with `drive.file` PixStash sees only its own files).
 - **Content**: an export file (8.1) of scope `all` without thumbnails. In phase 8 the file also has a top-level `cloud` object `{ publications: Publication[], subscriptions: SubscriptionRef[] }` (absent = both empty); they are merged like the other records, by `id`.
 - **Sync state** (Dexie table `syncState`, one record `library`): `{ fileId, remoteVersion, base, syncedAt }`, where `base` is the content after the last successful sync.

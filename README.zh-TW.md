@@ -52,6 +52,10 @@ PixStash 可以單獨使用，也能和 [PixivBatchDownloader](https://github.co
 2. 開啟 `chrome://extensions`（或 `edge://extensions`），開啟「**開發人員模式**」。
 3. 點選「**載入未封裝項目**」，選擇解壓縮後的資料夾。
 
+這個資料夾請留著不要刪，瀏覽器每次啟動都會從這裡載入 PixStash。
+
+**更新。** 下載並解壓縮新版後，用新檔案覆蓋舊資料夾裡的檔案，再到 `chrome://extensions` 按 PixStash 卡片上的重新載入按鈕。每一版的擴充功能 ID 都相同，所以收藏庫會保留。請不要按 PixStash 的「**移除**」：移除擴充功能會連收藏庫一起刪掉。不放心的話，先匯出一份備份。
+
 若想自行建置，請參閱[開發](#開發)。
 
 ## 快速上手
@@ -138,7 +142,8 @@ npm run build
 |---|---|
 | `npm run dev` | 以開發模式啟動 WXT |
 | `npm run build` | 建置擴充功能至 `.output/chrome-mv3` |
-| `npm run zip` | 將建置結果打包為 `.zip` 檔案並輸出至 `.output/` |
+| `npm run zip` | 將建置結果打包為 `.zip` 檔案並輸出至 `.output/`（發佈在 GitHub 的版本，擴充功能 ID 固定） |
+| `npm run zip:store` | 同上，但不含 manifest 的 `key`，用來上傳到 Chrome 線上應用程式商店或 Edge 附加元件 |
 | `npm run check` | 執行 `svelte-check` 與 TypeScript 型別檢查 |
 | `npm test` | 使用 Vitest 執行單元測試 |
 | `npm run assets` | 用無頭 Chrome 從 `assets/icon.svg` 產生擴充功能圖示，並產生商店宣傳圖 |
