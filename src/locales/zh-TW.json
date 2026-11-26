@@ -271,5 +271,14 @@
   "feed.badgeStashed": "已收藏",
   "feed.stash": "收藏",
   "feed.toastSavedUnsorted": "已存到「未整理」",
-  "feed.toastAlreadyInLibrary": "已在收藏庫中"
+  "feed.toastAlreadyInLibrary": "已在收藏庫中",
+  "sidebar.foldersSection": "分類與資料夾",
+  "sidebar.categoryLabel": "分類",
+  "sidebar.folderLabel": "資料夾",
+  "sidebar.categoryFolderCount": "{count} 個資料夾",
+  "detail.playUgoira": "播放動圖",
+  "detail.pauseUgoira": "暫停",
+  "detail.ugoiraLoading": "正在載入動圖…",
+  "detail.ugoiraFailed": "無法載入動圖",
+  "detail.ugoiraFrames": "{count} 個影格"
 }

@@ -10,7 +10,8 @@
     "zip": "wxt zip",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "assets": "node scripts/render-assets.mjs"
   },
   "dependencies": {
     "dexie": "^4.4.7",

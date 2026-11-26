@@ -9,6 +9,7 @@
     remoteThumbUrl,
   } from './helpers';
   import type { LibraryState } from './state.svelte';
+  import UgoiraPlayer from './UgoiraPlayer.svelte';
 
   let { app, item }: { app: LibraryState; item: Item } = $props();
 
@@ -236,7 +237,17 @@
       </dl>
     {:else}
       <div class="preview-box">
-        {#if thumbSrc}
+        {#if kind === 'ugoira'}
+          {#key item.key}
+            <UgoiraPlayer
+              {app}
+              illustId={item.pixivId}
+              posterSrc={thumbSrc ?? null}
+              alt={app.itemTitle(item)}
+              {blurred}
+            />
+          {/key}
+        {:else if thumbSrc}
           <img
             class="preview-img"
             class:blurred

@@ -27,6 +27,7 @@ import {
   userWorkIdsUrl,
   type GetJson,
 } from '../lib/pixiv/feed';
+import { parseUgoiraMeta, ugoiraMetaUrl } from '../lib/pixiv/ugoira';
 import { refreshItem, refreshItems } from '../lib/refresh';
 import {
   arrangeFolders,
@@ -529,6 +530,26 @@ export default defineBackground(() => {
             getJson,
             queue: requestQueue,
           });
+        }
+        case 'getUgoiraMeta': {
+          if (!/^\d+$/.test(msg.illustId)) {
+            return {
+              ok: false,
+              error: 'fetchFailed',
+              message: 'Invalid work id',
+            };
+          }
+          await settingsReady;
+          try {
+            const body = await requestQueue.run(() =>
+              getJson(ugoiraMetaUrl(msg.illustId)),
+            );
+            const meta = parseUgoiraMeta(body);
+            return { ok: true, meta };
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: 'fetchFailed', message };
+          }
         }
       }
     } catch (err) {

@@ -1,6 +1,7 @@
 // Message API between content scripts / extension pages and the background worker.
 // The background worker is the only writer to the database (docs/SPEC.md section 4).
 
+import type { UgoiraMeta } from './pixiv/ugoira';
 import type {
   Category,
   Folder,
@@ -320,6 +321,15 @@ export type FetchFeedWorksResult =
   | { ok: true; works: FeedWork[] }
   | ErrorResult;
 
+export interface GetUgoiraMetaRequest {
+  type: 'getUgoiraMeta';
+  illustId: string;
+}
+
+export type GetUgoiraMetaResult =
+  | { ok: true; meta: UgoiraMeta }
+  | ErrorResult;
+
 /** userId -> newest seen work id. lastSeenWorkId never moves backwards. */
 export interface MarkFollowsSeenRequest {
   type: 'markFollowsSeen';
@@ -383,6 +393,10 @@ export interface RequestMap {
     request: FetchFeedWorksRequest;
     response: FetchFeedWorksResult;
   };
+  getUgoiraMeta: {
+    request: GetUgoiraMetaRequest;
+    response: GetUgoiraMetaResult;
+  };
   markFollowsSeen: { request: MarkFollowsSeenRequest; response: OkResult };
 }
 
@@ -437,6 +451,7 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   restoreFollow: true,
   checkFollow: true,
   fetchFeedWorks: true,
+  getUgoiraMeta: true,
   markFollowsSeen: true,
 };
 

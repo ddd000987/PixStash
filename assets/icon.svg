@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1fa4ff"/>
+      <stop offset="1" stop-color="#4b5cf0"/>
+    </linearGradient>
+  </defs>
+  <!-- Background tile -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <!-- Back picture card -->
+  <rect x="30" y="22" width="62" height="50" rx="9" fill="#ffffff" fill-opacity="0.55" transform="rotate(-10 61 47)"/>
+  <!-- Front picture card -->
+  <rect x="36" y="28" width="62" height="50" rx="9" fill="#ffffff"/>
+  <circle cx="51" cy="43" r="6" fill="#4b5cf0"/>
+  <path d="M42 72 L60 52 L72 64 L80 56 L94 72 Z" fill="#1fa4ff"/>
+  <!-- Stash tray -->
+  <path d="M22 70 H40 L46 82 H82 L88 70 H106 V96 a10 10 0 0 1 -10 10 H32 a10 10 0 0 1 -10 -10 Z" fill="#ffffff"/>
+</svg>

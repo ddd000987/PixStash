@@ -204,7 +204,9 @@ Opened from the extension toolbar icon (`library.html`).
 - **Selection**: multi-select with Ctrl/Cmd-click, Shift-click, marquee on empty space, or a "Select" mode toggle in the toolbar where a plain click toggles selection, then add to folder, remove from folder, delete.
 - **Drag and drop** items onto sidebar folders to add membership (`Alt` to move instead of add).
 - **R-18 blur** toggle in the toolbar, remembered.
+- **Sidebar look**: categories and folders must be told apart at a glance. Categories are group headers (category icon, shaded band, folder count) and are never selectable; folders are rows with a folder icon hanging off a guide line under their category. A "Categories and folders" heading separates the tree from the fixed entries (All, Unsorted, Users, Following).
 - **Detail panel**: snapshot, note editor, folder memberships, "Refresh metadata".
+- **Ugoira playback**: ugoira items show a Play button on the preview. Pressing it asks the background for `/ajax/illust/{id}/ugoira_meta`, downloads the 600 px frame zip (`src`, not `originalSrc`) from `i.pximg.net`, and plays the frames in a loop with their delays; Play / Pause toggles. Frames live in memory only while the panel shows the item; nothing is stored.
 - Metadata refresh and the feed run from the background worker (with host permissions and cookies). If a request fails because the user is not logged in, the page says so.
 
 ## 8. Following
@@ -332,6 +334,8 @@ Stored in `chrome.storage.local`, edited on the library page.
    - The `Shift+F` hotkey is rebindable and included in the duplicate check.
 6. **Polish**
    - Ugoira playback in the detail panel, `README.md` and `README.zh-TW.md`, store assets.
+   - Store assets: extension icons (16, 32, 48, 128 px) in `src/public/icon/`, generated from `assets/icon.svg` by `npm run assets` (headless Chrome); a 440×280 small promo tile and the store listing text (English and Traditional Chinese) in `assets/store/`. Screenshots (1280×800) are taken by hand from a real library.
+   - Sidebar makes categories and folders visually distinct.
 
 ## 13. Risks
 

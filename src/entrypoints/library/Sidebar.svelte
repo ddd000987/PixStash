@@ -462,6 +462,128 @@
 
 <svelte:window onclick={onWindowClick} ondragend={clearDragState} />
 
+{#snippet iconAll()}
+  <svg
+    class="nav-icon"
+    width="14"
+    height="14"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1" />
+    <rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1" />
+    <rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1" />
+    <rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1" />
+  </svg>
+{/snippet}
+
+{#snippet iconInbox()}
+  <svg
+    class="nav-icon"
+    width="14"
+    height="14"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M2.5 9.5 4 3.5h8l1.5 6v3A1.5 1.5 0 0 1 12 14H4a1.5 1.5 0 0 1-1.5-1.5v-3Z" />
+    <path d="M2.5 9.5h3l1 1.75h3l1-1.75h3" />
+  </svg>
+{/snippet}
+
+{#snippet iconUsers()}
+  <svg
+    class="nav-icon"
+    width="14"
+    height="14"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="6.2" cy="5.2" r="2.2" />
+    <path d="M2 13.2c.4-2.1 2-3.4 4.2-3.4s3.8 1.3 4.2 3.4" />
+    <circle cx="11.3" cy="5.8" r="1.6" />
+    <path d="M11.3 9.8c1.4 0 2.5.9 2.9 2.4" />
+  </svg>
+{/snippet}
+
+{#snippet iconFollowing()}
+  <svg
+    class="nav-icon"
+    width="14"
+    height="14"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M8 2.2 9.8 5.9l4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6L8 2.2Z" />
+  </svg>
+{/snippet}
+
+{#snippet iconCategory(dashed = false)}
+  <svg
+    class="group-icon"
+    width="14"
+    height="14"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path
+      d="M8 2.2 14 5.5 8 8.8 2 5.5 8 2.2Z"
+      stroke-dasharray={dashed ? '2 1.8' : undefined}
+    />
+    <path
+      d="M2 8.5 8 11.8 14 8.5"
+      stroke-dasharray={dashed ? '2 1.8' : undefined}
+    />
+    <path
+      d="M2 11.5 8 14.5 14 11.5"
+      stroke-dasharray={dashed ? '2 1.8' : undefined}
+    />
+  </svg>
+{/snippet}
+
+{#snippet iconFolder()}
+  <svg
+    class="nav-icon"
+    width="14"
+    height="14"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path
+      d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8a1 1 0 0 1 .78.38l.84 1.04a1 1 0 0 0 .78.38h3.8A1.5 1.5 0 0 1 14 6.3v5.7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5Z"
+    />
+  </svg>
+{/snippet}
+
 <aside class="sidebar">
   <div class="brand">
     <h1 class="brand-title">{app.tr('library.title')}</h1>
@@ -475,6 +597,7 @@
         class:active={!app.settingsOpen && app.view.kind === 'all'}
         onclick={() => app.setView({ kind: 'all' })}
       >
+        {@render iconAll()}
         <span class="nav-label">{app.tr('sidebar.all')}</span>
         <span class="nav-count">{app.items.length}</span>
       </button>
@@ -494,6 +617,7 @@
           ondragleave={() => onFolderDragLeave(UNSORTED_FOLDER_ID)}
           ondrop={(ev) => void onFolderDrop(ev, unsorted, false)}
         >
+          {@render iconInbox()}
           <span class="nav-label">{app.folderDisplayName(unsorted)}</span>
           <span class="nav-count">{folderCount(UNSORTED_FOLDER_ID)}</span>
         </button>
@@ -505,6 +629,7 @@
         class:active={!app.settingsOpen && app.view.kind === 'users'}
         onclick={() => app.setView({ kind: 'users' })}
       >
+        {@render iconUsers()}
         <span class="nav-label">{app.tr('sidebar.users')}</span>
         <span class="nav-count">{app.userCount}</span>
       </button>
@@ -515,6 +640,7 @@
         class:active={!app.settingsOpen && app.view.kind === 'following'}
         onclick={() => app.setView({ kind: 'following' })}
       >
+        {@render iconFollowing()}
         <span class="nav-label">{app.tr('sidebar.following')}</span>
         {#if app.feed.totalNew > 0}
           <span class="nav-badge">{app.feed.totalNew}</span>
@@ -525,6 +651,7 @@
     </div>
 
     <div class="section-bar">
+      <div class="section-heading">{app.tr('sidebar.foldersSection')}</div>
       <div class="section-bar-row">
         <button
           type="button"
@@ -586,6 +713,7 @@
           class="group-header"
           class:drop-highlight={folderDropTarget?.categoryId === cat.id &&
             folderDropTarget.position === 'into'}
+          title={app.tr('sidebar.categoryLabel') + ': ' + cat.name}
           draggable="true"
           ondragstart={(ev) => onCategoryDragStart(ev, cat)}
           ondragover={(ev) => onCategoryHeaderDragOver(ev, cat.id)}
@@ -610,8 +738,13 @@
               onclick={() => toggleCategory(cat.id)}
             >
               <span class="chevron" class:rotated={!isCollapsed}>▸</span>
-              <span class="group-name" title={cat.name}>{cat.name}</span>
+              {@render iconCategory()}
+              <span class="group-name">{cat.name}</span>
             </button>
+
+            <span class="group-count">
+              {app.tr('sidebar.categoryFolderCount', { count: catFolders.length })}
+            </span>
 
             <div class="menu-wrap">
               <button
@@ -726,7 +859,11 @@
                       onclick={() =>
                         app.setView({ kind: 'folder', id: folder.id })}
                     >
-                      <span class="nav-label" title={folder.name}>
+                      {@render iconFolder()}
+                      <span
+                        class="nav-label"
+                        title={app.tr('sidebar.folderLabel') + ': ' + folder.name}
+                      >
                         {folder.name}
                       </span>
                       <span class="nav-count">{folderCount(folder.id)}</span>
@@ -800,11 +937,20 @@
         class="group-header uncategorized"
         class:drop-highlight={folderDropTarget?.categoryId === null &&
           folderDropTarget.position === 'into'}
+        title={app.tr('sidebar.categoryLabel') + ': ' + app.tr('sidebar.noCategory')}
         ondragover={(ev) => onCategoryHeaderDragOver(ev, null)}
         ondragleave={() => onCategoryHeaderDragLeave(null)}
         ondrop={(ev) => void onCategoryHeaderDrop(ev, null)}
       >
-        <span class="group-name muted">{app.tr('sidebar.noCategory')}</span>
+        <div class="group-title">
+          {@render iconCategory(true)}
+          <span class="group-name muted">{app.tr('sidebar.noCategory')}</span>
+        </div>
+        <span class="group-count">
+          {app.tr('sidebar.categoryFolderCount', {
+            count: uncategorizedFolders.length,
+          })}
+        </span>
         <button
           type="button"
           class="icon-btn"
@@ -868,7 +1014,13 @@
                   class="folder-select"
                   onclick={() => app.setView({ kind: 'folder', id: folder.id })}
                 >
-                  <span class="nav-label" title={folder.name}>{folder.name}</span>
+                  {@render iconFolder()}
+                  <span
+                    class="nav-label"
+                    title={app.tr('sidebar.folderLabel') + ': ' + folder.name}
+                  >
+                    {folder.name}
+                  </span>
                   <span class="nav-count">{folderCount(folder.id)}</span>
                 </button>
                 <div class="menu-wrap">
@@ -976,9 +1128,19 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px 2px 4px;
-    margin-top: 4px;
+    padding: 10px 2px 4px;
+    margin-top: 6px;
     border-top: 1px solid var(--border);
+  }
+
+  .section-heading {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    padding: 0 4px;
+    user-select: none;
   }
 
   .section-bar-row {
@@ -1030,7 +1192,16 @@
   }
 
   .nav-item.indented {
-    padding: 2px 4px 2px 14px;
+    padding: 2px 4px 2px 4px;
+  }
+
+  .nav-icon {
+    flex-shrink: 0;
+    color: var(--text-muted);
+  }
+
+  .nav-item.active .nav-icon {
+    color: currentColor;
   }
 
   .nav-item:hover {
@@ -1086,7 +1257,7 @@
   }
 
   .group {
-    margin-top: 4px;
+    margin-top: 8px;
     position: relative;
   }
 
@@ -1098,10 +1269,14 @@
     padding: 4px 4px 4px 6px;
     border-radius: 6px;
     border: 1px solid transparent;
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
   }
 
   .group-header.uncategorized {
-    padding-left: 8px;
+    padding-left: 20px;
   }
 
   .group-toggle {
@@ -1114,19 +1289,33 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 12px;
-    font-weight: 600;
+    letter-spacing: inherit;
     padding: 2px 0;
     cursor: pointer;
     text-align: left;
   }
 
+  .group-title {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 0;
+  }
+
+  .group-icon {
+    flex-shrink: 0;
+    color: var(--text-muted);
+  }
+
   .chevron {
     display: inline-block;
-    width: 12px;
+    width: 10px;
     font-size: 11px;
     transition: transform 120ms ease;
     color: var(--text-muted);
+    flex-shrink: 0;
   }
 
   .chevron.rotated {
@@ -1134,8 +1323,9 @@
   }
 
   .group-name {
-    font-size: 12px;
-    font-weight: 600;
+    font-size: inherit;
+    font-weight: inherit;
+    letter-spacing: inherit;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1143,12 +1333,27 @@
 
   .group-name.muted {
     color: var(--text-muted);
+    font-style: italic;
+  }
+
+  .group-count {
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: normal;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .folder-list {
     display: flex;
     flex-direction: column;
     gap: 1px;
+    margin-top: 2px;
+    margin-left: 26px;
+    padding-left: 5px;
+    border-left: 1px solid var(--border);
   }
 
   .folder-row {
@@ -1191,7 +1396,7 @@
   }
 
   .inline-row.indented {
-    padding-left: 16px;
+    padding: 2px 4px;
   }
 
   .inline-input {

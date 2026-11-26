@@ -271,5 +271,14 @@
   "feed.badgeStashed": "Stashed",
   "feed.stash": "Stash",
   "feed.toastSavedUnsorted": "Saved to Unsorted",
-  "feed.toastAlreadyInLibrary": "Already in the library"
+  "feed.toastAlreadyInLibrary": "Already in the library",
+  "sidebar.foldersSection": "Categories and folders",
+  "sidebar.categoryLabel": "Category",
+  "sidebar.folderLabel": "Folder",
+  "sidebar.categoryFolderCount": "{count} folders",
+  "detail.playUgoira": "Play animation",
+  "detail.pauseUgoira": "Pause",
+  "detail.ugoiraLoading": "Loading animation…",
+  "detail.ugoiraFailed": "Could not load the animation",
+  "detail.ugoiraFrames": "{count} frames"
 }
