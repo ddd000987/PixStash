@@ -151,7 +151,7 @@ describe('queryItems', () => {
   ];
   const index = buildMembershipIndex(folderItems);
 
-  it('filters by view (all, users, folder)', () => {
+  it('filters by view (all, users, works, images, folder)', () => {
     expect(
       queryItems(allItems, index, { kind: 'all' }, DEFAULT_FILTERS, 'addedDesc').map(
         (i) => i.key,
@@ -163,6 +163,18 @@ describe('queryItems', () => {
         (i) => i.key,
       ),
     ).toEqual([user1.key]);
+
+    expect(
+      queryItems(allItems, index, { kind: 'works' }, DEFAULT_FILTERS, 'addedDesc').map(
+        (i) => i.key,
+      ),
+    ).toEqual([workUgoira.key, work1.key]);
+
+    expect(
+      queryItems(allItems, index, { kind: 'images' }, DEFAULT_FILTERS, 'addedDesc').map(
+        (i) => i.key,
+      ),
+    ).toEqual([image1.key]);
 
     // Folder view sorts by membership addedAt, not item addedAt.
     expect(

@@ -199,15 +199,24 @@ Small floating panel near the target:
 
 Opened from the extension toolbar icon (`library.html`).
 
-- **Sidebar**: All, Unsorted, Users, Following (feed — appears in phase 5), then categories → folders tree, then "No category" folders. Drag to reorder folders and categories, drag folders between categories.
-- **Main grid**: thumbnail cards, virtualized. Card shows thumb, title, author, page badge (`p4`), ugoira / AI / R-18 flags. Click shows the item in the detail panel (it does not select); double-click (or middle-click) opens it on Pixiv; image items open the work.
+- **Sidebar**: All, Unsorted, Users, Works (ugoira works included), Images (single stashed pages), Following (feed — appears in phase 5), then categories → folders tree, then "No category" folders. Drag to reorder folders and categories, drag folders between categories.
+- **Main grid**: thumbnail cards, virtualized, under a heading with the current view's name and item count. Card shows thumb, title, author, the page count of a multi-page work (image items show no page number), a centred play mark for ugoira, AI / R-18 badges. Click shows the item in the detail panel (it does not select); double-click (or middle-click) opens it on Pixiv; image items open the work.
 - **Filters**: type (user / work / image / ugoira), tags, author, AI, R-18, text search on title / author / tags. Sort by added time, created time.
 - **Selection**: multi-select with Ctrl/Cmd-click, Shift-click, marquee on empty space, or a "Select" mode toggle in the toolbar where a plain click toggles selection, then add to folder, remove from folder, delete.
 - **Drag and drop** items onto sidebar folders to add membership (`Alt` to move instead of add).
 - **R-18 blur** toggle in the toolbar, remembered.
-- **Sidebar look**: categories and folders must be told apart at a glance. Categories are group headers (category icon, shaded band, folder count) and are never selectable; folders are rows with a folder icon hanging off a guide line under their category. A "Categories and folders" heading separates the tree from the fixed entries (All, Unsorted, Users, Following).
+- **Look**: content-first. The chrome stays neutral grey so the thumbnails carry the colour; one blue accent (`#0096fa`) marks navigation, active states and primary actions; red (`#ff4060`) is kept for the R-18 badge; the assertive orange-red is only for destructive actions. Buttons are oval, surfaces are separated by 1 px translucent borders rather than shadows (shadows only on hover and overlays), thumbnails have 8 px corners, text uses the system font stack at 14 / 22 px with weights 400 and 700 only. Light and dark themes follow the system. All tokens and shared component styles (buttons, fields, checkboxes, switches, menus, dialogs, badges, tags) live in `src/entrypoints/library/theme.css`; icons come from one `Icon.svelte` component.
+- **Sidebar look**: categories and folders must be told apart at a glance. Categories are group headers (chevron, category icon, folder count) and are never selectable; folders are rows with a folder icon hanging off a guide line under their category. A "Categories and folders" heading separates the tree from the fixed entries (All, Unsorted, Users, Works, Images, Following).
 - **Detail panel**: snapshot, note editor, folder memberships, "Refresh metadata".
 - **Ugoira playback**: ugoira items show a Play button on the preview. Pressing it asks the background for `/ajax/illust/{id}/ugoira_meta`, downloads the 600 px frame zip (`src`, not `originalSrc`) from `i.pximg.net`, and plays the frames in a loop with their delays; Play / Pause toggles. Frames live in memory only while the panel shows the item; nothing is stored.
+- **Hover preview**: resting the pointer on the thumbnail of a work or image card (library grid and feed cards) for 400 ms opens a floating window with the larger image. Setting "Preview works on hover", default on.
+  - Not shown for user cards, for cards that are blurred (R-18 blur on), while a mouse button is held, during a marquee or drag, or while a dialog is open.
+  - Image: the 1200 px "regular" image. A work starts at page 1; an image item shows only its own page. The URL is built from the stashed thumbnail URL (`regularPageUrl` in `src/lib/library/preview.ts`); multi-page works also ask the background for `/ajax/illust/{id}/pages` (`getWorkPages`, through the request queue, cached for the life of the page) for each page's URL and size. While the regular image loads, the cached thumbnail is shown stretched in its place.
+  - Multi-page works: the mouse wheel over the card flips pages (wrapping) while the window is open, instead of scrolling the grid. The next page is preloaded.
+  - Ugoira: the window plays the animation (same frame source as the detail panel) and shows the poster until the frames are ready.
+  - Placement: beside the thumbnail on the side with more room, 12 px away, vertically centred on it, kept 16 px inside the viewport; when neither side has 240 px, it is centred over the viewport. The image keeps its ratio and is never scaled up. The window never takes pointer events, so it cannot steal the hover.
+  - A caption bar under the image shows the page (`2 / 5`) for multi-page works, the pixel size, and "Scroll to flip" for multi-page works.
+  - Closes when the pointer leaves the card, on scroll, mouse down, window blur, Escape and view change. Fetch errors are silent; a failed image shows "Couldn't load preview" in the window.
 - Metadata refresh and the feed run from the background worker (with host permissions and cookies). If a request fails because the user is not logged in, the page says so.
 
 ## 8. Following
@@ -306,6 +315,7 @@ Stored in `chrome.storage.local`, edited on the library page.
 | Show stashed markers on Pixiv | On |
 | Show PBD preview badge | On |
 | Blur R-18 in library | Off |
+| Preview works on hover | On |
 
 ## 11. Internationalization
 

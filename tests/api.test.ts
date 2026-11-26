@@ -258,8 +258,8 @@ describe('fetchWorkPages', () => {
 
     const pages = await fetchWorkPages('123', fakeFetch);
     expect(pages).toEqual([
-      { width: 800, height: 600, small: 's0.jpg' },
-      { width: 1000, height: 1200, small: 's1.jpg' },
+      { width: 800, height: 600, small: 's0.jpg', regular: 'r0.jpg' },
+      { width: 1000, height: 1200, small: 's1.jpg', regular: 'r1.jpg' },
     ]);
   });
 });

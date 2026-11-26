@@ -8,6 +8,7 @@
     pixivUrl,
     remoteThumbUrl,
   } from './helpers';
+  import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
   import UgoiraPlayer from './UgoiraPlayer.svelte';
 
@@ -188,23 +189,42 @@
   }
 </script>
 
-<aside class="detail">
-  <div class="detail-header">
-    <span class="kind-pill">{app.tr(`type.${kind}`)}</span>
+{#snippet followButton()}
+  {#if followUserId}
     <button
       type="button"
-      class="close-btn"
+      class="btn btn-xs follow-btn"
+      class:btn-primary={!isFollowing}
+      disabled={followBusy}
+      onclick={() => void toggleFollow()}
+    >
+      {#if !isFollowing}
+        <Icon name="plus" size={12} />
+      {/if}
+      {isFollowing ? app.tr('detail.following') : app.tr('detail.followAuthor')}
+    </button>
+  {/if}
+{/snippet}
+
+<aside class="detail">
+  <div class="detail-header">
+    <span class="caption kind-label">{app.tr(`type.${kind}`)}</span>
+    <button
+      type="button"
+      class="icon-btn icon-btn-sm"
       aria-label={app.tr('detail.close')}
+      title={app.tr('detail.close')}
       onclick={() => app.closeDetail()}
     >
-      ×
+      <Icon name="close" size={18} />
     </button>
   </div>
 
   <div class="detail-body">
     {#if item.needsRefresh}
-      <div class="warning-box">
-        {app.tr('detail.needsRefreshWarning')}
+      <div class="banner banner-warning">
+        <Icon name="alert" class="banner-icon" />
+        <span>{app.tr('detail.needsRefreshWarning')}</span>
       </div>
     {/if}
 
@@ -215,14 +235,10 @@
         {:else}
           <div class="user-avatar placeholder"></div>
         {/if}
-        <a
-          class="title-link"
-          {href}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
+        <a class="title-link" {href} target="_blank" rel="noopener noreferrer">
           {app.itemTitle(item)}
         </a>
+        {@render followButton()}
       </div>
 
       {#if item.snapshot.comment}
@@ -260,35 +276,33 @@
       </div>
 
       <div class="heading">
-        <a
-          class="title-link"
-          {href}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
+        {#if item.snapshot.xRestrict > 0 || item.snapshot.aiType === 2}
+          <div class="flags-row">
+            {#if item.snapshot.xRestrict === 2}
+              <span class="badge badge-r18">{app.tr('badge.r18g')}</span>
+            {:else if item.snapshot.xRestrict === 1}
+              <span class="badge badge-r18">{app.tr('badge.r18')}</span>
+            {/if}
+            {#if item.snapshot.aiType === 2}
+              <span class="badge ai-badge">{app.tr('badge.ai')}</span>
+            {/if}
+          </div>
+        {/if}
+        <a class="title-link" {href} target="_blank" rel="noopener noreferrer">
           {app.itemTitle(item)}
         </a>
         {#if item.snapshot.userId}
-          <a
-            class="author-link"
-            href={pixivAuthorUrl(item.snapshot.userId)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {item.snapshot.userName || app.tr('unknownUser')}
-          </a>
-        {/if}
-      </div>
-
-      <div class="flags-row">
-        <span class="flag">{app.tr(`type.${kind}`)}</span>
-        {#if item.snapshot.aiType === 2}
-          <span class="flag flag-ai">{app.tr('badge.ai')}</span>
-        {/if}
-        {#if item.snapshot.xRestrict === 2}
-          <span class="flag flag-r18">{app.tr('badge.r18g')}</span>
-        {:else if item.snapshot.xRestrict === 1}
-          <span class="flag flag-r18">{app.tr('badge.r18')}</span>
+          <div class="author-row">
+            <a
+              class="author-link"
+              href={pixivAuthorUrl(item.snapshot.userId)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {item.snapshot.userName || app.tr('unknownUser')}
+            </a>
+            {@render followButton()}
+          </div>
         {/if}
       </div>
 
@@ -332,12 +346,8 @@
           <h3 class="section-title">{app.tr('detail.tags')}</h3>
           <div class="tags">
             {#each item.snapshot.tags as tag (tag)}
-              <button
-                type="button"
-                class="tag-btn"
-                onclick={() => app.addTagFilter(tag)}
-              >
-                #{tag}
+              <button type="button" class="tag" onclick={() => app.addTagFilter(tag)}>
+                {tag}
               </button>
             {/each}
           </div>
@@ -349,12 +359,15 @@
       <div class="section-header">
         <label class="section-title" for="detail-note">{app.tr('detail.note')}</label>
         {#if noteSavedVisible}
-          <span class="saved-badge">{app.tr('detail.noteSaved')}</span>
+          <span class="saved-badge">
+            <Icon name="check" size={12} />
+            {app.tr('detail.noteSaved')}
+          </span>
         {/if}
       </div>
       <textarea
         id="detail-note"
-        class="note-input"
+        class="textarea note-input"
         rows="3"
         placeholder={app.tr('detail.notePlaceholder')}
         value={noteDraft}
@@ -371,7 +384,7 @@
             <div class="folder-group-label">{group.label}</div>
           {/if}
           {#each group.folders as folder (folder.id)}
-            <label class="folder-check">
+            <label class="check-row folder-check">
               <input
                 type="checkbox"
                 checked={memberSet.has(folder.id)}
@@ -382,7 +395,7 @@
                     (ev.currentTarget as HTMLInputElement).checked,
                   )}
               />
-              <span>{app.folderDisplayName(folder)}</span>
+              <span class="folder-check-name">{app.folderDisplayName(folder)}</span>
             </label>
           {/each}
         {/each}
@@ -390,137 +403,92 @@
     </section>
 
     <div class="actions">
-      {#if followUserId}
-        <button
-          type="button"
-          class="action-btn"
-          class:following={isFollowing}
-          aria-pressed={isFollowing}
-          disabled={followBusy}
-          onclick={() => void toggleFollow()}
-        >
-          {isFollowing ? app.tr('detail.following') : app.tr('detail.followAuthor')}
-        </button>
-      {/if}
-
-      <button
-        type="button"
-        class="action-btn"
-        disabled={refreshing}
-        onclick={() => void refresh()}
-      >
-        {#if refreshing}
-          <span class="spinner" aria-hidden="true"></span>
-          {app.tr('detail.refreshing')}
-        {:else}
-          {app.tr('detail.refresh')}
-        {/if}
-      </button>
-
-      <a
-        class="action-btn"
-        {href}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
+      <a class="btn btn-sm btn-primary btn-block" {href} target="_blank" rel="noopener noreferrer">
+        <Icon name="external" />
         {app.tr('detail.openPixiv')}
       </a>
 
-      <button
-        type="button"
-        class="action-btn danger"
-        onclick={() => void deleteItem()}
-      >
-        {app.tr('detail.delete')}
-      </button>
+      <div class="actions-row">
+        <button
+          type="button"
+          class="btn btn-sm"
+          disabled={refreshing}
+          onclick={() => void refresh()}
+        >
+          {#if refreshing}
+            <span class="spinner" aria-hidden="true"></span>
+            {app.tr('detail.refreshing')}
+          {:else}
+            <Icon name="refresh" />
+            {app.tr('detail.refresh')}
+          {/if}
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-sm btn-danger-soft"
+          onclick={() => void deleteItem()}
+        >
+          <Icon name="trash" />
+          {app.tr('detail.delete')}
+        </button>
+      </div>
     </div>
   </div>
 </aside>
 
 <style>
   .detail {
-    width: 340px;
+    width: 360px;
     flex-shrink: 0;
-    background: var(--surface);
-    border-left: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     height: 100%;
     overflow: hidden;
+    background: var(--bg-canvas);
+    border-left: 1px solid var(--border);
   }
 
   .detail-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--border);
+    min-height: 56px;
+    padding: 0 12px 0 24px;
+    flex-shrink: 0;
   }
 
-  .kind-pill {
-    font-size: 11px;
-    font-weight: 600;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--surface-muted);
-    color: var(--text);
-  }
-
-  .close-btn {
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 20px;
-    line-height: 1;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .close-btn:hover {
-    background: var(--surface-muted);
-    color: var(--text);
+  .kind-label {
+    font-weight: 700;
   }
 
   .detail-body {
     flex: 1;
     overflow-y: auto;
-    padding: 12px;
+    padding: 0 24px 24px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-  }
-
-  .warning-box {
-    padding: 8px 10px;
-    border-radius: 6px;
-    background: rgba(245, 158, 11, 0.14);
-    border: 1px solid var(--warning);
-    font-size: 12px;
-    line-height: 1.4;
+    gap: 20px;
   }
 
   .preview-box {
     width: 100%;
-    max-height: 260px;
-    border-radius: 8px;
+    max-height: 320px;
     overflow: hidden;
-    background: var(--surface-muted);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
     display: flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
   }
 
   .preview-img {
-    width: 100%;
-    max-height: 260px;
-    object-fit: contain;
     display: block;
-    transition: filter 120ms ease;
+    width: 100%;
+    max-height: 320px;
+    object-fit: contain;
+    transition: filter var(--dur-fast) var(--ease-standard);
   }
 
   .preview-img.blurred {
@@ -530,60 +498,75 @@
 
   .preview-placeholder {
     width: 100%;
-    height: 180px;
-    background: var(--surface-muted);
+    height: 200px;
   }
 
   .user-preview {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
-    padding: 12px 0;
+    gap: 12px;
+    padding-top: 8px;
+    text-align: center;
   }
 
   .user-avatar {
-    width: 96px;
-    height: 96px;
+    width: 112px;
+    height: 112px;
     border-radius: 50%;
     object-fit: cover;
-    background: var(--surface-muted);
+    background: var(--bg-surface);
   }
 
   .heading {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 6px;
   }
 
   .title-link {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--text);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 26px;
+    color: var(--text-1);
     text-decoration: none;
     word-break: break-word;
   }
 
   .title-link:hover {
-    color: var(--accent);
     text-decoration: underline;
+  }
+
+  .author-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
   }
 
   .author-link {
-    font-size: 13px;
-    color: var(--text-muted);
+    min-width: 0;
+    font-size: 14px;
+    color: var(--text-2);
     text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .author-link:hover {
-    color: var(--accent);
+    color: var(--text-1);
     text-decoration: underline;
   }
 
+  .follow-btn {
+    flex-shrink: 0;
+  }
+
   .comment {
-    margin: 0;
-    font-size: 12.5px;
-    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text-2);
     white-space: pre-wrap;
     word-break: break-word;
   }
@@ -591,34 +574,22 @@
   .flags-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px;
+    gap: 4px;
   }
 
-  .flag {
-    font-size: 11px;
-    font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 4px;
-    background: var(--surface-muted);
-    color: var(--text);
-  }
-
-  .flag-r18 {
-    background: rgba(220, 38, 38, 0.16);
-    color: var(--danger);
-  }
-
-  .flag-ai {
-    background: rgba(124, 58, 237, 0.16);
-    color: #8b5cf6;
+  .ai-badge {
+    border-radius: var(--radius-sm);
+    background: var(--fill-hover);
+    color: var(--text-2);
   }
 
   .meta-list {
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
     font-size: 12px;
+    line-height: 20px;
   }
 
   .meta-row {
@@ -628,18 +599,20 @@
   }
 
   .meta-row dt {
-    color: var(--text-muted);
+    color: var(--text-3);
   }
 
   .meta-row dd {
     margin: 0;
+    color: var(--text-2);
     text-align: right;
+    font-variant-numeric: tabular-nums;
   }
 
   .section {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
   }
 
   .section-header {
@@ -649,138 +622,76 @@
   }
 
   .section-title {
-    margin: 0;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-muted);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 22px;
+    color: var(--text-1);
   }
 
   .saved-badge {
-    font-size: 11px;
-    color: var(--accent);
-    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--color-brand);
+    font-weight: 700;
   }
 
   .tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .tag-btn {
-    font: inherit;
-    font-size: 11.5px;
-    padding: 2px 7px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .tag-btn:hover {
-    border-color: var(--accent);
-    color: var(--accent);
+    gap: 6px;
   }
 
   .note-input {
-    width: 100%;
-    font: inherit;
-    font-size: 12.5px;
-    padding: 7px 9px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text);
-    resize: vertical;
+    font-size: 13px;
+    line-height: 20px;
   }
 
   .folder-checks {
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    max-height: 200px;
+    max-height: 240px;
     overflow-y: auto;
-    padding: 6px 8px;
-    border-radius: 6px;
+    padding: 4px 0;
+    border-radius: var(--radius-md);
     border: 1px solid var(--border);
-    background: var(--bg);
   }
 
   .folder-group-label {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-muted);
-    margin-top: 4px;
+    padding: 8px 12px 2px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 20px;
+    color: var(--text-3);
   }
 
   .folder-check {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12.5px;
-    cursor: pointer;
-    padding: 2px 0;
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .folder-check:hover {
+    background: var(--fill);
+  }
+
+  .folder-check-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .actions {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin-top: 4px;
+    gap: 8px;
   }
 
-  .action-btn {
-    font: inherit;
-    font-size: 12.5px;
-    font-weight: 500;
-    padding: 7px 12px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text);
-    text-align: center;
-    text-decoration: none;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-  }
-
-  .action-btn:hover:not(:disabled) {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-
-  .action-btn:disabled {
-    opacity: 0.65;
-    cursor: default;
-  }
-
-  .action-btn.danger {
-    color: var(--danger);
-    border-color: var(--danger);
-  }
-
-  .action-btn.following {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-
-  .spinner {
-    width: 12px;
-    height: 12px;
-    border: 2px solid currentColor;
-    border-top-color: transparent;
-    border-radius: 50%;
-    animation: spin 700ms linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
+  .actions-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
   }
 </style>

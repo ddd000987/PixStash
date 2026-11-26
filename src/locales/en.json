@@ -65,6 +65,8 @@
   "error.genericDetail": "Action failed: {message}",
   "sidebar.all": "All",
   "sidebar.users": "Users",
+  "sidebar.works": "Works",
+  "sidebar.images": "Images",
   "sidebar.noCategory": "No category",
   "sidebar.newCategory": "New category",
   "sidebar.newFolder": "New folder",
@@ -169,6 +171,7 @@
   "settings.showPbdBadge": "Show PBD preview badge",
   "settings.section.library": "Library",
   "settings.blurR18": "Blur R-18 thumbnails",
+  "settings.previewOnHover": "Preview works on hover",
   "dialog.confirm": "Confirm",
   "dialog.cancel": "Cancel",
   "dialog.delete": "Delete",
@@ -280,5 +283,7 @@
   "detail.pauseUgoira": "Pause",
   "detail.ugoiraLoading": "Loading animation…",
   "detail.ugoiraFailed": "Could not load the animation",
-  "detail.ugoiraFrames": "{count} frames"
+  "detail.ugoiraFrames": "{count} frames",
+  "preview.failed": "Couldn't load preview",
+  "preview.scrollHint": "Scroll to flip pages"
 }

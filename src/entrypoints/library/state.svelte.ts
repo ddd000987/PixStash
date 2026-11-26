@@ -48,6 +48,7 @@ import {
   type Item,
 } from '../../lib/types';
 import { FeedState } from './feed.svelte';
+import { PreviewState } from './preview.svelte';
 
 export interface ToastItem {
   id: number;
@@ -130,6 +131,7 @@ export class LibraryState {
   thumbVersion = $state<number>(0);
   readonly thumbLoader = createThumbLoader(db, { max: 800 });
   readonly feed = new FeedState(this);
+  readonly preview = new PreviewState(this);
 
   private nextToastId = 1;
   private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -157,9 +159,12 @@ export class LibraryState {
 
   readonly allAuthors = $derived(collectAuthors(this.items));
 
-  readonly userCount = $derived(
-    this.items.reduce((acc, item) => acc + (item.type === 'user' ? 1 : 0), 0),
-  );
+  /** Number of items of each type, for the sidebar. */
+  readonly typeCounts = $derived.by(() => {
+    const counts = { user: 0, work: 0, image: 0 };
+    for (const item of this.items) counts[item.type] += 1;
+    return counts;
+  });
 
   readonly unsortedFolder = $derived(
     this.folders.find((f) => f.id === UNSORTED_FOLDER_ID) ?? null,
@@ -168,6 +173,25 @@ export class LibraryState {
   readonly focusedItem = $derived(
     this.focusedKey ? (this.itemByKey.get(this.focusedKey) ?? null) : null,
   );
+
+  /** Heading for the current grid view. */
+  readonly viewTitle = $derived.by((): string => {
+    const view = this.view;
+    switch (view.kind) {
+      case 'all':
+        return this.tr('sidebar.all');
+      case 'users':
+        return this.tr('sidebar.users');
+      case 'works':
+        return this.tr('sidebar.works');
+      case 'images':
+        return this.tr('sidebar.images');
+      case 'following':
+        return this.tr('sidebar.following');
+      case 'folder':
+        return this.folderDisplayName(this.folders.find((f) => f.id === view.id));
+    }
+  });
 
   tr = (key: string, params?: Record<string, string | number>): string => {
     void this.activeLang;
@@ -291,6 +315,7 @@ export class LibraryState {
       () => subFollows.unsubscribe(),
       () => {
         alive = false;
+        this.preview.dispose();
         this.feed.dispose();
         this.thumbLoader.dispose();
         for (const timer of this.toastTimers.values()) {

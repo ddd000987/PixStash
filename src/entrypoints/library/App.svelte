@@ -5,6 +5,7 @@
   import ExportDialog from './ExportDialog.svelte';
   import FeedView from './FeedView.svelte';
   import Grid from './Grid.svelte';
+  import HoverPreview from './HoverPreview.svelte';
   import LibraryImportDialog from './LibraryImportDialog.svelte';
   import PartImportDialog from './PartImportDialog.svelte';
   import SettingsView from './SettingsView.svelte';
@@ -86,73 +87,9 @@
 <PartImportDialog {app} />
 <ExportDialog {app} />
 <Toasts {app} />
+<HoverPreview {app} />
 
 <style>
-  :global(:root) {
-    --bg: #f6f7f9;
-    --surface: #ffffff;
-    --surface-muted: #e5e7eb;
-    --text: #111827;
-    --text-muted: #6b7280;
-    --border: #e5e7eb;
-    --accent: #2563eb;
-    --accent-soft: rgba(37, 99, 235, 0.12);
-    --danger: #dc2626;
-    --warning: #d97706;
-    --badge-bg: rgba(17, 24, 39, 0.78);
-    --badge-text: #ffffff;
-    --toast-bg: #111827;
-    --toast-text: #ffffff;
-    --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :global(:root) {
-      --bg: #111318;
-      --surface: #1b1f27;
-      --surface-muted: #2a303c;
-      --text: #f3f4f6;
-      --text-muted: #9ca3af;
-      --border: #2d3340;
-      --accent: #60a5fa;
-      --accent-soft: rgba(96, 165, 250, 0.16);
-      --danger: #f87171;
-      --warning: #fbbf24;
-      --badge-bg: rgba(0, 0, 0, 0.76);
-      --badge-text: #f9fafb;
-      --toast-bg: #f3f4f6;
-      --toast-text: #111827;
-      --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-    }
-  }
-
-  :global(*),
-  :global(*::before),
-  :global(*::after) {
-    box-sizing: border-box;
-  }
-
-  :global(html),
-  :global(body),
-  :global(#app) {
-    height: 100%;
-    margin: 0;
-  }
-
-  :global(body) {
-    background: var(--bg);
-    color: var(--text);
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-      sans-serif;
-    line-height: 1.4;
-    overflow: hidden;
-  }
-
-  :global(:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
   .shell {
     display: flex;
     height: 100%;
@@ -167,15 +104,16 @@
     flex-direction: column;
     height: 100%;
     overflow: hidden;
+    background: var(--bg-canvas);
   }
 
   @media (max-width: 1120px) {
     .shell :global(.sidebar) {
-      width: 210px;
+      width: 216px;
     }
 
     .shell :global(.detail) {
-      width: 300px;
+      width: 320px;
     }
   }
 </style>

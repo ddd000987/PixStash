@@ -20,7 +20,11 @@ import {
   type FetchSnapshotInTabMessage,
   type FetchSnapshotInTabResult,
 } from '../lib/messages';
-import { fetchUserSnapshot } from '../lib/pixiv/api';
+import {
+  fetchUserSnapshot,
+  parseWorkPages,
+  workPagesUrl,
+} from '../lib/pixiv/api';
 import {
   parseUserWorkIds,
   pixivAjaxGet,
@@ -530,6 +534,25 @@ export default defineBackground(() => {
             getJson,
             queue: requestQueue,
           });
+        }
+        case 'getWorkPages': {
+          if (!/^d+$/.test(msg.illustId)) {
+            return {
+              ok: false,
+              error: 'fetchFailed',
+              message: 'Invalid work id',
+            };
+          }
+          await settingsReady;
+          try {
+            const body = await requestQueue.run(() =>
+              getJson(workPagesUrl(msg.illustId)),
+            );
+            return { ok: true, pages: parseWorkPages(body) };
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: 'fetchFailed', message };
+          }
         }
         case 'getUgoiraMeta': {
           if (!/^\d+$/.test(msg.illustId)) {

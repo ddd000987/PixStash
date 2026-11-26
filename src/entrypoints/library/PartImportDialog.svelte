@@ -213,6 +213,7 @@
 <dialog
   bind:this={dialogEl}
   class="dialog"
+  style="--dialog-width: 480px"
   oncancel={onCancel}
   onclick={onBackdropClick}
 >
@@ -291,7 +292,7 @@
               <div class="conflict-actions">
                 <button
                   type="button"
-                  class="btn btn-secondary"
+                  class="btn"
                   disabled={phase === 'importing'}
                   onclick={close}
                 >
@@ -312,7 +313,7 @@
                 <input
                   use:focusOnMount
                   type="text"
-                  class="rename-input"
+                  class="input rename-input"
                   class:invalid={activeNameError !== null}
                   disabled={phase === 'importing'}
                   bind:value={newName}
@@ -339,7 +340,7 @@
         <div class="dialog-actions">
           <button
             type="button"
-            class="btn btn-secondary"
+            class="btn"
             disabled={phase === 'importing'}
             onclick={close}
           >
@@ -375,7 +376,7 @@
         </p>
         <div class="dialog-actions">
           {#if summary.kind === 'folder' && createdFolder}
-            <button type="button" class="btn btn-secondary" onclick={close}>
+            <button type="button" class="btn" onclick={close}>
               {app.tr('dialog.close')}
             </button>
             <button
@@ -397,125 +398,42 @@
 </dialog>
 
 <style>
-  .dialog {
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--text);
-    max-width: 480px;
-    width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px);
-    overflow-y: auto;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
-  }
-
-  .dialog::backdrop {
-    background: rgba(0, 0, 0, 0.45);
-  }
-
-  .dialog-box {
-    padding: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .dialog-title {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-  }
-
-  .dialog-body {
-    margin: 0;
-    font-size: 13px;
-    color: var(--text-muted);
-    line-height: 1.5;
-  }
-
   .part-heading {
-    margin: 0;
-    font-size: 13.5px;
-    font-weight: 500;
-    line-height: 1.45;
-  }
-
-  .dialog-hint {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-muted);
-    line-height: 1.45;
-  }
-
-  .dialog-error {
-    margin: 0;
-    font-size: 13px;
-    color: var(--danger);
-    line-height: 1.5;
-  }
-
-  .dialog-detail {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-muted);
-    word-break: break-word;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 22px;
   }
 
   .counts {
-    margin: 0;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 13px;
-  }
-
-  .count-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .count-row dt {
-    color: var(--text-muted);
-  }
-
-  .count-row dd {
-    margin: 0;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .warn-line {
-    margin: 0;
-    font-size: 12.5px;
-    color: var(--warning);
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .conflict-box {
-    padding: 12px;
-    border-radius: 8px;
-    border: 1px solid var(--warning);
-    background: rgba(217, 119, 6, 0.08);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
+    padding: 16px;
+    border-radius: var(--radius-md);
+    background: var(--color-warning-tint);
   }
 
   .conflict-msg {
-    margin: 0;
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 1.45;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 22px;
   }
 
   .conflict-actions {
     display: flex;
     gap: 8px;
+  }
+
+  .conflict-actions .btn {
+    background: var(--bg-raised);
+  }
+
+  .conflict-actions .btn-primary {
+    background: var(--color-brand);
   }
 
   .rename-field {
@@ -526,66 +444,16 @@
 
   .rename-label {
     font-size: 12px;
-    font-weight: 600;
-    color: var(--text-muted);
+    font-weight: 700;
+    color: var(--text-2);
   }
 
   .rename-input {
-    width: 100%;
-    font: inherit;
-    font-size: 13px;
-    padding: 6px 10px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text);
-  }
-
-  .rename-input.invalid {
-    border-color: var(--danger);
-  }
-
-  .inline-error {
-    font-size: 12px;
-    color: var(--danger);
+    background: var(--bg-raised);
   }
 
   .summary-text {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 6px;
-  }
-
-  .btn {
-    font: inherit;
-    font-size: 13px;
-    font-weight: 500;
-    padding: 6px 14px;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    cursor: pointer;
-  }
-
-  .btn:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-
-  .btn-secondary {
-    background: var(--bg);
-    color: var(--text);
-    border-color: var(--border);
-  }
-
-  .btn-primary {
-    background: var(--accent);
-    color: #ffffff;
+    font-size: 14px;
+    line-height: 22px;
   }
 </style>

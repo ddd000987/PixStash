@@ -65,6 +65,8 @@
   "error.genericDetail": "操作失敗：{message}",
   "sidebar.all": "全部",
   "sidebar.users": "作者",
+  "sidebar.works": "作品",
+  "sidebar.images": "單張圖",
   "sidebar.noCategory": "未分類",
   "sidebar.newCategory": "新增分類",
   "sidebar.newFolder": "新增資料夾",
@@ -169,6 +171,7 @@
   "settings.showPbdBadge": "顯示 PBD 預覽標記",
   "settings.section.library": "收藏庫",
   "settings.blurR18": "模糊顯示 R-18 縮圖",
+  "settings.previewOnHover": "滑鼠停留時預覽作品",
   "dialog.confirm": "確認",
   "dialog.cancel": "取消",
   "dialog.delete": "刪除",
@@ -280,5 +283,7 @@
   "detail.pauseUgoira": "暫停",
   "detail.ugoiraLoading": "正在載入動圖…",
   "detail.ugoiraFailed": "無法載入動圖",
-  "detail.ugoiraFrames": "{count} 個影格"
+  "detail.ugoiraFrames": "{count} 個影格",
+  "preview.failed": "無法載入預覽",
+  "preview.scrollHint": "滾動滑鼠滾輪翻頁"
 }

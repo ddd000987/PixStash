@@ -8,14 +8,15 @@
   } from '../../lib/library/grid';
   import type { SelectionState } from '../../lib/library/selection';
   import Card from './Card.svelte';
+  import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
   let { app }: { app: LibraryState } = $props();
 
-  const PADDING = 14;
-  const MIN_CARD_WIDTH = 160;
-  const GAP = 12;
-  const META_HEIGHT = 54;
+  const PADDING = 24;
+  const MIN_CARD_WIDTH = 184;
+  const GAP = 16;
+  const META_HEIGHT = 56;
   const OVERSCAN_ROWS = 2;
 
   let scrollerEl = $state<HTMLDivElement | null>(null);
@@ -269,9 +270,15 @@
   onpointercancel={onPointerUp}
 >
   {#if app.items.length === 0}
-    <p class="empty">{app.tr('library.empty')}</p>
+    <div class="empty-state">
+      <Icon name="image" size={48} class="empty-icon" />
+      <p>{app.tr('library.empty')}</p>
+    </div>
   {:else if app.filteredItems.length === 0}
-    <p class="empty">{app.tr('library.noMatches')}</p>
+    <div class="empty-state">
+      <Icon name="search" size={48} class="empty-icon" />
+      <p>{app.tr('library.noMatches')}</p>
+    </div>
   {:else}
     <div
       class="grid-canvas"
@@ -304,7 +311,7 @@
     overflow-y: auto;
     /* Reserve the scrollbar space so the width doesn't flip-flop. */
     scrollbar-gutter: stable;
-    padding: 14px;
+    padding: 24px;
     position: relative;
     user-select: none;
   }
@@ -314,21 +321,12 @@
     width: 100%;
   }
 
-  .empty {
-    text-align: center;
-    color: var(--text-muted);
-    margin: 72px auto;
-    max-width: 420px;
-    font-size: 14px;
-    user-select: text;
-  }
-
   .marquee {
     position: absolute;
-    border: 1.5px solid var(--accent);
-    background: var(--accent-soft);
+    border: 1px solid var(--color-brand);
+    background: rgba(0, 150, 250, 0.12);
     pointer-events: none;
     z-index: 20;
-    border-radius: 2px;
+    border-radius: var(--radius-sm);
   }
 </style>

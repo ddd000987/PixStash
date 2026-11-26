@@ -187,14 +187,32 @@ export interface WorkPageInfo {
   width: number;
   height: number;
   small: string;
+  /** 1200 px master image */
+  regular: string;
+}
+
+export function workPagesUrl(illustId: string): string {
+  return `https://www.pixiv.net/ajax/illust/${encodeURIComponent(illustId)}/pages`;
+}
+
+/** Maps the body of `/ajax/illust/{id}/pages`. */
+export function parseWorkPages(body: unknown): WorkPageInfo[] {
+  if (!Array.isArray(body)) {
+    throw new Error('Pixiv API returned an error');
+  }
+  return (body as PixivWorkPageBody[]).map((entry) => ({
+    width: Number(entry?.width ?? 0),
+    height: Number(entry?.height ?? 0),
+    small: entry?.urls?.small ?? '',
+    regular: entry?.urls?.regular ?? '',
+  }));
 }
 
 export async function fetchWorkPages(
   illustId: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<WorkPageInfo[]> {
-  const url = `https://www.pixiv.net/ajax/illust/${encodeURIComponent(illustId)}/pages`;
-  const res = await fetchFn(url, { credentials: 'include' });
+  const res = await fetchFn(workPagesUrl(illustId), { credentials: 'include' });
 
   let data: PixivAjaxResponse<PixivWorkPageBody[]> | null = null;
   try {
@@ -211,11 +229,7 @@ export async function fetchWorkPages(
     throw new Error(data?.message || 'Pixiv API returned an error');
   }
 
-  return data.body.map((entry) => ({
-    width: Number(entry.width ?? 0),
-    height: Number(entry.height ?? 0),
-    small: entry.urls?.small ?? '',
-  }));
+  return parseWorkPages(data.body);
 }
 
 export function applyPageInfo(

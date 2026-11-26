@@ -13,6 +13,8 @@ export function itemKind(item: Item): ItemKind {
 export type View =
   | { kind: 'all' }
   | { kind: 'users' }
+  | { kind: 'works' }
+  | { kind: 'images' }
   | { kind: 'following' }
   | { kind: 'folder'; id: string };
 
@@ -162,6 +164,10 @@ export function queryItems(
     // View filter
     if (view.kind === 'users') {
       if (item.type !== 'user') continue;
+    } else if (view.kind === 'works') {
+      if (item.type !== 'work') continue;
+    } else if (view.kind === 'images') {
+      if (item.type !== 'image') continue;
     } else if (folderMap) {
       if (!folderMap.has(item.key)) continue;
     }

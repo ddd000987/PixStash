@@ -1,6 +1,7 @@
 // Message API between content scripts / extension pages and the background worker.
 // The background worker is the only writer to the database (docs/SPEC.md section 4).
 
+import type { WorkPageInfo } from './pixiv/api';
 import type { UgoiraMeta } from './pixiv/ugoira';
 import type {
   Category,
@@ -330,6 +331,16 @@ export type GetUgoiraMetaResult =
   | { ok: true; meta: UgoiraMeta }
   | ErrorResult;
 
+/** Page list for the hover preview (docs/SPEC.md section 7). */
+export interface GetWorkPagesRequest {
+  type: 'getWorkPages';
+  illustId: string;
+}
+
+export type GetWorkPagesResult =
+  | { ok: true; pages: WorkPageInfo[] }
+  | ErrorResult;
+
 /** userId -> newest seen work id. lastSeenWorkId never moves backwards. */
 export interface MarkFollowsSeenRequest {
   type: 'markFollowsSeen';
@@ -397,6 +408,7 @@ export interface RequestMap {
     request: GetUgoiraMetaRequest;
     response: GetUgoiraMetaResult;
   };
+  getWorkPages: { request: GetWorkPagesRequest; response: GetWorkPagesResult };
   markFollowsSeen: { request: MarkFollowsSeenRequest; response: OkResult };
 }
 
@@ -452,6 +464,7 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   checkFollow: true,
   fetchFeedWorks: true,
   getUgoiraMeta: true,
+  getWorkPages: true,
   markFollowsSeen: true,
 };
 

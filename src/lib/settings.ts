@@ -16,6 +16,7 @@ export interface Settings {
   showStashedMarkers: boolean;
   showPbdBadge: boolean;
   blurR18: boolean;
+  previewOnHover: boolean;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'hotkeys'>> & {
@@ -36,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showStashedMarkers: true,
   showPbdBadge: true,
   blurR18: false,
+  previewOnHover: true,
 };
 
 const STORAGE_KEY = 'settings';

@@ -14,6 +14,7 @@
   import { sendRequest } from '../../lib/messages';
   import { formatErrorDetail, parseErrorKey } from './backup';
   import { formatDate } from './helpers';
+  import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
   let { app }: { app: LibraryState } = $props();
@@ -159,6 +160,7 @@
 <dialog
   bind:this={dialogEl}
   class="dialog"
+  style="--dialog-width: 520px"
   oncancel={onCancel}
   onclick={onBackdropClick}
 >
@@ -183,25 +185,8 @@
           </button>
         </div>
       {:else if (phase === 'warning' || phase === 'replacing') && backupData && currentCounts && fileCounts}
-        <div class="danger-panel" role="alert">
-          <svg
-            class="warn-icon"
-            viewBox="0 0 24 24"
-            width="22"
-            height="22"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path
-              d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"
-            />
-            <line x1="12" y1="9" x2="12" y2="13" />
-            <line x1="12" y1="17" x2="12.01" y2="17" />
-          </svg>
+        <div class="banner banner-danger" role="alert">
+          <Icon name="alert" size={20} class="banner-icon" />
           <div class="danger-text">
             <strong class="danger-heading">
               {app.tr('import.library.warnHeading')}
@@ -266,7 +251,7 @@
         <div class="export-first-row">
           <button
             type="button"
-            class="btn btn-secondary"
+            class="btn"
             disabled={phase === 'replacing'}
             onclick={exportCurrentFirst}
           >
@@ -274,7 +259,7 @@
           </button>
         </div>
 
-        <label class="confirm-check">
+        <label class="check-row confirm-check">
           <input
             type="checkbox"
             bind:checked={acknowledged}
@@ -286,7 +271,7 @@
         <div class="dialog-actions">
           <button
             type="button"
-            class="btn btn-secondary"
+            class="btn"
             disabled={phase === 'replacing'}
             onclick={close}
           >
@@ -323,135 +308,61 @@
 </dialog>
 
 <style>
-  .dialog {
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--text);
-    max-width: 520px;
-    width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px);
-    overflow-y: auto;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
-  }
-
-  .dialog::backdrop {
-    background: rgba(0, 0, 0, 0.45);
-  }
-
-  .dialog-box {
-    padding: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .dialog-title {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-  }
-
-  .dialog-body {
-    margin: 0;
-    font-size: 13px;
-    color: var(--text-muted);
-    line-height: 1.5;
-  }
-
-  .dialog-error {
-    margin: 0;
-    font-size: 13px;
-    color: var(--danger);
-    line-height: 1.5;
-  }
-
-  .dialog-detail {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-muted);
-    word-break: break-word;
-  }
-
-  .danger-panel {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 12px 14px;
-    border-radius: 8px;
-    border: 1px solid var(--danger);
-    background: rgba(220, 38, 38, 0.09);
-  }
-
-  .warn-icon {
-    flex-shrink: 0;
-    color: var(--danger);
-    margin-top: 1px;
-  }
-
   .danger-text {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
     min-width: 0;
   }
 
   .danger-heading {
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 700;
-    color: var(--danger);
+    color: var(--color-danger);
   }
 
   .danger-body {
-    margin: 0;
-    font-size: 12.5px;
-    line-height: 1.5;
-    color: var(--text);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text-1);
   }
 
   .compare-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12.5px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    font-size: 14px;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
     overflow: hidden;
   }
 
   .compare-table th,
   .compare-table td {
-    padding: 6px 10px;
+    padding: 6px 16px;
     text-align: left;
-    border-bottom: 1px solid var(--border);
   }
 
-  .compare-table tbody tr:last-child td {
-    border-bottom: none;
+  .compare-table tbody tr + tr td {
+    border-top: 1px solid var(--border);
   }
 
   .compare-table th {
-    font-weight: 600;
-    font-size: 11.5px;
-    color: var(--text-muted);
+    padding-top: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-3);
   }
 
   .compare-table .num {
+    width: 110px;
     text-align: right;
     font-variant-numeric: tabular-nums;
-    width: 120px;
   }
 
   .meta-bar {
     font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  .warn-line {
-    margin: 0;
-    font-size: 12.5px;
-    color: var(--warning);
+    line-height: 20px;
+    color: var(--text-3);
   }
 
   .export-first-row {
@@ -459,56 +370,11 @@
   }
 
   .confirm-check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    user-select: none;
+    font-weight: 700;
   }
 
   .summary-text {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 6px;
-  }
-
-  .btn {
-    font: inherit;
-    font-size: 13px;
-    font-weight: 500;
-    padding: 6px 14px;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    cursor: pointer;
-  }
-
-  .btn:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-
-  .btn-secondary {
-    background: var(--bg);
-    color: var(--text);
-    border-color: var(--border);
-  }
-
-  .btn-primary {
-    background: var(--accent);
-    color: #ffffff;
-  }
-
-  .btn-danger {
-    background: var(--danger);
-    color: #ffffff;
+    font-size: 14px;
+    line-height: 22px;
   }
 </style>

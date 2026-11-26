@@ -171,7 +171,7 @@
 
         <fieldset class="choice-group" disabled={exporting}>
           <legend class="choice-legend">{app.tr('export.formatPrompt')}</legend>
-          <label class="radio-row">
+          <label class="check-row">
             <input
               type="radio"
               name="export-format"
@@ -181,7 +181,7 @@
             />
             <span>{app.tr('export.formatJson')}</span>
           </label>
-          <label class="radio-row">
+          <label class="check-row">
             <input
               type="radio"
               name="export-format"
@@ -203,7 +203,7 @@
       <div class="dialog-actions">
         <button
           type="button"
-          class="btn btn-secondary"
+          class="btn"
           disabled={exporting}
           onclick={close}
         >
@@ -225,81 +225,10 @@
 </dialog>
 
 <style>
-  .dialog {
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--text);
-    max-width: 440px;
-    width: calc(100vw - 32px);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
-  }
-
-  .dialog::backdrop {
-    background: rgba(0, 0, 0, 0.45);
-  }
-
-  .dialog-box {
-    padding: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .dialog-title {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-  }
-
   .dialog-scope {
-    margin: 0;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--text);
-  }
-
-  .dialog-body {
-    margin: 0;
-    font-size: 13px;
-    color: var(--text-muted);
-    line-height: 1.5;
-  }
-
-  .dialog-error {
-    margin: 0;
-    font-size: 13px;
-    color: var(--danger);
-    line-height: 1.5;
-  }
-
-  .counts {
-    margin: 0;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 16px;
-    font-size: 13px;
-  }
-
-  .count-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .count-row dt {
-    color: var(--text-muted);
-  }
-
-  .count-row dd {
-    margin: 0;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-1);
   }
 
   .choice-group {
@@ -308,54 +237,13 @@
     border: none;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
   }
 
   .choice-legend {
     padding: 0;
     margin-bottom: 4px;
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .radio-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    cursor: pointer;
-  }
-
-  .dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 6px;
-  }
-
-  .btn {
-    font: inherit;
-    font-size: 13px;
-    font-weight: 500;
-    padding: 6px 14px;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    cursor: pointer;
-  }
-
-  .btn:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-
-  .btn-secondary {
-    background: var(--bg);
-    color: var(--text);
-    border-color: var(--border);
-  }
-
-  .btn-primary {
-    background: var(--accent);
-    color: #ffffff;
+    font-size: 14px;
+    font-weight: 700;
   }
 </style>

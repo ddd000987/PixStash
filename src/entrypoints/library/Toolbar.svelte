@@ -6,6 +6,7 @@
     type TriFilter,
   } from '../../lib/library/query';
   import { UNSORTED_FOLDER_ID, type Folder } from '../../lib/types';
+  import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
   let { app }: { app: LibraryState } = $props();
@@ -237,22 +238,65 @@
 />
 
 <header class="toolbar">
-  <div class="toolbar-row">
-    <input
-      type="search"
-      class="search-input"
-      aria-label={app.tr('toolbar.searchAria')}
-      placeholder={app.tr('toolbar.searchPlaceholder')}
-      value={searchDraft}
-      oninput={onSearchInput}
-    />
+  <div class="toolbar-head">
+    <div class="view-heading">
+      <h2 class="page-title" title={app.viewTitle}>{app.viewTitle}</h2>
+      <span class="caption">
+        {app.tr('library.itemCount', { count: app.filteredItems.length })}
+      </span>
+    </div>
 
-    <div class="chips" role="group">
+    <div class="head-actions">
+      <button
+        type="button"
+        class="btn btn-sm"
+        aria-pressed={app.selectMode}
+        onclick={() => app.setSelectMode(!app.selectMode)}
+      >
+        <Icon name="selectMode" />
+        {app.tr('toolbar.selectMode')}
+      </button>
+
+      <button
+        type="button"
+        class="btn btn-sm"
+        aria-pressed={app.settings.blurR18}
+        onclick={() => void toggleBlurR18()}
+      >
+        <Icon name="eyeOff" />
+        {app.tr('toolbar.blurR18')}
+      </button>
+
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label={app.tr('toolbar.settings')}
+        title={app.tr('toolbar.settings')}
+        onclick={() => app.openSettings()}
+      >
+        <Icon name="settings" size={20} />
+      </button>
+    </div>
+  </div>
+
+  <div class="toolbar-row">
+    <div class="search-field search">
+      <Icon name="search" class="search-icon" />
+      <input
+        type="search"
+        class="input"
+        aria-label={app.tr('toolbar.searchAria')}
+        placeholder={app.tr('toolbar.searchPlaceholder')}
+        value={searchDraft}
+        oninput={onSearchInput}
+      />
+    </div>
+
+    <div class="kind-chips" role="group">
       {#each KINDS as kind (kind)}
         <button
           type="button"
-          class="chip"
-          class:active={app.filters.kinds.includes(kind)}
+          class="kind-chip"
           aria-pressed={app.filters.kinds.includes(kind)}
           onclick={() => toggleKind(kind)}
         >
@@ -262,7 +306,7 @@
     </div>
 
     <select
-      class="select"
+      class="select select-sm"
       aria-label={app.tr('toolbar.ai.any')}
       value={app.filters.ai}
       onchange={(ev) => {
@@ -278,7 +322,7 @@
     </select>
 
     <select
-      class="select"
+      class="select select-sm"
       aria-label={app.tr('toolbar.r18.any')}
       value={app.filters.r18}
       onchange={(ev) => {
@@ -294,7 +338,7 @@
     </select>
 
     <select
-      class="select"
+      class="select select-sm"
       aria-label={app.tr('toolbar.sort.addedDesc')}
       value={app.sort}
       onchange={(ev) => {
@@ -306,52 +350,16 @@
       <option value="createdDesc">{app.tr('toolbar.sort.createdDesc')}</option>
       <option value="createdAsc">{app.tr('toolbar.sort.createdAsc')}</option>
     </select>
-
-    <div class="spacer"></div>
-
-    <span class="result-count">
-      {app.tr('library.itemCount', { count: app.filteredItems.length })}
-    </span>
-
-    <button
-      type="button"
-      class="tool-btn"
-      class:active={app.selectMode}
-      aria-pressed={app.selectMode}
-      onclick={() => app.setSelectMode(!app.selectMode)}
-    >
-      {app.tr('toolbar.selectMode')}
-    </button>
-
-    <button
-      type="button"
-      class="tool-btn"
-      class:active={app.settings.blurR18}
-      aria-pressed={app.settings.blurR18}
-      onclick={() => void toggleBlurR18()}
-    >
-      {app.tr('toolbar.blurR18')}
-    </button>
-
-    <button
-      type="button"
-      class="tool-btn icon-only"
-      aria-label={app.tr('toolbar.settings')}
-      title={app.tr('toolbar.settings')}
-      onclick={() => app.openSettings()}
-    >
-      ⚙
-    </button>
   </div>
 
-  <div class="toolbar-row secondary">
+  <div class="toolbar-row">
     <!-- Tag filter -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="combo" onclick={(ev) => ev.stopPropagation()}>
       <input
         type="text"
-        class="combo-input"
+        class="input input-sm combo-input"
         placeholder={app.tr('toolbar.tagsPlaceholder')}
         bind:value={tagInput}
         onfocus={() => (tagDropdownOpen = true)}
@@ -359,55 +367,41 @@
         onkeydown={onTagKeydown}
       />
       {#if tagDropdownOpen && tagSuggestions.length > 0}
-        <div class="combo-list">
+        <div class="menu combo-list">
           {#each tagSuggestions as entry (entry.tag)}
             <button
               type="button"
-              class="combo-item"
+              class="menu-item"
               onclick={() => pickTag(entry.tag)}
             >
-              <span class="combo-label">{entry.tag}</span>
-              <span class="combo-count">{entry.count}</span>
+              <span class="menu-label">{entry.tag}</span>
+              <span class="menu-item-meta">{entry.count}</span>
             </button>
           {/each}
         </div>
       {/if}
     </div>
 
-    {#each app.filters.tags as tag (tag)}
-      <span class="active-chip">
-        <span>#{tag}</span>
-        <button
-          type="button"
-          class="chip-x"
-          aria-label={app.tr('toolbar.removeTag', { tag })}
-          onclick={() => app.removeTagFilter(tag)}
-        >
-          ×
-        </button>
-      </span>
-    {/each}
-
     <!-- Author filter -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="combo" onclick={(ev) => ev.stopPropagation()}>
       {#if activeAuthor}
-        <span class="active-chip">
-          <span>{activeAuthor.name || activeAuthor.userId}</span>
+        <span class="active-author">
+          <span class="menu-label">{activeAuthor.name || activeAuthor.userId}</span>
           <button
             type="button"
-            class="chip-x"
+            class="icon-btn icon-btn-xs"
             aria-label={app.tr('toolbar.clearAuthor')}
             onclick={clearAuthor}
           >
-            ×
+            <Icon name="close" size={12} />
           </button>
         </span>
       {:else}
         <input
           type="text"
-          class="combo-input"
+          class="input input-sm combo-input"
           placeholder={app.tr('toolbar.authorPlaceholder')}
           bind:value={authorInput}
           onfocus={() => (authorDropdownOpen = true)}
@@ -422,17 +416,17 @@
           }}
         />
         {#if authorDropdownOpen && authorSuggestions.length > 0}
-          <div class="combo-list">
+          <div class="menu combo-list">
             {#each authorSuggestions as author (author.userId)}
               <button
                 type="button"
-                class="combo-item"
+                class="menu-item"
                 onclick={() => pickAuthor(author.userId)}
               >
-                <span class="combo-label">
+                <span class="menu-label">
                   {author.name || app.tr('unknownUser')}
                 </span>
-                <span class="combo-count">{author.count}</span>
+                <span class="menu-item-meta">{author.count}</span>
               </button>
             {/each}
           </div>
@@ -440,10 +434,24 @@
       {/if}
     </div>
 
+    {#each app.filters.tags as tag (tag)}
+      <span class="tag active-tag">
+        {tag}
+        <button
+          type="button"
+          class="tag-x"
+          aria-label={app.tr('toolbar.removeTag', { tag })}
+          onclick={() => app.removeTagFilter(tag)}
+        >
+          <Icon name="close" size={12} />
+        </button>
+      </span>
+    {/each}
+
     {#if filtersActive}
       <button
         type="button"
-        class="link-btn"
+        class="btn-link"
         onclick={() => {
           searchDraft = '';
           app.clearFilters();
@@ -457,69 +465,76 @@
   {#if selectedCount > 0 || app.selectMode}
     <div class="selection-bar">
       <span class="sel-count">
-        {selectedCount > 0
-          ? app.tr('selection.count', { count: selectedCount })
-          : app.tr('selection.hint')}
+        {#if selectedCount > 0}
+          <Icon name="check" />
+          {app.tr('selection.count', { count: selectedCount })}
+        {:else}
+          {app.tr('selection.hint')}
+        {/if}
       </span>
 
       {#if selectedCount > 0}
-
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="dropdown-wrap" onclick={(ev) => ev.stopPropagation()}>
-        <button
-          type="button"
-          class="sel-btn"
-          onclick={() => (addFolderMenuOpen = !addFolderMenuOpen)}
-        >
-          {app.tr('selection.addToFolder')} ▾
-        </button>
-        {#if addFolderMenuOpen}
-          <div class="folder-dropdown">
-            {#each groupedFolders as group, idx (idx)}
-              {#if group.label}
-                <div class="dropdown-heading">{group.label}</div>
-              {/if}
-              {#each group.folders as folder (folder.id)}
-                <button
-                  type="button"
-                  class="dropdown-item"
-                  onclick={() => void addSelectedToFolder(folder)}
-                >
-                  {app.folderDisplayName(folder)}
-                </button>
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="dropdown-wrap" onclick={(ev) => ev.stopPropagation()}>
+          <button
+            type="button"
+            class="btn btn-sm btn-primary"
+            aria-expanded={addFolderMenuOpen}
+            onclick={() => (addFolderMenuOpen = !addFolderMenuOpen)}
+          >
+            <Icon name="folderPlus" />
+            {app.tr('selection.addToFolder')}
+            <Icon name="chevronDown" size={14} />
+          </button>
+          {#if addFolderMenuOpen}
+            <div class="menu folder-dropdown">
+              {#each groupedFolders as group, idx (idx)}
+                {#if group.label}
+                  <div class="menu-heading">{group.label}</div>
+                {/if}
+                {#each group.folders as folder (folder.id)}
+                  <button
+                    type="button"
+                    class="menu-item"
+                    onclick={() => void addSelectedToFolder(folder)}
+                  >
+                    <span class="menu-label">{app.folderDisplayName(folder)}</span>
+                  </button>
+                {/each}
               {/each}
-            {/each}
-          </div>
-        {/if}
-      </div>
+            </div>
+          {/if}
+        </div>
 
-      {#if app.view.kind === 'folder' && app.view.id !== UNSORTED_FOLDER_ID}
+        {#if app.view.kind === 'folder' && app.view.id !== UNSORTED_FOLDER_ID}
+          <button
+            type="button"
+            class="btn btn-sm sel-btn"
+            onclick={() => void removeSelectedFromCurrentFolder()}
+          >
+            {app.tr('selection.removeFromFolder')}
+          </button>
+        {/if}
+
         <button
           type="button"
-          class="sel-btn"
-          onclick={() => void removeSelectedFromCurrentFolder()}
+          class="btn btn-sm sel-btn"
+          disabled={batchRefreshing}
+          onclick={() => void refreshSelected()}
         >
-          {app.tr('selection.removeFromFolder')}
+          <Icon name="refresh" />
+          {app.tr('selection.refresh')}
         </button>
-      {/if}
 
-      <button
-        type="button"
-        class="sel-btn"
-        disabled={batchRefreshing}
-        onclick={() => void refreshSelected()}
-      >
-        {app.tr('selection.refresh')}
-      </button>
-
-      <button
-        type="button"
-        class="sel-btn danger"
-        onclick={() => void deleteSelected()}
-      >
-        {app.tr('selection.delete')}
-      </button>
+        <button
+          type="button"
+          class="btn btn-sm sel-btn btn-danger-soft"
+          onclick={() => void deleteSelected()}
+        >
+          <Icon name="trash" />
+          {app.tr('selection.delete')}
+        </button>
       {/if}
 
       <div class="spacer"></div>
@@ -527,7 +542,7 @@
       {#if selectedCount > 0}
         <button
           type="button"
-          class="sel-btn"
+          class="btn-link"
           onclick={() => app.clearSelection()}
         >
           {app.tr('selection.clear')}
@@ -536,7 +551,7 @@
       {#if app.selectMode}
         <button
           type="button"
-          class="sel-btn"
+          class="btn btn-sm sel-btn"
           onclick={() => app.setSelectMode(false)}
         >
           {app.tr('selection.done')}
@@ -548,11 +563,32 @@
 
 <style>
   .toolbar {
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-    padding: 8px 12px;
     display: flex;
     flex-direction: column;
+    gap: 12px;
+    padding: 16px 24px 12px;
+    background: var(--bg-canvas);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .toolbar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .view-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .head-actions {
+    display: flex;
+    align-items: center;
     gap: 8px;
     flex-shrink: 0;
   }
@@ -561,87 +597,51 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
 
-  .search-input {
-    min-width: 170px;
-    flex: 1 1 200px;
-    max-width: 300px;
-    font: inherit;
-    font-size: 13px;
-    padding: 5px 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--text);
+  .search {
+    flex: 1 1 240px;
+    min-width: 200px;
+    max-width: 400px;
   }
 
-  .chips {
+  .search .input {
+    height: 36px;
+  }
+
+  .kind-chips {
     display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius-full);
+    background: var(--fill);
   }
 
-  .chip {
-    font: inherit;
-    font-size: 12px;
-    padding: 4px 8px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .chip.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #ffffff;
-  }
-
-  .select {
-    font: inherit;
-    font-size: 12px;
-    padding: 5px 8px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text);
-  }
-
-  .spacer {
-    flex: 1;
-  }
-
-  .result-count {
-    font-size: 12px;
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-
-  .tool-btn {
-    font: inherit;
-    font-size: 12px;
-    padding: 5px 10px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text);
+  .kind-chip {
+    height: 32px;
+    padding: 0 14px;
+    border: none;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 700;
     cursor: pointer;
     white-space: nowrap;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
   }
 
-  .tool-btn.active {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--accent);
-    font-weight: 600;
+  .kind-chip:hover {
+    color: var(--text-1);
+    background: var(--fill-hover);
   }
 
-  .tool-btn.icon-only {
-    font-size: 15px;
-    padding: 3px 9px;
+  .kind-chip[aria-pressed='true'] {
+    background: var(--color-brand);
+    color: var(--color-on-brand);
   }
 
   .combo {
@@ -649,143 +649,70 @@
   }
 
   .combo-input {
-    width: 150px;
-    font: inherit;
-    font-size: 12px;
-    padding: 4px 8px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--text);
+    width: 180px;
   }
 
   .combo-list {
-    position: absolute;
     left: 0;
     top: 100%;
     margin-top: 4px;
-    min-width: 200px;
-    max-height: 240px;
-    overflow-y: auto;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
-    padding: 4px;
-    z-index: 40;
-    display: flex;
-    flex-direction: column;
+    min-width: 220px;
+    max-height: 260px;
   }
 
-  .combo-item {
-    border: none;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: 12px;
-    padding: 5px 8px;
-    border-radius: 5px;
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    cursor: pointer;
-    text-align: left;
-  }
-
-  .combo-item:hover {
-    background: var(--surface-muted);
-  }
-
-  .combo-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .combo-count {
-    color: var(--text-muted);
-    font-size: 11px;
-    flex-shrink: 0;
-  }
-
-  .active-chip {
+  .active-author {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-size: 12px;
-    font-weight: 500;
+    gap: 2px;
+    height: 32px;
+    max-width: 220px;
+    padding: 0 4px 0 12px;
+    border-radius: var(--radius-full);
+    background: var(--color-brand-tint);
+    color: var(--color-brand);
+    font-size: 13px;
+    font-weight: 700;
   }
 
-  .chip-x {
-    border: none;
-    background: transparent;
+  .active-author .icon-btn {
     color: inherit;
-    font: inherit;
-    font-size: 14px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 0 2px;
   }
 
-  .link-btn {
-    border: none;
-    background: transparent;
-    color: var(--accent);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-    padding: 2px 4px;
-  }
-
-  .link-btn:hover {
-    text-decoration: underline;
+  .active-tag {
+    cursor: default;
+    background: var(--color-brand-tint);
   }
 
   .selection-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-radius: 8px;
-    background: var(--accent-soft);
-    border: 1px solid var(--accent);
+    gap: 8px;
+    padding: 6px 8px 6px 16px;
+    border-radius: var(--radius-full);
+    background: var(--color-brand-tint);
   }
 
   .sel-count {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     margin-right: 4px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--color-brand);
   }
 
   .sel-btn {
-    font: inherit;
-    font-size: 12px;
-    padding: 4px 10px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
+    background: var(--bg-raised);
   }
 
   .sel-btn:hover:not(:disabled) {
-    border-color: var(--accent);
+    background: var(--bg-surface);
   }
 
-  .sel-btn:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-
-  .sel-btn.danger {
-    color: var(--danger);
-    border-color: var(--danger);
+  .spacer {
+    flex: 1;
   }
 
   .dropdown-wrap {
@@ -793,43 +720,9 @@
   }
 
   .folder-dropdown {
-    position: absolute;
     left: 0;
     top: 100%;
     margin-top: 4px;
-    min-width: 180px;
-    max-height: 280px;
-    overflow-y: auto;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
-    padding: 4px;
-    z-index: 45;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .dropdown-heading {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-muted);
-    padding: 6px 8px 2px;
-  }
-
-  .dropdown-item {
-    border: none;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: 12px;
-    padding: 6px 8px;
-    border-radius: 5px;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .dropdown-item:hover {
-    background: var(--surface-muted);
+    min-width: 220px;
   }
 </style>

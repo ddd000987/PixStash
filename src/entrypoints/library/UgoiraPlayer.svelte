@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { extractUgoiraFrames } from '../../lib/library/ugoira';
+  import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
+  import { loadUgoiraFrames, type LoadedUgoiraFrame } from './ugoiraFrames';
 
   let {
     app,
@@ -19,15 +20,11 @@
 
   type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 
-  interface LoadedFrame {
-    url: string;
-    delay: number;
-  }
-
   let status = $state<PlayerStatus>('idle');
-  let frames = $state<LoadedFrame[]>([]);
+  let frames = $state<LoadedUgoiraFrame[]>([]);
   let frameIndex = $state(0);
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let loadController: AbortController | null = null;
   let destroyed = false;
 
   const activeSrc = $derived(
@@ -85,25 +82,12 @@
         return;
       }
 
-      const zipRes = await fetch(res.meta.src, { credentials: 'omit' });
-      if (!zipRes.ok) {
-        throw new Error(`HTTP ${zipRes.status}`);
+      const controller = new AbortController();
+      loadController = controller;
+      const loaded = await loadUgoiraFrames(res.meta, controller.signal);
+      if (loadController === controller) {
+        loadController = null;
       }
-      const buffer = await zipRes.arrayBuffer();
-      if (destroyed) return;
-
-      const decoded = extractUgoiraFrames(
-        new Uint8Array(buffer),
-        res.meta.frames,
-      );
-      if (destroyed) return;
-
-      const loaded: LoadedFrame[] = decoded.map((frame) => ({
-        url: URL.createObjectURL(
-          new Blob([frame.bytes as BlobPart], { type: frame.mime }),
-        ),
-        delay: frame.delay,
-      }));
 
       if (destroyed) {
         for (const f of loaded) URL.revokeObjectURL(f.url);
@@ -122,6 +106,8 @@
 
   onDestroy(() => {
     destroyed = true;
+    loadController?.abort();
+    loadController = null;
     clearTimer();
     revokeFrames();
   });
@@ -136,6 +122,7 @@
 
   {#if status === 'loading'}
     <div class="status-overlay" role="status">
+      <span class="spinner" aria-hidden="true"></span>
       {app.tr('detail.ugoiraLoading')}
     </div>
   {:else}
@@ -150,21 +137,12 @@
         : app.tr('detail.playUgoira')}
       onclick={() => void togglePlay()}
     >
-      {#if status === 'playing'}
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-          <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" />
-          <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" />
-        </svg>
-      {:else}
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-          <polygon points="8,5 20,12 8,19" fill="currentColor" />
-        </svg>
-      {/if}
+      <Icon name={status === 'playing' ? 'pause' : 'play'} size={22} />
     </button>
   {/if}
 
   {#if frames.length > 0}
-    <span class="frame-caption">
+    <span class="badge frame-caption">
       {app.tr('detail.ugoiraFrames', { count: frames.length })}
     </span>
   {/if}
@@ -180,19 +158,19 @@
   .ugoira-player {
     position: relative;
     width: 100%;
-    max-height: 260px;
+    max-height: 320px;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--surface-muted);
+    background: var(--bg-surface);
   }
 
   .preview-img {
-    width: 100%;
-    max-height: 260px;
-    object-fit: contain;
     display: block;
-    transition: filter 120ms ease;
+    width: 100%;
+    max-height: 320px;
+    object-fit: contain;
+    transition: filter var(--dur-fast) var(--ease-standard);
   }
 
   .preview-img.blurred {
@@ -202,45 +180,43 @@
 
   .preview-placeholder {
     width: 100%;
-    height: 180px;
-    background: var(--surface-muted);
+    height: 200px;
   }
 
   .play-btn {
     position: absolute;
     top: 50%;
     left: 50%;
-    transform: translate(-50%, -50%);
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
+    width: 56px;
+    height: 56px;
+    margin: -28px 0 0 -28px;
     border: none;
-    background: rgba(15, 23, 42, 0.72);
-    color: #fff;
-    display: inline-flex;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.32);
+    color: #ffffff;
+    display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
     transition:
-      opacity 140ms ease,
-      background 140ms ease,
-      transform 140ms ease;
+      opacity var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard),
+      transform var(--dur-fast) var(--ease-standard);
   }
 
   .play-btn:hover,
   .play-btn:focus-visible {
-    background: var(--accent);
-    transform: translate(-50%, -50%) scale(1.06);
+    background: var(--color-brand);
+    transform: scale(1.06);
   }
 
   .ugoira-player.playing .play-btn {
-    opacity: 0.25;
+    opacity: 0;
   }
 
   .ugoira-player.playing:hover .play-btn,
   .ugoira-player.playing .play-btn:focus-visible {
-    opacity: 0.95;
+    opacity: 1;
   }
 
   .status-overlay {
@@ -248,12 +224,16 @@
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    padding: 6px 12px;
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.78);
-    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 14px;
+    border-radius: var(--radius-full);
+    background: rgba(0, 0, 0, 0.6);
+    color: #ffffff;
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 700;
     white-space: nowrap;
   }
 
@@ -261,12 +241,6 @@
     position: absolute;
     right: 8px;
     bottom: 8px;
-    padding: 2px 7px;
-    border-radius: 4px;
-    background: rgba(15, 23, 42, 0.72);
-    color: #fff;
-    font-size: 11px;
-    font-weight: 500;
     pointer-events: none;
   }
 
@@ -275,11 +249,12 @@
     left: 8px;
     right: 8px;
     bottom: 8px;
-    padding: 5px 8px;
-    border-radius: 6px;
-    background: rgba(15, 23, 42, 0.84);
-    color: #fecaca;
-    font-size: 11.5px;
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.72);
+    color: #ffffff;
+    font-size: 12px;
+    line-height: 20px;
     text-align: center;
   }
 </style>

@@ -3,6 +3,7 @@
   import { itemKind } from '../../lib/library/query';
   import type { Item } from '../../lib/types';
   import { isItemR18, pixivUrl, remoteThumbUrl } from './helpers';
+  import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
   let {
@@ -30,6 +31,42 @@
   const blurred = $derived(app.settings.blurR18 && isItemR18(item));
   const isAi = $derived(item.type !== 'user' && item.snapshot.aiType === 2);
   const xRestrict = $derived(item.type === 'user' ? 0 : item.snapshot.xRestrict);
+  const pageCount = $derived(item.type === 'work' ? item.snapshot.pageCount : 0);
+
+  let thumbEl = $state<HTMLDivElement | null>(null);
+
+  $effect(() => {
+    const el = thumbEl;
+    if (!el || item.type === 'user') return;
+    const onWheel = (ev: WheelEvent) => {
+      app.preview.wheel(ev);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      app.preview.leave(el);
+    };
+  });
+
+  function onThumbEnter(ev: MouseEvent) {
+    if (item.type === 'user') return;
+    const el = ev.currentTarget as HTMLElement;
+    app.preview.enter(
+      {
+        illustId: item.pixivId,
+        snapshot: item.snapshot,
+        fixedPage: item.type === 'image' ? item.page : null,
+        posterSrc: thumbSrc,
+      },
+      el,
+      ev.buttons,
+    );
+  }
+
+  function onThumbLeave(ev: MouseEvent) {
+    if (item.type === 'user') return;
+    app.preview.leave(ev.currentTarget as HTMLElement);
+  }
 
   function onClick(ev: MouseEvent) {
     if (ev.button !== 0) return;
@@ -81,6 +118,7 @@
   class="card"
   class:selected
   class:focused
+  class:selecting={app.selectMode || app.selection.selected.size > 0}
   class:user-card={item.type === 'user'}
   {href}
   target="_blank"
@@ -91,10 +129,16 @@
   ondblclick={onDblClick}
   ondragstart={onDragStart}
 >
-  <div class="thumb-wrap" class:user-thumb-wrap={item.type === 'user'}>
+  <div
+    bind:this={thumbEl}
+    class="art-thumb"
+    class:user-thumb={item.type === 'user'}
+    role="presentation"
+    onmouseenter={onThumbEnter}
+    onmouseleave={onThumbLeave}
+  >
     {#if thumbSrc}
       <img
-        class="thumb"
         class:avatar={item.type === 'user'}
         class:blurred
         src={thumbSrc}
@@ -103,27 +147,32 @@
         draggable="false"
       />
     {:else}
-      <div class="thumb-placeholder" class:avatar={item.type === 'user'}></div>
+      <div class="art-placeholder" class:avatar={item.type === 'user'}></div>
     {/if}
 
-    {#if item.type === 'image'}
-      <span class="badge page-badge">p{item.page + 1}</span>
-    {/if}
-
-    {#if kind === 'ugoira' || isAi || xRestrict > 0}
-      <div class="flags">
-        {#if kind === 'ugoira'}
-          <span class="badge flag-ugoira">{app.tr('badge.ugoira')}</span>
+    {#if isAi || xRestrict > 0}
+      <div class="art-badges-tl">
+        {#if xRestrict === 2}
+          <span class="badge badge-r18">{app.tr('badge.r18g')}</span>
+        {:else if xRestrict === 1}
+          <span class="badge badge-r18">{app.tr('badge.r18')}</span>
         {/if}
         {#if isAi}
-          <span class="badge flag-ai">{app.tr('badge.ai')}</span>
-        {/if}
-        {#if xRestrict === 2}
-          <span class="badge flag-r18">{app.tr('badge.r18g')}</span>
-        {:else if xRestrict === 1}
-          <span class="badge flag-r18">{app.tr('badge.r18')}</span>
+          <span class="badge">{app.tr('badge.ai')}</span>
         {/if}
       </div>
+    {/if}
+
+    {#if pageCount > 1}
+      <div class="art-badges-tr">
+        <span class="badge"><Icon name="pages" size={12} />{pageCount}</span>
+      </div>
+    {/if}
+
+    {#if kind === 'ugoira'}
+      <span class="art-ugoira" title={app.tr('badge.ugoira')}>
+        <Icon name="play" size={18} />
+      </span>
     {/if}
 
     {#if item.needsRefresh}
@@ -133,12 +182,18 @@
         aria-label={app.tr('card.needsRefresh')}
       ></span>
     {/if}
+
+    <span class="select-mark" aria-hidden="true">
+      <Icon name="check" size={14} />
+    </span>
   </div>
 
-  <div class="meta">
-    <div class="title" {title}>{title}</div>
+  <div class="art-meta">
+    <div class="art-title" {title}>{title}</div>
     {#if author}
-      <div class="author" title={author}>{author}</div>
+      <div class="art-author" title={author}>{author}</div>
+    {:else if item.type === 'user'}
+      <div class="art-author">{app.tr('type.user')}</div>
     {/if}
   </div>
 </a>
@@ -150,164 +205,108 @@
     left: 0;
     display: flex;
     flex-direction: column;
-    background: var(--surface);
-    border: 2px solid var(--border);
-    border-radius: 8px;
-    overflow: hidden;
-    text-decoration: none;
     color: inherit;
-    box-shadow: var(--shadow);
+    text-decoration: none;
+    border-radius: var(--radius-md);
     user-select: none;
     will-change: transform;
   }
 
-  .card:hover {
-    border-color: var(--accent);
+  .card:focus-visible {
+    box-shadow: none;
   }
 
-  .card.focused {
-    outline: 2px solid var(--text-muted);
-    outline-offset: 2px;
+  .card:focus-visible .art-thumb {
+    box-shadow: var(--focus-ring);
   }
 
-  .card.selected {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent);
+  .art-thumb {
+    transition: box-shadow var(--dur-fast) var(--ease-standard);
   }
 
-  .card.selected .thumb-wrap::after {
-    content: '✓';
-    position: absolute;
-    left: 6px;
-    bottom: 6px;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: var(--accent);
-    color: #fff;
-    font: 700 13px/22px system-ui, sans-serif;
-    text-align: center;
-    pointer-events: none;
+  .card:hover .art-thumb {
+    box-shadow: var(--shadow-hover);
   }
 
-  .thumb-wrap {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 1 / 1;
-    background: var(--surface-muted);
-    overflow: hidden;
-    flex-shrink: 0;
+  .card:hover .art-thumb::after {
+    background: rgba(0, 0, 0, 0.04);
   }
 
-  .user-thumb-wrap {
+  .card.focused .art-thumb {
+    box-shadow:
+      0 0 0 2px var(--bg-canvas),
+      0 0 0 4px var(--text-3);
+  }
+
+  .card.selected .art-thumb::after {
+    background: rgba(0, 150, 250, 0.12);
+    box-shadow: inset 0 0 0 3px var(--color-brand);
+  }
+
+  .user-thumb {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 16px;
   }
 
-  .thumb {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-    transition: filter 120ms ease;
-  }
-
-  .thumb.avatar,
-  .thumb-placeholder.avatar {
-    width: 78%;
-    height: 78%;
+  .user-thumb img.avatar,
+  .user-thumb .art-placeholder.avatar {
+    width: 72%;
+    height: 72%;
     border-radius: 50%;
-    background: var(--border);
-  }
-
-  .thumb.blurred {
-    filter: blur(18px);
-    transform: scale(1.08);
-  }
-
-  .thumb-placeholder {
-    width: 100%;
-    height: 100%;
-    background: var(--surface-muted);
-  }
-
-  .badge {
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-size: 10px;
-    font-weight: 700;
-    background: var(--badge-bg);
-    color: var(--badge-text);
-    line-height: 1.4;
-  }
-
-  .page-badge {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-  }
-
-  .flags {
-    position: absolute;
-    left: 6px;
-    bottom: 6px;
-    display: flex;
-    gap: 3px;
-    flex-wrap: wrap;
-  }
-
-  .flag-r18 {
-    background: rgba(220, 38, 38, 0.88);
-  }
-
-  .flag-ai {
-    background: rgba(124, 58, 237, 0.88);
-  }
-
-  .flag-ugoira {
-    background: rgba(14, 116, 144, 0.88);
+    background: var(--bg-surface-press);
   }
 
   .refresh-dot {
     position: absolute;
-    top: 7px;
-    left: 7px;
-    width: 9px;
-    height: 9px;
+    z-index: 1;
+    right: 8px;
+    bottom: 8px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
-    background: var(--warning);
-    border: 1.5px solid #ffffff;
+    background: var(--color-warning);
+    box-shadow: 0 0 0 2px #ffffff;
   }
 
-  .meta {
-    padding: 7px 9px;
+  /* Selection checkmark, shown while selecting or on hover in that mode. */
+  .select-mark {
+    position: absolute;
+    z-index: 2;
+    left: 8px;
+    bottom: 8px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid #ffffff;
+    background: rgba(0, 0, 0, 0.32);
+    color: transparent;
     display: flex;
-    flex-direction: column;
+    align-items: center;
     justify-content: center;
-    gap: 2px;
-    min-width: 0;
-    flex: 1;
+    opacity: 0;
+    transform: scale(0.85);
+    pointer-events: none;
+    transition:
+      opacity var(--dur-fast) var(--ease-standard),
+      transform var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
   }
 
-  .title {
-    font-size: 12.5px;
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .card.selecting .select-mark {
+    opacity: 1;
+    transform: scale(1);
   }
 
-  .author {
-    font-size: 11.5px;
-    color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .card.selected .select-mark {
+    opacity: 1;
+    transform: scale(1);
+    border-color: var(--color-brand);
+    background: var(--color-brand);
+    color: #ffffff;
   }
 
-  .user-card .meta {
+  .user-card .art-meta {
     align-items: center;
     text-align: center;
   }

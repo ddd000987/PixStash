@@ -1,6 +1,7 @@
 <script lang="ts">
   import { FEED_DRAG_MIME, parseFeedDragData } from '../../lib/library/feed';
   import { UNSORTED_FOLDER_ID, type Category, type Folder } from '../../lib/types';
+  import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
   let { app }: { app: LibraryState } = $props();
@@ -462,130 +463,115 @@
 
 <svelte:window onclick={onWindowClick} ondragend={clearDragState} />
 
-{#snippet iconAll()}
-  <svg
-    class="nav-icon"
-    width="14"
-    height="14"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.5"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1" />
-    <rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1" />
-    <rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1" />
-    <rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1" />
-  </svg>
-{/snippet}
-
-{#snippet iconInbox()}
-  <svg
-    class="nav-icon"
-    width="14"
-    height="14"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.5"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M2.5 9.5 4 3.5h8l1.5 6v3A1.5 1.5 0 0 1 12 14H4a1.5 1.5 0 0 1-1.5-1.5v-3Z" />
-    <path d="M2.5 9.5h3l1 1.75h3l1-1.75h3" />
-  </svg>
-{/snippet}
-
-{#snippet iconUsers()}
-  <svg
-    class="nav-icon"
-    width="14"
-    height="14"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.5"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <circle cx="6.2" cy="5.2" r="2.2" />
-    <path d="M2 13.2c.4-2.1 2-3.4 4.2-3.4s3.8 1.3 4.2 3.4" />
-    <circle cx="11.3" cy="5.8" r="1.6" />
-    <path d="M11.3 9.8c1.4 0 2.5.9 2.9 2.4" />
-  </svg>
-{/snippet}
-
-{#snippet iconFollowing()}
-  <svg
-    class="nav-icon"
-    width="14"
-    height="14"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.5"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M8 2.2 9.8 5.9l4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6L8 2.2Z" />
-  </svg>
-{/snippet}
-
-{#snippet iconCategory(dashed = false)}
-  <svg
-    class="group-icon"
-    width="14"
-    height="14"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.5"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <path
-      d="M8 2.2 14 5.5 8 8.8 2 5.5 8 2.2Z"
-      stroke-dasharray={dashed ? '2 1.8' : undefined}
+{#snippet inlineInput(placeholder: string | undefined)}
+  <div class="inline-row">
+    <input
+      use:focusOnMount
+      type="text"
+      class="input input-sm"
+      {placeholder}
+      bind:value={inlineValue}
+      onkeydown={onInlineKeydown}
+      onblur={() => void commitInline()}
     />
-    <path
-      d="M2 8.5 8 11.8 14 8.5"
-      stroke-dasharray={dashed ? '2 1.8' : undefined}
-    />
-    <path
-      d="M2 11.5 8 14.5 14 11.5"
-      stroke-dasharray={dashed ? '2 1.8' : undefined}
-    />
-  </svg>
+  </div>
 {/snippet}
 
-{#snippet iconFolder()}
-  <svg
-    class="nav-icon"
-    width="14"
-    height="14"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.5"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
+{#snippet folderRow(folder: Folder)}
+  <div
+    class="folder-row"
+    class:drop-before={folderDropTarget?.folderId === folder.id &&
+      folderDropTarget.position === 'before'}
+    class:drop-after={folderDropTarget?.folderId === folder.id &&
+      folderDropTarget.position === 'after'}
   >
-    <path
-      d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8a1 1 0 0 1 .78.38l.84 1.04a1 1 0 0 0 .78.38h3.8A1.5 1.5 0 0 1 14 6.3v5.7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5Z"
-    />
-  </svg>
+    {#if inlineEdit?.mode === 'renameFolder' && inlineEdit.id === folder.id}
+      {@render inlineInput(undefined)}
+    {:else}
+      <div
+        class="nav-item folder-item"
+        class:active={!app.settingsOpen &&
+          app.view.kind === 'folder' &&
+          app.view.id === folder.id}
+        class:drop-highlight={itemDropFolderId === folder.id}
+        draggable="true"
+        ondragstart={(ev) => onFolderDragStart(ev, folder)}
+        ondragover={(ev) => onFolderDragOver(ev, folder, true)}
+        ondragleave={() => onFolderDragLeave(folder.id)}
+        ondrop={(ev) => void onFolderDrop(ev, folder, true)}
+        role="group"
+      >
+        <button
+          type="button"
+          class="folder-select"
+          onclick={() => app.setView({ kind: 'folder', id: folder.id })}
+        >
+          <Icon name="folder" class="nav-icon" />
+          <span
+            class="nav-label"
+            title={app.tr('sidebar.folderLabel') + ': ' + folder.name}
+          >
+            {folder.name}
+          </span>
+          <span class="nav-count">{folderCount(folder.id)}</span>
+        </button>
+        <div class="menu-wrap">
+          <button
+            type="button"
+            class="icon-btn icon-btn-xs row-menu-btn"
+            class:open={openMenu === `folder:${folder.id}`}
+            aria-label={app.tr('sidebar.menu')}
+            onclick={(ev) => {
+              ev.stopPropagation();
+              openMenu =
+                openMenu === `folder:${folder.id}` ? null : `folder:${folder.id}`;
+            }}
+          >
+            <Icon name="more" />
+          </button>
+          {#if openMenu === `folder:${folder.id}`}
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div class="menu row-menu" onclick={(ev) => ev.stopPropagation()}>
+              <button
+                type="button"
+                class="menu-item"
+                onclick={() =>
+                  startInline({ mode: 'renameFolder', id: folder.id }, folder.name)}
+              >
+                {app.tr('sidebar.rename')}
+              </button>
+              <button
+                type="button"
+                class="menu-item"
+                onclick={() => {
+                  openMenu = null;
+                  app.openExport(
+                    { type: 'folder', folderId: folder.id },
+                    app.tr('export.scope.folder', { name: folder.name }),
+                  );
+                }}
+              >
+                {app.tr('sidebar.export')}
+              </button>
+              <button
+                type="button"
+                class="menu-item danger"
+                onclick={() => void deleteFolder(folder)}
+              >
+                {app.tr('sidebar.delete')}
+              </button>
+            </div>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </div>
 {/snippet}
 
 <aside class="sidebar">
   <div class="brand">
+    <img class="brand-icon" src="/icon/32.png" alt="" width="24" height="24" />
     <h1 class="brand-title">{app.tr('library.title')}</h1>
   </div>
 
@@ -597,7 +583,7 @@
         class:active={!app.settingsOpen && app.view.kind === 'all'}
         onclick={() => app.setView({ kind: 'all' })}
       >
-        {@render iconAll()}
+        <Icon name="all" class="nav-icon" />
         <span class="nav-label">{app.tr('sidebar.all')}</span>
         <span class="nav-count">{app.items.length}</span>
       </button>
@@ -611,13 +597,12 @@
             app.view.kind === 'folder' &&
             app.view.id === UNSORTED_FOLDER_ID}
           class:drop-highlight={itemDropFolderId === UNSORTED_FOLDER_ID}
-          onclick={() =>
-            app.setView({ kind: 'folder', id: UNSORTED_FOLDER_ID })}
+          onclick={() => app.setView({ kind: 'folder', id: UNSORTED_FOLDER_ID })}
           ondragover={(ev) => onFolderDragOver(ev, unsorted, false)}
           ondragleave={() => onFolderDragLeave(UNSORTED_FOLDER_ID)}
           ondrop={(ev) => void onFolderDrop(ev, unsorted, false)}
         >
-          {@render iconInbox()}
+          <Icon name="inbox" class="nav-icon" />
           <span class="nav-label">{app.folderDisplayName(unsorted)}</span>
           <span class="nav-count">{folderCount(UNSORTED_FOLDER_ID)}</span>
         </button>
@@ -629,9 +614,31 @@
         class:active={!app.settingsOpen && app.view.kind === 'users'}
         onclick={() => app.setView({ kind: 'users' })}
       >
-        {@render iconUsers()}
+        <Icon name="users" class="nav-icon" />
         <span class="nav-label">{app.tr('sidebar.users')}</span>
-        <span class="nav-count">{app.userCount}</span>
+        <span class="nav-count">{app.typeCounts.user}</span>
+      </button>
+
+      <button
+        type="button"
+        class="nav-item"
+        class:active={!app.settingsOpen && app.view.kind === 'works'}
+        onclick={() => app.setView({ kind: 'works' })}
+      >
+        <Icon name="pages" class="nav-icon" />
+        <span class="nav-label">{app.tr('sidebar.works')}</span>
+        <span class="nav-count">{app.typeCounts.work}</span>
+      </button>
+
+      <button
+        type="button"
+        class="nav-item"
+        class:active={!app.settingsOpen && app.view.kind === 'images'}
+        onclick={() => app.setView({ kind: 'images' })}
+      >
+        <Icon name="image" class="nav-icon" />
+        <span class="nav-label">{app.tr('sidebar.images')}</span>
+        <span class="nav-count">{app.typeCounts.image}</span>
       </button>
 
       <button
@@ -640,10 +647,10 @@
         class:active={!app.settingsOpen && app.view.kind === 'following'}
         onclick={() => app.setView({ kind: 'following' })}
       >
-        {@render iconFollowing()}
+        <Icon name="star" class="nav-icon" />
         <span class="nav-label">{app.tr('sidebar.following')}</span>
         {#if app.feed.totalNew > 0}
-          <span class="nav-badge">{app.feed.totalNew}</span>
+          <span class="counter">{app.feed.totalNew}</span>
         {:else}
           <span class="nav-count">{app.follows.length}</span>
         {/if}
@@ -651,30 +658,36 @@
     </div>
 
     <div class="section-bar">
-      <div class="section-heading">{app.tr('sidebar.foldersSection')}</div>
-      <div class="section-bar-row">
+      <h2 class="section-heading">{app.tr('sidebar.foldersSection')}</h2>
+      <div class="section-actions">
         <button
           type="button"
-          class="small-action"
+          class="icon-btn icon-btn-sm"
+          title={app.tr('sidebar.newCategory')}
+          aria-label={app.tr('sidebar.newCategory')}
           onclick={() => startInline({ mode: 'newCategory' })}
         >
-          + {app.tr('sidebar.newCategory')}
+          <Icon name="categoryPlus" />
         </button>
         <button
           type="button"
-          class="small-action"
+          class="icon-btn icon-btn-sm"
+          title={app.tr('sidebar.newFolder')}
+          aria-label={app.tr('sidebar.newFolder')}
           onclick={() => startInline({ mode: 'newFolder', categoryId: null })}
         >
-          + {app.tr('sidebar.newFolder')}
+          <Icon name="folderPlus" />
+        </button>
+        <button
+          type="button"
+          class="icon-btn icon-btn-sm"
+          title={app.tr('sidebar.importPart')}
+          aria-label={app.tr('sidebar.importPart')}
+          onclick={() => partImportInputEl?.click()}
+        >
+          <Icon name="import" />
         </button>
       </div>
-      <button
-        type="button"
-        class="small-action full-width"
-        onclick={() => partImportInputEl?.click()}
-      >
-        {app.tr('sidebar.importPart')}
-      </button>
       <input
         bind:this={partImportInputEl}
         type="file"
@@ -685,17 +698,7 @@
     </div>
 
     {#if inlineEdit?.mode === 'newCategory'}
-      <div class="inline-row">
-        <input
-          use:focusOnMount
-          type="text"
-          class="inline-input"
-          placeholder={app.tr('sidebar.categoryName')}
-          bind:value={inlineValue}
-          onkeydown={onInlineKeydown}
-          onblur={() => void commitInline()}
-        />
-      </div>
+      {@render inlineInput(app.tr('sidebar.categoryName'))}
     {/if}
 
     {#each app.categories as cat (cat.id)}
@@ -721,14 +724,7 @@
           ondrop={(ev) => void onCategoryHeaderDrop(ev, cat.id)}
         >
           {#if inlineEdit?.mode === 'renameCategory' && inlineEdit.id === cat.id}
-            <input
-              use:focusOnMount
-              type="text"
-              class="inline-input"
-              bind:value={inlineValue}
-              onkeydown={onInlineKeydown}
-              onblur={() => void commitInline()}
-            />
+            {@render inlineInput(undefined)}
           {:else}
             <button
               type="button"
@@ -737,8 +733,12 @@
               aria-expanded={!isCollapsed}
               onclick={() => toggleCategory(cat.id)}
             >
-              <span class="chevron" class:rotated={!isCollapsed}>▸</span>
-              {@render iconCategory()}
+              <Icon
+                name="chevronRight"
+                size={14}
+                class={isCollapsed ? 'chevron' : 'chevron rotated'}
+              />
+              <Icon name="category" class="group-icon" />
               <span class="group-name">{cat.name}</span>
             </button>
 
@@ -749,19 +749,20 @@
             <div class="menu-wrap">
               <button
                 type="button"
-                class="icon-btn"
+                class="icon-btn icon-btn-xs row-menu-btn"
+                class:open={openMenu === `cat:${cat.id}`}
                 aria-label={app.tr('sidebar.menu')}
                 onclick={(ev) => {
                   ev.stopPropagation();
                   openMenu = openMenu === `cat:${cat.id}` ? null : `cat:${cat.id}`;
                 }}
               >
-                ⋯
+                <Icon name="more" />
               </button>
               {#if openMenu === `cat:${cat.id}`}
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <div class="menu" onclick={(ev) => ev.stopPropagation()}>
+                <div class="menu row-menu" onclick={(ev) => ev.stopPropagation()}>
                   <button
                     type="button"
                     class="menu-item"
@@ -807,123 +808,10 @@
         {#if !isCollapsed}
           <div class="folder-list">
             {#if inlineEdit?.mode === 'newFolder' && inlineEdit.categoryId === cat.id}
-              <div class="inline-row indented">
-                <input
-                  use:focusOnMount
-                  type="text"
-                  class="inline-input"
-                  placeholder={app.tr('sidebar.folderName')}
-                  bind:value={inlineValue}
-                  onkeydown={onInlineKeydown}
-                  onblur={() => void commitInline()}
-                />
-              </div>
+              {@render inlineInput(app.tr('sidebar.folderName'))}
             {/if}
-
             {#each catFolders as folder (folder.id)}
-              <div
-                class="folder-row"
-                class:drop-before={folderDropTarget?.folderId === folder.id &&
-                  folderDropTarget.position === 'before'}
-                class:drop-after={folderDropTarget?.folderId === folder.id &&
-                  folderDropTarget.position === 'after'}
-              >
-                {#if inlineEdit?.mode === 'renameFolder' && inlineEdit.id === folder.id}
-                  <div class="inline-row indented">
-                    <input
-                      use:focusOnMount
-                      type="text"
-                      class="inline-input"
-                      bind:value={inlineValue}
-                      onkeydown={onInlineKeydown}
-                      onblur={() => void commitInline()}
-                    />
-                  </div>
-                {:else}
-                  <div
-                    class="nav-item indented"
-                    class:active={!app.settingsOpen &&
-                      app.view.kind === 'folder' &&
-                      app.view.id === folder.id}
-                    class:drop-highlight={itemDropFolderId === folder.id}
-                    draggable="true"
-                    ondragstart={(ev) => onFolderDragStart(ev, folder)}
-                    ondragover={(ev) => onFolderDragOver(ev, folder, true)}
-                    ondragleave={() => onFolderDragLeave(folder.id)}
-                    ondrop={(ev) => void onFolderDrop(ev, folder, true)}
-                    role="group"
-                  >
-                    <button
-                      type="button"
-                      class="folder-select"
-                      onclick={() =>
-                        app.setView({ kind: 'folder', id: folder.id })}
-                    >
-                      {@render iconFolder()}
-                      <span
-                        class="nav-label"
-                        title={app.tr('sidebar.folderLabel') + ': ' + folder.name}
-                      >
-                        {folder.name}
-                      </span>
-                      <span class="nav-count">{folderCount(folder.id)}</span>
-                    </button>
-                    <div class="menu-wrap">
-                      <button
-                        type="button"
-                        class="icon-btn"
-                        aria-label={app.tr('sidebar.menu')}
-                        onclick={(ev) => {
-                          ev.stopPropagation();
-                          openMenu =
-                            openMenu === `folder:${folder.id}`
-                              ? null
-                              : `folder:${folder.id}`;
-                        }}
-                      >
-                        ⋯
-                      </button>
-                      {#if openMenu === `folder:${folder.id}`}
-                        <!-- svelte-ignore a11y_click_events_have_key_events -->
-                        <!-- svelte-ignore a11y_no_static_element_interactions -->
-                        <div class="menu" onclick={(ev) => ev.stopPropagation()}>
-                          <button
-                            type="button"
-                            class="menu-item"
-                            onclick={() =>
-                              startInline(
-                                { mode: 'renameFolder', id: folder.id },
-                                folder.name,
-                              )}
-                          >
-                            {app.tr('sidebar.rename')}
-                          </button>
-                          <button
-                            type="button"
-                            class="menu-item"
-                            onclick={() => {
-                              openMenu = null;
-                              app.openExport(
-                                { type: 'folder', folderId: folder.id },
-                                app.tr('export.scope.folder', { name: folder.name }),
-                              );
-                            }}
-                          >
-                            {app.tr('sidebar.export')}
-                          </button>
-                          <button
-                            type="button"
-                            class="menu-item danger"
-                            onclick={() => void deleteFolder(folder)}
-                          >
-                            {app.tr('sidebar.delete')}
-                          </button>
-                        </div>
-                      {/if}
-                    </div>
-                  </div>
-                {/if}
-              </div>
+              {@render folderRow(folder)}
             {/each}
           </div>
         {/if}
@@ -943,7 +831,7 @@
         ondrop={(ev) => void onCategoryHeaderDrop(ev, null)}
       >
         <div class="group-title">
-          {@render iconCategory(true)}
+          <Icon name="categoryDashed" class="group-icon" />
           <span class="group-name muted">{app.tr('sidebar.noCategory')}</span>
         </div>
         <span class="group-count">
@@ -953,132 +841,21 @@
         </span>
         <button
           type="button"
-          class="icon-btn"
+          class="icon-btn icon-btn-xs row-menu-btn"
+          title={app.tr('sidebar.newFolderHere')}
           aria-label={app.tr('sidebar.newFolderHere')}
           onclick={() => startInline({ mode: 'newFolder', categoryId: null })}
         >
-          +
+          <Icon name="plus" />
         </button>
       </div>
 
       <div class="folder-list">
         {#if inlineEdit?.mode === 'newFolder' && inlineEdit.categoryId === null}
-          <div class="inline-row indented">
-            <input
-              use:focusOnMount
-              type="text"
-              class="inline-input"
-              placeholder={app.tr('sidebar.folderName')}
-              bind:value={inlineValue}
-              onkeydown={onInlineKeydown}
-              onblur={() => void commitInline()}
-            />
-          </div>
+          {@render inlineInput(app.tr('sidebar.folderName'))}
         {/if}
-
         {#each uncategorizedFolders as folder (folder.id)}
-          <div
-            class="folder-row"
-            class:drop-before={folderDropTarget?.folderId === folder.id &&
-              folderDropTarget.position === 'before'}
-            class:drop-after={folderDropTarget?.folderId === folder.id &&
-              folderDropTarget.position === 'after'}
-          >
-            {#if inlineEdit?.mode === 'renameFolder' && inlineEdit.id === folder.id}
-              <div class="inline-row indented">
-                <input
-                  use:focusOnMount
-                  type="text"
-                  class="inline-input"
-                  bind:value={inlineValue}
-                  onkeydown={onInlineKeydown}
-                  onblur={() => void commitInline()}
-                />
-              </div>
-            {:else}
-              <div
-                class="nav-item indented"
-                class:active={!app.settingsOpen &&
-                  app.view.kind === 'folder' &&
-                  app.view.id === folder.id}
-                class:drop-highlight={itemDropFolderId === folder.id}
-                draggable="true"
-                ondragstart={(ev) => onFolderDragStart(ev, folder)}
-                ondragover={(ev) => onFolderDragOver(ev, folder, true)}
-                ondragleave={() => onFolderDragLeave(folder.id)}
-                ondrop={(ev) => void onFolderDrop(ev, folder, true)}
-                role="group"
-              >
-                <button
-                  type="button"
-                  class="folder-select"
-                  onclick={() => app.setView({ kind: 'folder', id: folder.id })}
-                >
-                  {@render iconFolder()}
-                  <span
-                    class="nav-label"
-                    title={app.tr('sidebar.folderLabel') + ': ' + folder.name}
-                  >
-                    {folder.name}
-                  </span>
-                  <span class="nav-count">{folderCount(folder.id)}</span>
-                </button>
-                <div class="menu-wrap">
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    aria-label={app.tr('sidebar.menu')}
-                    onclick={(ev) => {
-                      ev.stopPropagation();
-                      openMenu =
-                        openMenu === `folder:${folder.id}`
-                          ? null
-                          : `folder:${folder.id}`;
-                    }}
-                  >
-                    ⋯
-                  </button>
-                  {#if openMenu === `folder:${folder.id}`}
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
-                    <div class="menu" onclick={(ev) => ev.stopPropagation()}>
-                      <button
-                        type="button"
-                        class="menu-item"
-                        onclick={() =>
-                          startInline(
-                            { mode: 'renameFolder', id: folder.id },
-                            folder.name,
-                          )}
-                      >
-                        {app.tr('sidebar.rename')}
-                      </button>
-                      <button
-                        type="button"
-                        class="menu-item"
-                        onclick={() => {
-                          openMenu = null;
-                          app.openExport(
-                            { type: 'folder', folderId: folder.id },
-                            app.tr('export.scope.folder', { name: folder.name }),
-                          );
-                        }}
-                      >
-                        {app.tr('sidebar.export')}
-                      </button>
-                      <button
-                        type="button"
-                        class="menu-item danger"
-                        onclick={() => void deleteFolder(folder)}
-                      >
-                        {app.tr('sidebar.delete')}
-                      </button>
-                    </div>
-                  {/if}
-                </div>
-              </div>
-            {/if}
-          </div>
+          {@render folderRow(folder)}
         {/each}
       </div>
     </div>
@@ -1087,35 +864,45 @@
 
 <style>
   .sidebar {
-    width: 240px;
+    width: 248px;
     flex-shrink: 0;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     height: 100%;
     overflow: hidden;
+    background: var(--bg-canvas);
+    border-right: 1px solid var(--border);
   }
 
   .brand {
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 64px;
+    padding: 0 20px;
+    flex-shrink: 0;
+  }
+
+  .brand-icon {
+    flex-shrink: 0;
+    border-radius: 6px;
   }
 
   .brand-title {
-    margin: 0;
     font-size: 16px;
     font-weight: 700;
-    letter-spacing: -0.01em;
+    line-height: 24px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .nav {
     flex: 1;
     overflow-y: auto;
-    padding: 8px;
+    padding: 0 12px 24px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
   }
 
   .nav-section {
@@ -1124,110 +911,43 @@
     gap: 2px;
   }
 
-  .section-bar {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 10px 2px 4px;
-    margin-top: 6px;
-    border-top: 1px solid var(--border);
-  }
-
-  .section-heading {
-    font-size: 10.5px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-muted);
-    padding: 0 4px;
-    user-select: none;
-  }
-
-  .section-bar-row {
-    display: flex;
-    gap: 6px;
-  }
-
-  .small-action.full-width {
-    width: 100%;
-    flex: none;
-  }
-
-  .small-action {
-    flex: 1;
-    font: inherit;
-    font-size: 12px;
-    padding: 4px 6px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text);
-    cursor: pointer;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .small-action:hover {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-
   .nav-item {
+    position: relative;
     width: 100%;
+    min-height: 40px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    padding: 6px 8px;
-    border: 1px solid transparent;
-    border-radius: 6px;
+    gap: 10px;
+    padding: 0 12px;
+    border: none;
+    border-radius: var(--radius-md);
     background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: 13px;
+    color: var(--text-2);
+    font-size: 14px;
     text-align: left;
     cursor: pointer;
-    position: relative;
-  }
-
-  .nav-item.indented {
-    padding: 2px 4px 2px 4px;
-  }
-
-  .nav-icon {
-    flex-shrink: 0;
-    color: var(--text-muted);
-  }
-
-  .nav-item.active .nav-icon {
-    color: currentColor;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
   }
 
   .nav-item:hover {
-    background: var(--surface-muted);
+    background: var(--fill);
+    color: var(--text-1);
   }
 
   .nav-item.active {
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 600;
+    background: var(--color-brand-tint);
+    color: var(--color-brand);
+    font-weight: 700;
   }
 
-  .folder-select {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    padding: 4px 2px;
-    border: none;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
+  .nav-item :global(.nav-icon) {
+    color: var(--text-3);
+  }
+
+  .nav-item.active :global(.nav-icon) {
+    color: currentColor;
   }
 
   .nav-label {
@@ -1239,120 +959,127 @@
   }
 
   .nav-count {
-    font-size: 11px;
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
     flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
   }
 
-  .nav-badge {
-    font-size: 11px;
-    font-weight: 600;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--accent);
-    color: #ffffff;
-    font-variant-numeric: tabular-nums;
+  .nav-item.active .nav-count {
+    color: var(--color-brand);
+  }
+
+  .section-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 16px 0 4px;
+    padding: 12px 0 0 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .section-heading {
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 20px;
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .section-actions {
+    display: flex;
     flex-shrink: 0;
   }
 
   .group {
-    margin-top: 8px;
     position: relative;
+    margin-top: 4px;
   }
 
   .group-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 4px;
-    padding: 4px 4px 4px 6px;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    background: color-mix(in srgb, var(--text) 5%, transparent);
-    font-size: 11.5px;
+    min-height: 36px;
+    padding: 0 4px 0 4px;
+    border-radius: var(--radius-md);
+    color: var(--text-1);
+    font-size: 13px;
     font-weight: 700;
-    letter-spacing: 0.03em;
+  }
+
+  .group-header:hover {
+    background: var(--fill);
   }
 
   .group-header.uncategorized {
-    padding-left: 20px;
+    padding-left: 26px;
   }
 
-  .group-toggle {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    border: none;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    letter-spacing: inherit;
-    padding: 2px 0;
-    cursor: pointer;
-    text-align: left;
-  }
-
+  .group-toggle,
   .group-title {
     flex: 1;
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 5px;
-    padding: 2px 0;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
   }
 
-  .group-icon {
-    flex-shrink: 0;
-    color: var(--text-muted);
+  .group-toggle {
+    cursor: pointer;
   }
 
-  .chevron {
-    display: inline-block;
-    width: 10px;
-    font-size: 11px;
-    transition: transform 120ms ease;
-    color: var(--text-muted);
-    flex-shrink: 0;
+  .group-toggle :global(.chevron) {
+    color: var(--text-3);
+    transition: transform var(--dur-fast) var(--ease-standard);
   }
 
-  .chevron.rotated {
+  .group-toggle :global(.chevron.rotated) {
     transform: rotate(90deg);
   }
 
+  .group-header :global(.group-icon) {
+    color: var(--text-3);
+  }
+
   .group-name {
-    font-size: inherit;
-    font-weight: inherit;
-    letter-spacing: inherit;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .group-name.muted {
-    color: var(--text-muted);
-    font-style: italic;
+    color: var(--text-3);
   }
 
   .group-count {
-    font-size: 10.5px;
-    font-weight: 500;
-    letter-spacing: normal;
-    color: var(--text-muted);
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-3);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    flex-shrink: 0;
   }
 
   .folder-list {
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    margin-top: 2px;
-    margin-left: 26px;
-    padding-left: 5px;
+    gap: 2px;
+    margin: 2px 0 4px 18px;
+    padding-left: 8px;
     border-left: 1px solid var(--border);
   }
 
@@ -1360,54 +1087,38 @@
     position: relative;
   }
 
-  .drop-before::before {
-    content: '';
-    position: absolute;
-    left: 6px;
-    right: 6px;
-    top: -1px;
-    height: 2px;
-    background: var(--accent);
-    border-radius: 1px;
-    pointer-events: none;
-    z-index: 5;
+  .folder-item {
+    min-height: 36px;
+    padding: 0 4px 0 8px;
+    gap: 2px;
   }
 
-  .drop-after::after {
-    content: '';
-    position: absolute;
-    left: 6px;
-    right: 6px;
-    bottom: -1px;
-    height: 2px;
-    background: var(--accent);
-    border-radius: 1px;
-    pointer-events: none;
-    z-index: 5;
-  }
-
-  .drop-highlight {
-    background: var(--accent-soft) !important;
-    border-color: var(--accent) !important;
-  }
-
-  .inline-row {
-    padding: 2px 4px;
-  }
-
-  .inline-row.indented {
-    padding: 2px 4px;
-  }
-
-  .inline-input {
-    width: 100%;
+  .folder-select {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
     font: inherit;
-    font-size: 13px;
-    padding: 4px 8px;
-    border-radius: 5px;
-    border: 1px solid var(--accent);
-    background: var(--bg);
-    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* Row "more" buttons appear on hover to keep the tree quiet. */
+  .row-menu-btn {
+    opacity: 0;
+  }
+
+  .nav-item:hover .row-menu-btn,
+  .group-header:hover .row-menu-btn,
+  .row-menu-btn:focus-visible,
+  .row-menu-btn.open {
+    opacity: 1;
   }
 
   .menu-wrap {
@@ -1415,65 +1126,40 @@
     flex-shrink: 0;
   }
 
-  .icon-btn {
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    font: inherit;
-    font-size: 14px;
-    line-height: 1;
-    width: 24px;
-    height: 24px;
-    border-radius: 5px;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .icon-btn:hover {
-    background: var(--surface-muted);
-    color: var(--text);
-  }
-
-  .menu {
-    position: absolute;
+  .row-menu {
     right: 0;
     top: 100%;
     margin-top: 2px;
-    min-width: 140px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
-    padding: 4px;
-    z-index: 50;
-    display: flex;
-    flex-direction: column;
   }
 
-  .menu-item {
-    border: none;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: 12px;
-    padding: 6px 8px;
-    border-radius: 5px;
-    text-align: left;
-    cursor: pointer;
+  .inline-row {
+    flex: 1;
+    padding: 2px 0;
   }
 
-  .menu-item:hover:not(:disabled) {
-    background: var(--surface-muted);
+  .drop-before::before,
+  .drop-after::after {
+    content: '';
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    height: 2px;
+    background: var(--color-brand);
+    border-radius: 1px;
+    pointer-events: none;
+    z-index: 5;
   }
 
-  .menu-item:disabled {
-    opacity: 0.45;
-    cursor: default;
+  .drop-before::before {
+    top: -1px;
   }
 
-  .menu-item.danger {
-    color: var(--danger);
+  .drop-after::after {
+    bottom: -1px;
+  }
+
+  .drop-highlight {
+    background: var(--color-brand-tint) !important;
+    box-shadow: inset 0 0 0 2px var(--color-brand);
   }
 </style>

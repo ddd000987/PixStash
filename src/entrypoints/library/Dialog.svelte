@@ -42,6 +42,7 @@
 <dialog
   bind:this={dialogEl}
   class="dialog"
+  style="--dialog-width: 420px"
   oncancel={onCancel}
   onclick={onBackdropClick}
   onkeydown={onKeydown}
@@ -53,7 +54,7 @@
       <div class="dialog-actions">
         <button
           type="button"
-          class="btn btn-secondary"
+          class="btn"
           data-action="cancel"
           onclick={() => app.confirmDialog?.resolve(false)}
         >
@@ -73,72 +74,3 @@
   {/if}
 </dialog>
 
-<style>
-  .dialog {
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--text);
-    max-width: 420px;
-    width: calc(100vw - 32px);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
-  }
-
-  .dialog::backdrop {
-    background: rgba(0, 0, 0, 0.45);
-  }
-
-  .dialog-box {
-    padding: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .dialog-title {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-  }
-
-  .dialog-body {
-    margin: 0;
-    font-size: 13px;
-    color: var(--text-muted);
-    line-height: 1.5;
-  }
-
-  .dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 6px;
-  }
-
-  .btn {
-    font: inherit;
-    font-size: 13px;
-    font-weight: 500;
-    padding: 6px 14px;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    cursor: pointer;
-  }
-
-  .btn-secondary {
-    background: var(--bg);
-    color: var(--text);
-    border-color: var(--border);
-  }
-
-  .btn-primary {
-    background: var(--accent);
-    color: #ffffff;
-  }
-
-  .btn-danger {
-    background: var(--danger);
-    color: #ffffff;
-  }
-</style>

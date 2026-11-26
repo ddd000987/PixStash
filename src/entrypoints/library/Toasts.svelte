@@ -23,7 +23,7 @@
   .toast-stack {
     position: fixed;
     left: 50%;
-    bottom: 20px;
+    bottom: 24px;
     transform: translateX(-50%);
     z-index: 1000;
     display: flex;
@@ -36,18 +36,26 @@
 
   .toast {
     pointer-events: auto;
+    padding: 12px 20px;
+    border-radius: var(--radius-md);
     background: var(--toast-bg);
     color: var(--toast-text);
-    padding: 9px 16px;
-    border-radius: 8px;
-    font-size: 13px;
-    line-height: 1.4;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    font-size: 14px;
+    line-height: 22px;
+    box-shadow: var(--shadow-pop);
     word-break: break-word;
+    animation: toast-in var(--dur-standard) var(--ease-enter);
   }
 
   .toast-error {
-    background: var(--danger);
+    background: var(--color-danger);
     color: #ffffff;
+  }
+
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
   }
 </style>

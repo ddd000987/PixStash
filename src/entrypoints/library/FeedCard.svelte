@@ -2,6 +2,7 @@
   import { FEED_DRAG_MIME } from '../../lib/library/feed';
   import type { FeedWork, NewItem } from '../../lib/messages';
   import { itemKey, UNSORTED_FOLDER_ID } from '../../lib/types';
+  import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
   let {
@@ -15,6 +16,37 @@
   } = $props();
 
   let stashing = $state(false);
+  let thumbEl = $state<HTMLDivElement | null>(null);
+
+  $effect(() => {
+    const el = thumbEl;
+    if (!el) return;
+    const onWheel = (ev: WheelEvent) => {
+      app.preview.wheel(ev);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      app.preview.leave(el);
+    };
+  });
+
+  function onThumbEnter(ev: MouseEvent) {
+    app.preview.enter(
+      {
+        illustId: work.illustId,
+        snapshot: work.snapshot,
+        fixedPage: null,
+        posterSrc: work.snapshot.thumbUrl || null,
+      },
+      ev.currentTarget as HTMLElement,
+      ev.buttons,
+    );
+  }
+
+  function onThumbLeave(ev: MouseEvent) {
+    app.preview.leave(ev.currentTarget as HTMLElement);
+  }
 
   const href = $derived(`https://www.pixiv.net/artworks/${work.illustId}`);
   const title = $derived(work.snapshot.title || app.tr('untitled'));
@@ -76,10 +108,15 @@
   draggable="true"
   ondragstart={onDragStart}
 >
-  <div class="thumb-wrap">
+  <div
+    bind:this={thumbEl}
+    class="art-thumb"
+    role="presentation"
+    onmouseenter={onThumbEnter}
+    onmouseleave={onThumbLeave}
+  >
     {#if work.snapshot.thumbUrl}
       <img
-        class="thumb"
         class:blurred
         src={work.snapshot.thumbUrl}
         alt={title}
@@ -88,51 +125,58 @@
         draggable="false"
       />
     {:else}
-      <div class="thumb-placeholder"></div>
+      <div class="art-placeholder"></div>
     {/if}
 
-    <div class="top-left">
+    <div class="art-badges-tl">
       {#if isNew}
-        <span class="badge badge-new">{app.tr('feed.badgeNew')}</span>
+        <span class="badge badge-brand">{app.tr('feed.badgeNew')}</span>
       {/if}
-      {#if stashed}
-        <span class="badge badge-stashed">{app.tr('feed.badgeStashed')}</span>
+      {#if xRestrict === 2}
+        <span class="badge badge-r18">{app.tr('badge.r18g')}</span>
+      {:else if xRestrict === 1}
+        <span class="badge badge-r18">{app.tr('badge.r18')}</span>
+      {/if}
+      {#if isAi}
+        <span class="badge">{app.tr('badge.ai')}</span>
       {/if}
     </div>
 
     {#if pageCount > 1}
-      <span class="badge page-badge">{pageCount}P</span>
+      <div class="art-badges-tr">
+        <span class="badge"><Icon name="pages" size={12} />{pageCount}</span>
+      </div>
     {/if}
 
-    {#if isUgoira || isAi || xRestrict > 0}
-      <div class="flags">
-        {#if isUgoira}
-          <span class="badge flag-ugoira">{app.tr('badge.ugoira')}</span>
-        {/if}
-        {#if isAi}
-          <span class="badge flag-ai">{app.tr('badge.ai')}</span>
-        {/if}
-        {#if xRestrict === 2}
-          <span class="badge flag-r18">{app.tr('badge.r18g')}</span>
-        {:else if xRestrict === 1}
-          <span class="badge flag-r18">{app.tr('badge.r18')}</span>
-        {/if}
+    {#if isUgoira}
+      <span class="art-ugoira" title={app.tr('badge.ugoira')}>
+        <Icon name="play" size={18} />
+      </span>
+    {/if}
+
+    {#if stashed}
+      <div class="art-badges-bl">
+        <span class="badge stashed-badge">
+          <Icon name="check" size={12} />
+          {app.tr('feed.badgeStashed')}
+        </span>
       </div>
     {/if}
 
     <button
       type="button"
-      class="stash-btn"
+      class="btn btn-xs btn-primary stash-btn"
       disabled={stashing}
       onclick={(ev) => void onStashClick(ev)}
     >
+      <Icon name="plus" size={12} />
       {app.tr('feed.stash')}
     </button>
   </div>
 
-  <div class="meta">
-    <div class="title" {title}>{title}</div>
-    <div class="author" title={author}>{author}</div>
+  <div class="art-meta">
+    <div class="art-title" {title}>{title}</div>
+    <div class="art-author" title={author}>{author}</div>
   </div>
 </a>
 
@@ -140,124 +184,48 @@
   .feed-card {
     display: flex;
     flex-direction: column;
-    background: var(--surface);
-    border: 2px solid var(--border);
-    border-radius: 8px;
-    overflow: hidden;
-    text-decoration: none;
+    min-width: 0;
     color: inherit;
-    box-shadow: var(--shadow);
+    text-decoration: none;
+    border-radius: var(--radius-md);
     user-select: none;
     content-visibility: auto;
     contain-intrinsic-size: 200px 260px;
   }
 
-  .feed-card:hover {
-    border-color: var(--accent);
+  .feed-card:focus-visible {
+    box-shadow: none;
   }
 
-  .thumb-wrap {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 1 / 1;
-    background: var(--surface-muted);
-    overflow: hidden;
-    flex-shrink: 0;
+  .feed-card:focus-visible .art-thumb {
+    box-shadow: var(--focus-ring);
   }
 
-  .thumb {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-    transition: filter 120ms ease;
+  .art-thumb {
+    transition: box-shadow var(--dur-fast) var(--ease-standard);
   }
 
-  .thumb.blurred {
-    filter: blur(18px);
-    transform: scale(1.08);
+  .feed-card:hover .art-thumb {
+    box-shadow: var(--shadow-hover);
   }
 
-  .thumb-placeholder {
-    width: 100%;
-    height: 100%;
-    background: var(--surface-muted);
+  .feed-card:hover .art-thumb::after {
+    background: rgba(0, 0, 0, 0.04);
   }
 
-  .top-left {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-    max-width: calc(100% - 48px);
-  }
-
-  .badge {
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-size: 10px;
-    font-weight: 700;
-    background: var(--badge-bg);
-    color: var(--badge-text);
-    line-height: 1.4;
-  }
-
-  .badge-new {
-    background: var(--accent);
-    color: #ffffff;
-  }
-
-  .badge-stashed {
-    background: rgba(16, 185, 129, 0.9);
-    color: #ffffff;
-  }
-
-  .page-badge {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-  }
-
-  .flags {
-    position: absolute;
-    left: 6px;
-    bottom: 6px;
-    display: flex;
-    gap: 3px;
-    flex-wrap: wrap;
-  }
-
-  .flag-r18 {
-    background: rgba(220, 38, 38, 0.88);
-  }
-
-  .flag-ai {
-    background: rgba(124, 58, 237, 0.88);
-  }
-
-  .flag-ugoira {
-    background: rgba(14, 116, 144, 0.88);
+  .stashed-badge {
+    background: rgba(0, 0, 0, 0.6);
   }
 
   .stash-btn {
     position: absolute;
-    right: 6px;
-    bottom: 6px;
-    padding: 4px 9px;
-    border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    background: var(--accent);
-    color: #ffffff;
-    font: inherit;
-    font-size: 11.5px;
-    font-weight: 600;
-    cursor: pointer;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+    z-index: 2;
+    right: 8px;
+    bottom: 8px;
+    box-shadow: var(--shadow-hover);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 120ms ease;
+    transition: opacity var(--dur-fast) var(--ease-standard);
   }
 
   .feed-card:hover .stash-btn,
@@ -267,34 +235,7 @@
     pointer-events: auto;
   }
 
-  .stash-btn:disabled {
+  .feed-card:hover .stash-btn:disabled {
     opacity: 0.6;
-    cursor: default;
-  }
-
-  .meta {
-    padding: 7px 9px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    min-width: 0;
-    flex: 1;
-  }
-
-  .title {
-    font-size: 12.5px;
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .author {
-    font-size: 11.5px;
-    color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 </style>
