@@ -18,6 +18,7 @@
   let noteTimer: ReturnType<typeof setTimeout> | null = null;
   let savedIndicatorTimer: ReturnType<typeof setTimeout> | null = null;
   let refreshing = $state(false);
+  let followBusy = $state(false);
 
   // Sync note draft whenever focused item changes
   $effect(() => {
@@ -43,6 +44,17 @@
   const href = $derived(pixivUrl(item));
   const memberSet = $derived(
     new Set(app.membershipIndex.byItem.get(item.key) ?? []),
+  );
+  const followUserId = $derived(
+    item.type === 'user' ? item.pixivId : item.snapshot.userId || null,
+  );
+  const followUserName = $derived(
+    item.type === 'user'
+      ? item.snapshot.name || item.pixivId
+      : item.snapshot.userName || item.snapshot.userId || app.tr('unknownUser'),
+  );
+  const isFollowing = $derived(
+    followUserId ? app.followedIds.has(followUserId) : false,
   );
 
   const groupedFolders = $derived.by(() => {
@@ -107,6 +119,43 @@
       add: checked ? [folderId] : [],
       remove: checked ? [] : [folderId],
     });
+  }
+
+  async function toggleFollow() {
+    if (!followUserId || followBusy) return;
+    followBusy = true;
+    try {
+      if (isFollowing) {
+        const res = await app.runRequest({
+          type: 'unfollowUser',
+          userId: followUserId,
+        });
+        if (res) {
+          app.pushToast(
+            app.tr('toast.unfollowed', { name: followUserName }),
+          );
+        }
+      } else {
+        const res = await app.runRequest(
+          item.type === 'user'
+            ? {
+                type: 'followUser',
+                userId: followUserId,
+                snapshot: item.snapshot,
+              }
+            : {
+                type: 'followUser',
+                userId: followUserId,
+              },
+        );
+        if (res) {
+          const name = res.follow.snapshot.name || followUserName;
+          app.pushToast(app.tr('toast.followed', { name }));
+        }
+      }
+    } finally {
+      followBusy = false;
+    }
   }
 
   async function refresh() {
@@ -329,6 +378,19 @@
     </section>
 
     <div class="actions">
+      {#if followUserId}
+        <button
+          type="button"
+          class="action-btn"
+          class:following={isFollowing}
+          aria-pressed={isFollowing}
+          disabled={followBusy}
+          onclick={() => void toggleFollow()}
+        >
+          {isFollowing ? app.tr('detail.following') : app.tr('detail.followAuthor')}
+        </button>
+      {/if}
+
       <button
         type="button"
         class="action-btn"
@@ -687,6 +749,12 @@
   .action-btn.danger {
     color: var(--danger);
     border-color: var(--danger);
+  }
+
+  .action-btn.following {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
   }
 
   .spinner {

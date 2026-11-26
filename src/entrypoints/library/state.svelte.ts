@@ -44,8 +44,10 @@ import {
   type Category,
   type Folder,
   type FolderItem,
+  type Follow,
   type Item,
 } from '../../lib/types';
+import { FeedState } from './feed.svelte';
 
 export interface ToastItem {
   id: number;
@@ -85,6 +87,7 @@ const KNOWN_ERROR_CODES = new Set([
   'noteTooLong',
   'tooMany',
   'fetchFailed',
+  'invalidUser',
 ]);
 
 const initialLang = resolveLanguage('auto');
@@ -95,6 +98,7 @@ export class LibraryState {
   folderItems = $state.raw<FolderItem[]>([]);
   folders = $state.raw<Folder[]>([]);
   categories = $state.raw<Category[]>([]);
+  follows = $state.raw<Follow[]>([]);
   thumbKeys = $state.raw<string[]>([]);
 
   settings = $state<Settings>({
@@ -125,6 +129,7 @@ export class LibraryState {
 
   thumbVersion = $state<number>(0);
   readonly thumbLoader = createThumbLoader(db, { max: 800 });
+  readonly feed = new FeedState(this);
 
   private nextToastId = 1;
   private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -145,6 +150,8 @@ export class LibraryState {
   readonly orderedKeys = $derived(this.filteredItems.map((i) => i.key));
 
   readonly itemByKey = $derived(new Map(this.items.map((i) => [i.key, i])));
+
+  readonly followedIds = $derived(new Set(this.follows.map((f) => f.userId)));
 
   readonly allTags = $derived(collectTags(this.items));
 
@@ -267,6 +274,13 @@ export class LibraryState {
       },
       error: (err) => console.error('Failed to query thumbs:', err),
     });
+    const subFollows = liveQuery(() => db.follows.toArray()).subscribe({
+      next: (rows) => {
+        this.follows = rows;
+        this.feed.onFollowsChanged(rows);
+      },
+      error: (err) => console.error('Failed to query follows:', err),
+    });
 
     cleanups.push(
       () => subItems.unsubscribe(),
@@ -274,8 +288,10 @@ export class LibraryState {
       () => subFolders.unsubscribe(),
       () => subCategories.unsubscribe(),
       () => subThumbs.unsubscribe(),
+      () => subFollows.unsubscribe(),
       () => {
         alive = false;
+        this.feed.dispose();
         this.thumbLoader.dispose();
         for (const timer of this.toastTimers.values()) {
           clearTimeout(timer);

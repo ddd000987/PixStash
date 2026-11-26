@@ -13,6 +13,7 @@ export function itemKind(item: Item): ItemKind {
 export type View =
   | { kind: 'all' }
   | { kind: 'users' }
+  | { kind: 'following' }
   | { kind: 'folder'; id: string };
 
 export type TriFilter = 'any' | 'only' | 'exclude';
@@ -125,6 +126,7 @@ export function queryItems(
   filters: Filters,
   sort: Sort,
 ): Item[] {
+  if (view.kind === 'following') return [];
   const folderMap =
     view.kind === 'folder' ? index.byFolder.get(view.id) : undefined;
   if (view.kind === 'folder' && !folderMap) return [];

@@ -15,12 +15,13 @@
 
   let { app }: { app: LibraryState } = $props();
 
-  type EditableHotkey = Exclude<keyof HotkeySettings, 'toggleFollow'>;
+  type EditableHotkey = keyof HotkeySettings;
   const HOTKEY_ACTIONS: EditableHotkey[] = [
     'stash',
     'stashWithPicker',
     'stashWork',
     'stashUser',
+    'toggleFollow',
   ];
 
   let recordingAction = $state<EditableHotkey | null>(null);

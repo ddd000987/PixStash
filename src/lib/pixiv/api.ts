@@ -36,12 +36,12 @@ interface PixivAjaxResponse<T> {
   body: T;
 }
 
-function toXRestrict(value: number): XRestrict {
+export function toXRestrict(value: number): XRestrict {
   if (value === 1 || value === 2) return value;
   return 0;
 }
 
-function toIllustType(value: number): IllustType {
+export function toIllustType(value: number): IllustType {
   if (value === 1 || value === 2) return value;
   return 0;
 }

@@ -1,12 +1,32 @@
 import { db, ensureUnsortedFolder } from '../lib/db';
 import {
+  checkFollow,
+  fetchFeedWorks,
+  followUser,
+  getFollowState,
+  isValidUserId,
+  markFollowsSeen,
+  restoreFollow,
+  setBaselineIfMissing,
+  unfollowUser,
+} from '../lib/follows';
+import {
   isRequest,
   type AnyRequest,
   type AnyResponse,
   type DbChangedMessage,
+  type FetchJsonInTabMessage,
+  type FetchJsonInTabResult,
   type FetchSnapshotInTabMessage,
   type FetchSnapshotInTabResult,
 } from '../lib/messages';
+import { fetchUserSnapshot } from '../lib/pixiv/api';
+import {
+  parseUserWorkIds,
+  pixivAjaxGet,
+  userWorkIdsUrl,
+  type GetJson,
+} from '../lib/pixiv/feed';
 import { refreshItem, refreshItems } from '../lib/refresh';
 import {
   arrangeFolders,
@@ -138,7 +158,7 @@ async function broadcastDbChanged(
 
 function sendTabMessageWithTimeout<T>(
   tabId: number,
-  msg: FetchSnapshotInTabMessage,
+  msg: unknown,
   timeoutMs: number,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -183,6 +203,43 @@ async function fetchSnapshotInTab(
   }
   throw new Error(lastError || 'No Pixiv tab could fetch the snapshot');
 }
+
+async function fetchJsonInTab(url: string): Promise<unknown> {
+  const tabs = await browser.tabs.query({ url: '*://www.pixiv.net/*' });
+  const msg: FetchJsonInTabMessage = { type: 'fetchJsonInTab', url };
+  let lastError: string | undefined;
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue;
+    try {
+      const res = await sendTabMessageWithTimeout<FetchJsonInTabResult>(
+        tab.id,
+        msg,
+        TAB_FETCH_TIMEOUT_MS,
+      );
+      if (res && typeof res === 'object' && res.ok) {
+        return res.body;
+      }
+      if (res && typeof res === 'object' && !res.ok) {
+        lastError = res.message || res.error;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  throw new Error(lastError || 'No Pixiv tab could fetch the data');
+}
+
+const getJson: GetJson = async (url) => {
+  try {
+    return await pixivAjaxGet(url, fetch);
+  } catch (err) {
+    try {
+      return await fetchJsonInTab(url);
+    } catch {
+      throw err;
+    }
+  }
+};
 
 export default defineBackground(() => {
   let settings: Settings = {
@@ -402,6 +459,76 @@ export default defineBackground(() => {
           await settingsReady;
           if (settings.cacheThumbnails) void thumbCache.enqueueMissing();
           return { ok: true };
+        }
+        case 'getFollowState':
+          return await getFollowState(db, msg.userId);
+        case 'followUser': {
+          if (!isValidUserId(msg.userId)) {
+            return { ok: false, error: 'invalidUser' };
+          }
+          let snapshot = msg.snapshot;
+          if (!snapshot) {
+            await settingsReady;
+            try {
+              snapshot = await requestQueue.run(() =>
+                fetchUserSnapshot(msg.userId, fetch),
+              );
+            } catch (err) {
+              try {
+                const tabRes = await fetchSnapshotInTab({
+                  type: 'fetchSnapshotInTab',
+                  kind: 'user',
+                  id: msg.userId,
+                });
+                if (tabRes.ok && tabRes.item.type === 'user') {
+                  snapshot = tabRes.item.snapshot;
+                } else {
+                  throw err;
+                }
+              } catch {
+                return {
+                  ok: false,
+                  error: 'fetchFailed',
+                  message: err instanceof Error ? err.message : String(err),
+                };
+              }
+            }
+          }
+          const result = await followUser(db, msg.userId, snapshot);
+          if (result.ok && result.created) {
+            void settingsReady
+              .then(() =>
+                requestQueue.run(() => getJson(userWorkIdsUrl(msg.userId))),
+              )
+              .then((body) => {
+                const ids = parseUserWorkIds(body);
+                return setBaselineIfMissing(db, msg.userId, ids[0]);
+              })
+              .catch((err) => {
+                console.warn('[PixStash] follow baseline failed:', err);
+              });
+          }
+          return result;
+        }
+        case 'unfollowUser':
+          return await unfollowUser(db, msg.userId);
+        case 'restoreFollow':
+          return await restoreFollow(db, msg.follow);
+        case 'markFollowsSeen':
+          return await markFollowsSeen(db, msg.seen);
+        case 'checkFollow': {
+          await settingsReady;
+          return await checkFollow(db, msg.userId, {
+            getJson,
+            queue: requestQueue,
+          });
+        }
+        case 'fetchFeedWorks': {
+          await settingsReady;
+          return await fetchFeedWorks(msg.userId, msg.ids, {
+            getJson,
+            queue: requestQueue,
+          });
         }
       }
     } catch (err) {

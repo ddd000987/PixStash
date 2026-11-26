@@ -210,10 +210,18 @@ Opened from the extension toolbar icon (`library.html`).
 ## 8. Following
 
 - The follow list is local and separate from stashed users. The same user can be both.
-- **Feed** (Following tab): when the tab is opened, fetch each followed user's work id list, newest first, queued with the request gap. Results stream in as they arrive.
-- New works = ids greater than `lastSeenWorkId`. Opening the feed shows new works first and a count per user; "Mark all seen" updates `lastSeenWorkId`.
+- **Follow / unfollow**:
+  - `Shift+F` on Pixiv toggles the author of the target (user page, or the author of the hovered or current work); the toast has **Undo**.
+  - On the library page: the Following view (add by user id or profile URL, unfollow) and a Follow toggle in the detail panel of user, work and image items.
+- **Baseline**: right after a user is followed, the background fetches their newest work id into `lastSeenWorkId`, so only later works count as new. If that fails, the first feed check sets it silently.
+- **Feed** (Following view): when the view is opened (and again on "Check again"), the page asks the background to check each followed user, two at a time; the background queue applies the request gap. Results stream in as they arrive, with a progress count. Results are kept for the life of the page; reopening the view within 10 minutes does not check again.
+  - A check fetches the user's work id list (`/ajax/user/{id}/profile/all`, illusts and manga) and the details of the newest new works, at most 48 (`/ajax/user/{id}/profile/illusts`).
+  - New works = ids greater than `lastSeenWorkId` (numeric compare).
+- **Layout**: a list of followed users with avatar, name, new count and status, sorted by new count, then name. The main area shows all new works, newest first. Selecting a user shows that user's latest 48 works, new ones marked.
+- **Mark seen**: "Mark all seen" sets each checked user's `lastSeenWorkId` to their newest id; each user also has "Mark seen". `lastSeenWorkId` never moves backwards.
+- **Feed cards**: thumbnail, title, author, flags, and a "stashed" mark when the work is in the library. Click opens the work on Pixiv. A Stash button saves the work to Unsorted. Dragging a card onto a sidebar folder stashes it into that folder.
 - No background polling. No badge on the toolbar icon.
-- Feed cards support the same stash actions as the grid.
+- Metadata requests try the service worker first. If that fails, they run through an open pixiv.net tab (same origin, cookies), limited to `https://www.pixiv.net/ajax/` GET URLs.
 
 ## 9. Import and export
 
@@ -320,7 +328,8 @@ Stored in `chrome.storage.local`, edited on the library page.
    - Library export / replace import with a warning; category and folder export / import with give-up-or-rename on name clashes; json and zip.
    - Round-trip test: export library → replace another library → identical data.
 5. **Following**
-   - `Shift+F`, follow list management, Following feed with streaming results and "Mark all seen".
+   - `Shift+F` with Undo, follow list management (add, unfollow, detail panel toggle), Following feed with streaming results, per-user view and "Mark all seen" / "Mark seen", stash from the feed.
+   - The `Shift+F` hotkey is rebindable and included in the duplicate check.
 6. **Polish**
    - Ugoira playback in the detail panel, `README.md` and `README.zh-TW.md`, store assets.
 

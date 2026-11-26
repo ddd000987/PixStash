@@ -3,7 +3,9 @@ import {
   handleStashUserAction,
   handleStashWithPickerAction,
   handleStashWorkAction,
+  handleToggleFollowAction,
 } from '../../content/actions';
+import { handleFetchJsonInTab } from '../../content/fetchJson';
 import {
   createMarkersController,
   createStashStateStore,
@@ -24,6 +26,7 @@ import { resolveLanguage, setLanguage } from '../../lib/i18n';
 import {
   sendRequest,
   type DbChangedMessage,
+  type FetchJsonInTabMessage,
   type FetchSnapshotInTabMessage,
   type FetchSnapshotInTabResult,
   type WorkStashState,
@@ -51,6 +54,14 @@ function isFetchSnapshotInTabMessage(
     typeof msg === 'object' &&
     msg !== null &&
     (msg as { type?: unknown }).type === 'fetchSnapshotInTab'
+  );
+}
+
+function isFetchJsonInTabMessage(msg: unknown): msg is FetchJsonInTabMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === 'fetchJsonInTab'
   );
 }
 
@@ -128,6 +139,10 @@ export default defineContentScript({
         void handleFetchSnapshotInTab(msg).then(sendResponse);
         return true;
       }
+      if (isFetchJsonInTabMessage(msg)) {
+        void handleFetchJsonInTab(msg).then(sendResponse);
+        return true;
+      }
       return undefined;
     });
 
@@ -156,6 +171,10 @@ export default defineContentScript({
           ev.preventDefault();
           ev.stopPropagation();
           handleStashUserAction(hovered, window.location);
+        } else if (matchesHotkey(ev, settings.hotkeys.toggleFollow)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          handleToggleFollowAction(hovered, window.location);
         }
       },
       true,
