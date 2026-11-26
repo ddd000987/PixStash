@@ -28,6 +28,23 @@ export interface PickerFolderGroup {
   folders: PickerFolderItem[];
 }
 
+export function toggleFolderSelection(
+  checked: Set<string>,
+  folderId: string,
+): void {
+  if (checked.has(folderId)) {
+    checked.delete(folderId);
+    return;
+  }
+  if (folderId === UNSORTED_FOLDER_ID) {
+    checked.clear();
+    checked.add(UNSORTED_FOLDER_ID);
+  } else {
+    checked.delete(UNSORTED_FOLDER_ID);
+    checked.add(folderId);
+  }
+}
+
 export function groupFolders(
   folders: Folder[],
   categories: Category[],
@@ -603,17 +620,20 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
       });
     };
 
-    const toggleFolder = (folderId: string) => {
-      if (checked.has(folderId)) {
-        checked.delete(folderId);
-      } else {
-        checked.add(folderId);
+    const syncCheckboxes = () => {
+      const rows = listEl.querySelectorAll<HTMLDivElement>('.row');
+      for (const row of rows) {
+        const id = row.dataset.folderId;
+        const cb = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
+        if (cb && id !== undefined) {
+          cb.checked = checked.has(id);
+        }
       }
-      const row = listEl.querySelector<HTMLDivElement>(
-        `.row[data-folder-id="${CSS.escape(folderId)}"]`,
-      );
-      const cb = row?.querySelector<HTMLInputElement>('input[type="checkbox"]');
-      if (cb) cb.checked = checked.has(folderId);
+    };
+
+    const toggleFolder = (folderId: string) => {
+      toggleFolderSelection(checked, folderId);
+      syncCheckboxes();
     };
 
     const openNewFolderForm = () => {
@@ -662,6 +682,7 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
         }
 
         folders = [...folders, res.folder];
+        checked.delete(UNSORTED_FOLDER_ID);
         checked.add(res.folder.id);
         closeNewFolderForm();
         renderList();

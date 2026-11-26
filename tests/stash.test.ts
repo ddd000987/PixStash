@@ -82,6 +82,8 @@ describe('stashItem', () => {
       status: 'created',
       key: 'work:100',
       addedFolderIds: [UNSORTED_FOLDER_ID],
+      removedFolderIds: [],
+      folderIds: [UNSORTED_FOLDER_ID],
     });
 
     const stored = await db.items.get('work:100');
@@ -107,6 +109,8 @@ describe('stashItem', () => {
       status: 'existing',
       key: 'work:100',
       addedFolderIds: [],
+      removedFolderIds: [],
+      folderIds: [UNSORTED_FOLDER_ID],
     });
 
     const stored = await db.items.get('work:100');
@@ -114,7 +118,7 @@ describe('stashItem', () => {
     expect(stored?.addedAt).toBe(5000);
   });
 
-  it('adds membership to a second folder for an existing item', async () => {
+  it('moves an existing Unsorted item into a named folder and drops Unsorted', async () => {
     await db.folders.add({
       id: 'favs',
       name: 'Favorites',
@@ -136,8 +140,73 @@ describe('stashItem', () => {
       status: 'existing',
       key: 'work:100',
       addedFolderIds: ['favs'],
+      removedFolderIds: [UNSORTED_FOLDER_ID],
+      folderIds: ['favs'],
     });
-    expect(await db.folderItems.count()).toBe(2);
+    expect(await db.folderItems.count()).toBe(1);
+    expect(
+      await db.folderItems.get([UNSORTED_FOLDER_ID, 'work:100']),
+    ).toBeUndefined();
+  });
+
+  it('does not add Unsorted on direct stash of an item already in another folder', async () => {
+    await db.folders.add({
+      id: 'favs',
+      name: 'Favorites',
+      categoryId: null,
+      order: 1,
+      createdAt: 1000,
+    });
+
+    await stashItem(db, makeWorkItem('101'), ['favs'], 5000);
+    const res = await stashItem(
+      db,
+      makeWorkItem('101'),
+      [UNSORTED_FOLDER_ID],
+      6000,
+    );
+
+    expect(res).toEqual({
+      ok: true,
+      status: 'existing',
+      key: 'work:101',
+      addedFolderIds: [],
+      removedFolderIds: [],
+      folderIds: ['favs'],
+    });
+    expect(
+      await db.folderItems.get([UNSORTED_FOLDER_ID, 'work:101']),
+    ).toBeUndefined();
+  });
+
+  it('drops Unsorted when stashing a new item with both Unsorted and another folder', async () => {
+    await db.folders.add({
+      id: 'favs',
+      name: 'Favorites',
+      categoryId: null,
+      order: 1,
+      createdAt: 1000,
+    });
+
+    const res = await stashItem(
+      db,
+      makeWorkItem('102'),
+      [UNSORTED_FOLDER_ID, 'favs'],
+      5000,
+    );
+
+    expect(res).toEqual({
+      ok: true,
+      status: 'created',
+      key: 'work:102',
+      addedFolderIds: ['favs'],
+      removedFolderIds: [],
+      folderIds: ['favs'],
+    });
+    expect(
+      await db.folderItems.get([UNSORTED_FOLDER_ID, 'work:102']),
+    ).toBeUndefined();
+    expect(await db.folderItems.get(['favs', 'work:102'])).toBeDefined();
   });
 
   it('rejects unknown folders without writing anything', async () => {
@@ -183,6 +252,8 @@ describe('stashItem', () => {
       status: 'existing',
       key: 'work:400',
       addedFolderIds: [],
+      removedFolderIds: [],
+      folderIds: [UNSORTED_FOLDER_ID],
     });
 
     const stored = await db.items.get('work:400');

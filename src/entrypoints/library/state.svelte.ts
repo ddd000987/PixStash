@@ -1,4 +1,5 @@
 import { liveQuery } from 'dexie';
+import type { ExportRequest } from '../../lib/backup/types';
 import { db } from '../../lib/db';
 import {
   resolveLanguage,
@@ -63,6 +64,15 @@ export interface ConfirmDialogState extends ConfirmOptions {
   resolve: (confirmed: boolean) => void;
 }
 
+export interface ExportDialogState {
+  request: ExportRequest;
+  label: string;
+}
+
+export interface ImportDialogState {
+  file: File;
+}
+
 const KNOWN_ERROR_CODES = new Set([
   'emptyName',
   'nameTooLong',
@@ -109,6 +119,9 @@ export class LibraryState {
 
   toasts = $state<ToastItem[]>([]);
   confirmDialog = $state<ConfirmDialogState | null>(null);
+  exportDialog = $state.raw<ExportDialogState | null>(null);
+  libraryImportDialog = $state.raw<ImportDialogState | null>(null);
+  partImportDialog = $state.raw<ImportDialogState | null>(null);
 
   thumbVersion = $state<number>(0);
   readonly thumbLoader = createThumbLoader(db, { max: 800 });
@@ -448,6 +461,30 @@ export class LibraryState {
         },
       };
     });
+  }
+
+  openExport(request: ExportRequest, label: string): void {
+    this.exportDialog = { request, label };
+  }
+
+  closeExport(): void {
+    this.exportDialog = null;
+  }
+
+  openLibraryImport(file: File): void {
+    this.libraryImportDialog = { file };
+  }
+
+  closeLibraryImport(): void {
+    this.libraryImportDialog = null;
+  }
+
+  openPartImport(file: File): void {
+    this.partImportDialog = { file };
+  }
+
+  closePartImport(): void {
+    this.partImportDialog = null;
   }
 
   formatError(err: ErrorResult | null | undefined): string {

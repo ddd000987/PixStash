@@ -46,6 +46,16 @@
 
   // Open context menu id: `cat:{id}` or `folder:{id}`
   let openMenu = $state<string | null>(null);
+  let partImportInputEl = $state<HTMLInputElement | null>(null);
+
+  function onPartImportFileChange(ev: Event): void {
+    const input = ev.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) {
+      app.openPartImport(file);
+    }
+  }
 
   // Drag-and-drop visual indicators
   let itemDropFolderId = $state<string | null>(null);
@@ -467,20 +477,36 @@
     </div>
 
     <div class="section-bar">
+      <div class="section-bar-row">
+        <button
+          type="button"
+          class="small-action"
+          onclick={() => startInline({ mode: 'newCategory' })}
+        >
+          + {app.tr('sidebar.newCategory')}
+        </button>
+        <button
+          type="button"
+          class="small-action"
+          onclick={() => startInline({ mode: 'newFolder', categoryId: null })}
+        >
+          + {app.tr('sidebar.newFolder')}
+        </button>
+      </div>
       <button
         type="button"
-        class="small-action"
-        onclick={() => startInline({ mode: 'newCategory' })}
+        class="small-action full-width"
+        onclick={() => partImportInputEl?.click()}
       >
-        + {app.tr('sidebar.newCategory')}
+        {app.tr('sidebar.importPart')}
       </button>
-      <button
-        type="button"
-        class="small-action"
-        onclick={() => startInline({ mode: 'newFolder', categoryId: null })}
-      >
-        + {app.tr('sidebar.newFolder')}
-      </button>
+      <input
+        bind:this={partImportInputEl}
+        type="file"
+        accept=".json,.zip,application/json,application/zip"
+        hidden
+        onchange={onPartImportFileChange}
+      />
     </div>
 
     {#if inlineEdit?.mode === 'newCategory'}
@@ -570,6 +596,19 @@
                       startInline({ mode: 'newFolder', categoryId: cat.id })}
                   >
                     {app.tr('sidebar.newFolderHere')}
+                  </button>
+                  <button
+                    type="button"
+                    class="menu-item"
+                    onclick={() => {
+                      openMenu = null;
+                      app.openExport(
+                        { type: 'category', categoryId: cat.id },
+                        app.tr('export.scope.category', { name: cat.name }),
+                      );
+                    }}
+                  >
+                    {app.tr('sidebar.export')}
                   </button>
                   <button
                     type="button"
@@ -673,6 +712,19 @@
                               )}
                           >
                             {app.tr('sidebar.rename')}
+                          </button>
+                          <button
+                            type="button"
+                            class="menu-item"
+                            onclick={() => {
+                              openMenu = null;
+                              app.openExport(
+                                { type: 'folder', folderId: folder.id },
+                                app.tr('export.scope.folder', { name: folder.name }),
+                              );
+                            }}
+                          >
+                            {app.tr('sidebar.export')}
                           </button>
                           <button
                             type="button"
@@ -803,6 +855,19 @@
                       </button>
                       <button
                         type="button"
+                        class="menu-item"
+                        onclick={() => {
+                          openMenu = null;
+                          app.openExport(
+                            { type: 'folder', folderId: folder.id },
+                            app.tr('export.scope.folder', { name: folder.name }),
+                          );
+                        }}
+                      >
+                        {app.tr('sidebar.export')}
+                      </button>
+                      <button
+                        type="button"
                         class="menu-item danger"
                         onclick={() => void deleteFolder(folder)}
                       >
@@ -861,10 +926,21 @@
 
   .section-bar {
     display: flex;
+    flex-direction: column;
     gap: 6px;
     padding: 8px 2px 4px;
     margin-top: 4px;
     border-top: 1px solid var(--border);
+  }
+
+  .section-bar-row {
+    display: flex;
+    gap: 6px;
+  }
+
+  .small-action.full-width {
+    width: 100%;
+    flex: none;
   }
 
   .small-action {
@@ -1124,8 +1200,13 @@
     cursor: pointer;
   }
 
-  .menu-item:hover {
+  .menu-item:hover:not(:disabled) {
     background: var(--surface-muted);
+  }
+
+  .menu-item:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   .menu-item.danger {

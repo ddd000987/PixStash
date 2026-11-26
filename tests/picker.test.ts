@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupFolders } from '../src/content/picker';
+import { groupFolders, toggleFolderSelection } from '../src/content/picker';
 import {
   UNSORTED_FOLDER_ID,
   type Category,
@@ -90,5 +90,32 @@ describe('groupFolders', () => {
         folders: [{ id: UNSORTED_FOLDER_ID, name: 'Inbox', categoryId: null }],
       },
     ]);
+  });
+});
+
+describe('toggleFolderSelection', () => {
+  it('unchecks Unsorted when checking any other folder', () => {
+    const checked = new Set<string>([UNSORTED_FOLDER_ID]);
+    toggleFolderSelection(checked, 'f-a');
+    expect([...checked]).toEqual(['f-a']);
+  });
+
+  it('unchecks all other folders when checking Unsorted', () => {
+    const checked = new Set<string>(['f-a', 'f-b']);
+    toggleFolderSelection(checked, UNSORTED_FOLDER_ID);
+    expect([...checked]).toEqual([UNSORTED_FOLDER_ID]);
+  });
+
+  it('allows multiple non-Unsorted folders and unchecking individual folders', () => {
+    const checked = new Set<string>(['f-a']);
+    toggleFolderSelection(checked, 'f-b');
+    expect([...checked].sort()).toEqual(['f-a', 'f-b']);
+
+    toggleFolderSelection(checked, 'f-a');
+    expect([...checked]).toEqual(['f-b']);
+
+    toggleFolderSelection(checked, UNSORTED_FOLDER_ID);
+    toggleFolderSelection(checked, UNSORTED_FOLDER_ID);
+    expect([...checked]).toEqual([]);
   });
 });

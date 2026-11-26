@@ -170,7 +170,6 @@ async function runDirectStash(target: StashTarget): Promise<void> {
       return;
     }
 
-    const folder = await resolveFolderNames([UNSORTED_FOLDER_ID]);
     const changeFolderAction: ToastAction = {
       label: t('toast.action.changeFolder'),
       onClick: () => {
@@ -179,11 +178,12 @@ async function runDirectStash(target: StashTarget): Promise<void> {
     };
 
     if (res.status === 'created') {
+      const folder = await resolveFolderNames([UNSORTED_FOLDER_ID]);
       const actions: ToastAction[] = [
         {
           label: t('toast.action.undo'),
           onClick: () => {
-            void undoAction(key, true, res.addedFolderIds, []);
+            void undoAction(key, true, res.addedFolderIds, res.removedFolderIds);
           },
         },
         changeFolderAction,
@@ -194,17 +194,26 @@ async function runDirectStash(target: StashTarget): Promise<void> {
         showToast(t('toast.saved', { label, folder }), 'success', { actions });
       }
     } else if (res.addedFolderIds.length > 0) {
+      const folder = await resolveFolderNames([UNSORTED_FOLDER_ID]);
       const actions: ToastAction[] = [
         {
           label: t('toast.action.undo'),
           onClick: () => {
-            void undoAction(key, false, res.addedFolderIds, []);
+            void undoAction(
+              key,
+              false,
+              res.addedFolderIds,
+              res.removedFolderIds,
+            );
           },
         },
         changeFolderAction,
       ];
       showToast(t('toast.saved', { label, folder }), 'success', { actions });
     } else {
+      const folder = await resolveFolderNames(
+        res.folderIds.length > 0 ? res.folderIds : [UNSORTED_FOLDER_ID],
+      );
       showToast(t('toast.alreadyIn', { label, folder }), 'info', {
         actions: [changeFolderAction],
       });
@@ -271,7 +280,12 @@ async function runPickerFlow(
         {
           label: t('toast.action.undo'),
           onClick: () => {
-            void undoAction(key, created, res.addedFolderIds, []);
+            void undoAction(
+              key,
+              created,
+              res.addedFolderIds,
+              res.removedFolderIds,
+            );
           },
         },
         changeFolderAction,

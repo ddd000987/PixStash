@@ -18,6 +18,7 @@ import {
   getItemState,
   getStashState,
   listFolders,
+  normalizeAllUnsorted,
   removeItems,
   renameCategory,
   renameFolder,
@@ -114,11 +115,13 @@ async function openOrFocusLibrary(): Promise<void> {
 async function broadcastDbChanged(
   keys: string[],
   foldersChanged?: boolean,
+  all?: boolean,
 ): Promise<void> {
   const message: DbChangedMessage = {
     type: 'dbChanged',
     keys,
     ...(foldersChanged ? { foldersChanged: true } : {}),
+    ...(all ? { all: true } : {}),
   };
   browser.runtime.sendMessage(message).catch(() => {
     // Ignore when no extension page is listening.
@@ -211,7 +214,16 @@ export default defineBackground(() => {
     }
   });
 
-  void ensureUnsortedFolder(db);
+  void ensureUnsortedFolder(db)
+    .then(() => normalizeAllUnsorted(db))
+    .then((keys) => {
+      if (keys.length > 0) {
+        return broadcastDbChanged(keys, true);
+      }
+    })
+    .catch((err) => {
+      console.warn('[PixStash] startup normalize failed:', err);
+    });
   void registerRefererRules();
 
   browser.action.onClicked.addListener(() => {
@@ -381,6 +393,16 @@ export default defineBackground(() => {
         }
         case 'getThumbQueueStatus':
           return { ok: true, pending: thumbCache.pending() };
+        case 'importApplied': {
+          void broadcastDbChanged(
+            msg.replaced ? [] : msg.keys,
+            true,
+            msg.replaced === true,
+          );
+          await settingsReady;
+          if (settings.cacheThumbnails) void thumbCache.enqueueMissing();
+          return { ok: true };
+        }
       }
     } catch (err) {
       return { ok: false, error: String(err) };

@@ -36,6 +36,59 @@ function validateName(
   return { ok: true, name: trimmed };
 }
 
+export async function dropUnsortedIfFiled(
+  database: PixStashDB,
+  keys: Iterable<string>,
+): Promise<string[]> {
+  const uniqueKeys = [...new Set(keys)];
+  if (uniqueKeys.length === 0) return [];
+
+  const rows = await database.folderItems
+    .where('itemKey')
+    .anyOf(uniqueKeys)
+    .toArray();
+
+  const hasUnsorted = new Set<string>();
+  const hasOther = new Set<string>();
+  for (const row of rows) {
+    if (row.folderId === UNSORTED_FOLDER_ID) {
+      hasUnsorted.add(row.itemKey);
+    } else {
+      hasOther.add(row.itemKey);
+    }
+  }
+
+  const dropped: string[] = [];
+  for (const key of hasUnsorted) {
+    if (hasOther.has(key)) {
+      dropped.push(key);
+    }
+  }
+
+  if (dropped.length > 0) {
+    await database.folderItems.bulkDelete(
+      dropped.map((key): [string, string] => [UNSORTED_FOLDER_ID, key]),
+    );
+  }
+  return dropped;
+}
+
+export async function normalizeAllUnsorted(
+  database: PixStashDB,
+): Promise<string[]> {
+  return database.transaction('rw', database.folderItems, async () => {
+    const unsortedRows = await database.folderItems
+      .where('folderId')
+      .equals(UNSORTED_FOLDER_ID)
+      .toArray();
+    if (unsortedRows.length === 0) return [];
+    return dropUnsortedIfFiled(
+      database,
+      unsortedRows.map((row) => row.itemKey),
+    );
+  });
+}
+
 export async function getStashState(
   database: PixStashDB,
   illustIds: string[],
@@ -185,6 +238,10 @@ export async function updateMemberships(
         }
       }
 
+      const hadUnsortedBefore =
+        (await database.folderItems.get([UNSORTED_FOLDER_ID, key])) !==
+        undefined;
+
       const added: string[] = [];
       for (const folderId of uniqueAdd) {
         const existing = await database.folderItems.get([folderId, key]);
@@ -204,6 +261,20 @@ export async function updateMemberships(
         if (existing) {
           await database.folderItems.delete([folderId, key]);
           removed.push(folderId);
+        }
+      }
+
+      const dropped = await dropUnsortedIfFiled(database, [key]);
+      if (dropped.length > 0) {
+        if (hadUnsortedBefore) {
+          if (!removed.includes(UNSORTED_FOLDER_ID)) {
+            removed.push(UNSORTED_FOLDER_ID);
+          }
+        } else {
+          const idx = added.indexOf(UNSORTED_FOLDER_ID);
+          if (idx !== -1) {
+            added.splice(idx, 1);
+          }
         }
       }
 
@@ -619,7 +690,18 @@ export async function batchMemberships(
         await database.folderItems.bulkDelete(toDelete);
       }
 
-      return { ok: true, added: toAdd.length, removed: toDelete.length };
+      const droppedKeys = await dropUnsortedIfFiled(database, validKeys);
+      let addedCount = toAdd.length;
+      let removedCount = toDelete.length;
+      for (const key of droppedKeys) {
+        if (byKey.get(key)?.has(UNSORTED_FOLDER_ID)) {
+          removedCount += 1;
+        } else {
+          addedCount -= 1;
+        }
+      }
+
+      return { ok: true, added: addedCount, removed: removedCount };
     },
   );
 }

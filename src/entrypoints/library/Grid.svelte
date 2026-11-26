@@ -46,9 +46,22 @@
       viewportHeight = el.clientHeight;
     };
     updateSize();
-    const ro = new ResizeObserver(updateSize);
+    // Apply size changes on the next frame: relayout can toggle the scrollbar,
+    // which resizes the scroller again within the same frame and makes Chrome
+    // report "ResizeObserver loop completed with undelivered notifications".
+    let raf: number | null = null;
+    const ro = new ResizeObserver(() => {
+      if (raf !== null) return;
+      raf = requestAnimationFrame(() => {
+        raf = null;
+        updateSize();
+      });
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      if (raf !== null) cancelAnimationFrame(raf);
+    };
   });
 
   const layout = $derived(
@@ -289,6 +302,8 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    /* Reserve the scrollbar space so the width doesn't flip-flop. */
+    scrollbar-gutter: stable;
     padding: 14px;
     position: relative;
     user-select: none;

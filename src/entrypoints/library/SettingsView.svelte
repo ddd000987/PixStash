@@ -25,6 +25,8 @@
 
   let recordingAction = $state<EditableHotkey | null>(null);
   let hotkeyErrors = $state<Partial<Record<EditableHotkey, string>>>({});
+  let libraryImportInputEl = $state<HTMLInputElement | null>(null);
+  let partImportInputEl = $state<HTMLInputElement | null>(null);
 
   // Thumbnail storage usage
   let thumbCount = $state(0);
@@ -212,6 +214,24 @@
       : DEFAULT_SETTINGS.requestGapMs;
     (ev.currentTarget as HTMLInputElement).value = String(clamped);
     await app.updateSettings({ requestGapMs: clamped });
+  }
+
+  function onLibraryImportFileChange(ev: Event) {
+    const input = ev.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) {
+      app.openLibraryImport(file);
+    }
+  }
+
+  function onPartImportFileChange(ev: Event) {
+    const input = ev.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) {
+      app.openPartImport(file);
+    }
   }
 </script>
 
@@ -415,6 +435,51 @@
         />
         <span>{app.tr('settings.blurR18')}</span>
       </label>
+    </section>
+
+    <!-- Backup -->
+    <section class="card-section">
+      <h3>{app.tr('settings.section.backup')}</h3>
+      <div class="btn-row">
+        <button
+          type="button"
+          class="btn"
+          onclick={() =>
+            app.openExport({ type: 'all' }, app.tr('export.scope.all'))}
+        >
+          {app.tr('settings.backup.exportLibrary')}
+        </button>
+        <button
+          type="button"
+          class="btn"
+          onclick={() => libraryImportInputEl?.click()}
+        >
+          {app.tr('settings.backup.importLibrary')}
+        </button>
+        <input
+          bind:this={libraryImportInputEl}
+          type="file"
+          accept=".json,.zip,application/json,application/zip"
+          hidden
+          onchange={onLibraryImportFileChange}
+        />
+      </div>
+      <div class="btn-row">
+        <button
+          type="button"
+          class="btn"
+          onclick={() => partImportInputEl?.click()}
+        >
+          {app.tr('settings.backup.importPart')}
+        </button>
+        <input
+          bind:this={partImportInputEl}
+          type="file"
+          accept=".json,.zip,application/json,application/zip"
+          hidden
+          onchange={onPartImportFileChange}
+        />
+      </div>
     </section>
   </div>
 </div>

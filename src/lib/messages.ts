@@ -38,6 +38,11 @@ export type StashResult =
       key: string;
       /** Folder ids that gained a new membership in this call. */
       addedFolderIds: string[];
+      /** Memberships that existed before and were removed by this call
+       *  (Unsorted is dropped once the item is in any other folder). */
+      removedFolderIds: string[];
+      /** All folder ids the item belongs to after this call. */
+      folderIds: string[];
     }
   | ErrorResult;
 
@@ -211,6 +216,21 @@ export type GetThumbQueueStatusResult =
   | { ok: true; pending: number }
   | ErrorResult;
 
+// ---- Import -------------------------------------------------------------
+
+/**
+ * Sent by the library page after it ran applyImport() itself (see
+ * src/lib/backup/types.ts). The background broadcasts dbChanged and queues
+ * missing thumbnails when caching is on.
+ */
+export interface ImportAppliedRequest {
+  type: 'importApplied';
+  /** Keys of items that were added or changed. */
+  keys: string[];
+  /** The whole library was replaced: every cached stash state is stale. */
+  replaced?: boolean;
+}
+
 /** All requests the background handles, mapped to their response type. */
 export interface RequestMap {
   stash: { request: StashRequest; response: StashResult };
@@ -255,6 +275,7 @@ export interface RequestMap {
     request: GetThumbQueueStatusRequest;
     response: GetThumbQueueStatusResult;
   };
+  importApplied: { request: ImportAppliedRequest; response: OkResult };
 }
 
 export type RequestType = keyof RequestMap;
@@ -266,6 +287,8 @@ export interface DbChangedMessage {
   type: 'dbChanged';
   keys: string[];
   foldersChanged?: boolean;
+  /** Everything may have changed (library replaced); ignore `keys`. */
+  all?: boolean;
 }
 
 export function isRequest(msg: unknown): msg is AnyRequest {
@@ -299,6 +322,7 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   cacheMissingThumbs: true,
   clearThumbCache: true,
   getThumbQueueStatus: true,
+  importApplied: true,
 };
 
 // ---- Background -> pixiv.net content script ------------------------------

@@ -12,6 +12,7 @@ import {
   getItemState,
   getStashState,
   listFolders,
+  normalizeAllUnsorted,
   removeItems,
   renameCategory,
   renameFolder,
@@ -130,20 +131,29 @@ describe('getItemState', () => {
       folderIds: [],
     });
 
-    await db.folders.add({
-      id: 'f1',
-      name: 'Favs',
-      categoryId: null,
-      order: 1,
-      createdAt: 1,
-    });
-    await stashItem(db, makeWork('1'), [UNSORTED_FOLDER_ID, 'f1']);
+    await db.folders.bulkAdd([
+      {
+        id: 'f1',
+        name: 'Favs',
+        categoryId: null,
+        order: 1,
+        createdAt: 1,
+      },
+      {
+        id: 'f2',
+        name: 'Archive',
+        categoryId: null,
+        order: 2,
+        createdAt: 1,
+      },
+    ]);
+    await stashItem(db, makeWork('1'), ['f1', 'f2']);
 
     const state = await getItemState(db, 'work:1');
     expect(state.ok).toBe(true);
     if (state.ok) {
       expect(state.exists).toBe(true);
-      expect(state.folderIds.sort()).toEqual(['f1', UNSORTED_FOLDER_ID].sort());
+      expect(state.folderIds.sort()).toEqual(['f1', 'f2']);
     }
   });
 });
@@ -247,6 +257,63 @@ describe('updateMemberships', () => {
 
     const state = await getItemState(db, 'work:10');
     expect(state).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [f1.folder.id],
+    });
+  });
+
+  it('drops Unsorted when adding another folder, supports undo back to Unsorted, and omits auto-dropped Unsorted from added', async () => {
+    const f1 = await createFolder(db, 'F1', null);
+    if (!f1.ok) throw new Error('expected folder');
+
+    await stashItem(db, makeWork('11'), [UNSORTED_FOLDER_ID]);
+
+    // Adding f1 drops pre-existing Unsorted and reports it in removed.
+    const moved = await updateMemberships(db, 'work:11', [f1.folder.id], []);
+    expect(moved).toEqual({
+      ok: true,
+      added: [f1.folder.id],
+      removed: [UNSORTED_FOLDER_ID],
+    });
+    expect(await getItemState(db, 'work:11')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [f1.folder.id],
+    });
+
+    // Undo-style call: add Unsorted and remove f1 -> back in Unsorted only.
+    const undone = await updateMemberships(
+      db,
+      'work:11',
+      [UNSORTED_FOLDER_ID],
+      [f1.folder.id],
+    );
+    expect(undone).toEqual({
+      ok: true,
+      added: [UNSORTED_FOLDER_ID],
+      removed: [f1.folder.id],
+    });
+    expect(await getItemState(db, 'work:11')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+
+    // Adding both Unsorted and f1 to an unfiled item keeps only f1 and omits Unsorted from added.
+    await stashItem(db, makeWork('12'), []);
+    const both = await updateMemberships(
+      db,
+      'work:12',
+      [UNSORTED_FOLDER_ID, f1.folder.id],
+      [],
+    );
+    expect(both).toEqual({
+      ok: true,
+      added: [f1.folder.id],
+      removed: [],
+    });
+    expect(await getItemState(db, 'work:12')).toEqual({
       ok: true,
       exists: true,
       folderIds: [f1.folder.id],
@@ -471,7 +538,7 @@ describe('deleteFolder', () => {
 
     const f = await createFolder(db, 'Temp', null);
     if (!f.ok) throw new Error('expected folder');
-    await stashItem(db, makeWork('42'), [f.folder.id, UNSORTED_FOLDER_ID]);
+    await stashItem(db, makeWork('42'), [f.folder.id]);
 
     expect(await deleteFolder(db, f.folder.id)).toEqual({ ok: true });
     expect(await db.folders.get(f.folder.id)).toBeUndefined();
@@ -479,7 +546,7 @@ describe('deleteFolder', () => {
     expect(await getItemState(db, 'work:42')).toEqual({
       ok: true,
       exists: true,
-      folderIds: [UNSORTED_FOLDER_ID],
+      folderIds: [],
     });
   });
 });
@@ -586,7 +653,7 @@ describe('batchMemberships', () => {
     const f2 = await createFolder(db, 'F2', null);
     if (!f1.ok || !f2.ok) throw new Error('expected folders');
 
-    await stashItem(db, makeWork('1'), [UNSORTED_FOLDER_ID, f1.folder.id]);
+    await stashItem(db, makeWork('1'), [f1.folder.id]);
     await stashItem(db, makeWork('2'), [UNSORTED_FOLDER_ID]);
 
     const res1 = await batchMemberships(
@@ -597,7 +664,7 @@ describe('batchMemberships', () => {
       false,
       5000,
     );
-    expect(res1).toEqual({ ok: true, added: 3, removed: 2 });
+    expect(res1).toEqual({ ok: true, added: 3, removed: 1 });
 
     // Now work:1 is in [f1, f2], work:2 is in [f1, f2].
     const res2 = await batchMemberships(
@@ -620,6 +687,77 @@ describe('batchMemberships', () => {
       exists: true,
       folderIds: [f2.folder.id],
     });
+  });
+
+  it('drops Unsorted and counts auto-removals when adding Unsorted items to another folder', async () => {
+    const f1 = await createFolder(db, 'F1', null);
+    if (!f1.ok) throw new Error('expected folder');
+
+    await stashItem(db, makeWork('1'), [UNSORTED_FOLDER_ID]);
+    await stashItem(db, makeWork('2'), [UNSORTED_FOLDER_ID]);
+    await stashItem(db, makeWork('3'), []);
+
+    const res = await batchMemberships(
+      db,
+      ['work:1', 'work:2', 'work:3'],
+      [f1.folder.id],
+      [],
+      false,
+    );
+    expect(res).toEqual({ ok: true, added: 3, removed: 2 });
+
+    for (const key of ['work:1', 'work:2', 'work:3']) {
+      expect(await getItemState(db, key)).toEqual({
+        ok: true,
+        exists: true,
+        folderIds: [f1.folder.id],
+      });
+    }
+  });
+});
+
+describe('normalizeAllUnsorted', () => {
+  it('removes Unsorted from items also in another folder while leaving Unsorted-only items untouched', async () => {
+    const f1 = await createFolder(db, 'F1', null);
+    if (!f1.ok) throw new Error('expected folder');
+
+    await stashItem(db, makeWork('1'), [f1.folder.id]);
+    await stashItem(db, makeWork('2'), [UNSORTED_FOLDER_ID]);
+    await stashItem(db, makeWork('3'), [f1.folder.id]);
+
+    // Seed legacy data violating the invariant.
+    await db.folderItems.add({
+      folderId: UNSORTED_FOLDER_ID,
+      itemKey: 'work:1',
+      addedAt: 1,
+    });
+    await db.folderItems.add({
+      folderId: UNSORTED_FOLDER_ID,
+      itemKey: 'work:3',
+      addedAt: 2,
+    });
+
+    const affected = await normalizeAllUnsorted(db);
+    expect(affected.sort()).toEqual(['work:1', 'work:3']);
+
+    expect(await getItemState(db, 'work:1')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [f1.folder.id],
+    });
+    expect(await getItemState(db, 'work:2')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+    expect(await getItemState(db, 'work:3')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [f1.folder.id],
+    });
+
+    // Running again is a no-op.
+    expect(await normalizeAllUnsorted(db)).toEqual([]);
   });
 });
 

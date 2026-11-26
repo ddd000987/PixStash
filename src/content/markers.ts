@@ -340,6 +340,11 @@ export function createMarkersController(
       }
     },
     handleDbChanged(msg: DbChangedMessage) {
+      if (msg.all) {
+        store.invalidate();
+        if (enabled) scan();
+        return;
+      }
       if (msg.keys.length === 0 && msg.foldersChanged) return;
       const ids = extractIllustIdsFromKeys(msg.keys);
       if (ids.length === 0) return;

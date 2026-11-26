@@ -13,7 +13,8 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
-    "dexie": "^4.4.7"
+    "dexie": "^4.4.7",
+    "fflate": "^0.8.2"
   },
   "devDependencies": {
     "@wxt-dev/module-svelte": "^2.0.5",

@@ -10,7 +10,7 @@ PixStash is a Chrome / Edge extension that keeps a **private, local stash** of P
 - **Works** (a whole illustration / manga post)
 - **Images** (a single page of a work, or an ugoira animation)
 
-Stashed items are organized into **folders**, and folders are organized into **categories**. A separate local **follow list** tracks authors and shows their new works. A standalone **library page** (an extension page, outside pixiv.net) shows everything. The whole library, or a single folder, can be exported to a file and imported back.
+Stashed items are organized into **folders**, and folders are organized into **categories**. A separate local **follow list** tracks authors and shows their new works. A standalone **library page** (an extension page, outside pixiv.net) shows everything. The whole library, a category or a folder can be exported to a file and imported back.
 
 PixStash works on its own, and also integrates with the hover preview of [PixivBatchDownloader](https://github.com/xuejianxianzun/PixivBatchDownloader) (PBD): while PBD previews page 4 of a work, pressing `S` stashes page 4.
 
@@ -28,7 +28,7 @@ PixStash works on its own, and also integrates with the hover preview of [PixivB
 | Item | One stashed user, work, or image |
 | Folder | Named container of items. An item can be in many folders |
 | Category | Named group of folders. A folder is in at most one category |
-| Unsorted | Built-in folder used by direct stashing. Cannot be deleted, has no category, can be renamed |
+| Unsorted | Built-in folder used by direct stashing. Cannot be deleted, has no category, can be renamed. Holds only items that are in no other folder: adding an item to any other folder removes it from Unsorted. In the folder picker, Unsorted is exclusive |
 | Follow | Entry in the local follow list. Independent from stashing a user |
 | Snapshot | Metadata copied from Pixiv at stash time, so the library works offline and survives deleted works |
 
@@ -58,7 +58,7 @@ pixiv.net tab                         extension origin
                                       └───────────────────────────┘
 ```
 
-- The background worker is the **only writer** to the database. Content scripts and the library page send typed messages (`stash`, `unstash`, `moveItems`, `createFolder`, `export`, `import`, ...).
+- The background worker is the **only writer** to the database. Content scripts and the library page send typed messages (`stash`, `unstash`, `moveItems`, `createFolder`, ...). One exception: **import** runs on the library page in a single Dexie transaction, because files and thumbnail blobs cannot be passed to the service worker efficiently; the page then sends `importApplied` so the background broadcasts the change and queues missing thumbnails. Export only reads, so the library page does it directly.
 - After every write the background broadcasts `dbChanged { keys[] }` to all pixiv.net tabs and library pages, so markers and views refresh.
 - The library page may read Dexie directly for speed, but writes through the background.
 - Pixiv metadata is fetched with `GET` requests to Pixiv's public `ajax` endpoints, using the user's cookies (needed for R-18 works). Requests are queued with a minimum gap (default 1 s) to avoid rate limits.
@@ -165,7 +165,7 @@ Defaults, all rebindable in settings. Hotkeys are ignored while focus is in an `
 
 | Key | Action |
 |---|---|
-| `S` | Stash the target into **Unsorted**. Image when the target is an image, otherwise work |
+| `S` | Stash the target into **Unsorted** (unless it is already in another folder). Image when the target is an image, otherwise work |
 | `Shift+S` | Same target, open the folder picker |
 | `Shift+W` | Stash the whole work of the target (even when the target is an image) |
 | `Shift+A` | Stash the author of the target, open the folder picker |
@@ -185,7 +185,7 @@ Small floating panel near the target:
 ### 6.4 Feedback
 
 - Toast on every action: "Saved page 4 of *Title* to Unsorted", with **Change folder** and **Undo** buttons (5 s).
-- Toast when the item already existed: "Already in Unsorted".
+- Toast when the item already existed: "Already in *Folder*", naming the folders it is in.
 - Errors (metadata fetch failed, not logged in for R-18) are shown as toasts; the item is still saved with a partial snapshot and marked for refresh.
 
 ### 6.5 Stashed markers
@@ -201,7 +201,7 @@ Opened from the extension toolbar icon (`library.html`).
 - **Sidebar**: All, Unsorted, Users, Following (feed — appears in phase 5), then categories → folders tree, then "No category" folders. Drag to reorder folders and categories, drag folders between categories.
 - **Main grid**: thumbnail cards, virtualized. Card shows thumb, title, author, page badge (`p4`), ugoira / AI / R-18 flags. Click shows the item in the detail panel (it does not select); double-click (or middle-click) opens it on Pixiv; image items open the work.
 - **Filters**: type (user / work / image / ugoira), tags, author, AI, R-18, text search on title / author / tags. Sort by added time, created time.
-- **Selection**: multi-select with Ctrl/Cmd-click, Shift-click, marquee on empty space, or a "Select" mode toggle in the toolbar where a plain click toggles selection, then add to folder, remove from folder, delete, export selection.
+- **Selection**: multi-select with Ctrl/Cmd-click, Shift-click, marquee on empty space, or a "Select" mode toggle in the toolbar where a plain click toggles selection, then add to folder, remove from folder, delete.
 - **Drag and drop** items onto sidebar folders to add membership (`Alt` to move instead of add).
 - **R-18 blur** toggle in the toolbar, remembered.
 - **Detail panel**: snapshot, note editor, folder memberships, "Refresh metadata".
@@ -217,9 +217,16 @@ Opened from the extension toolbar icon (`library.html`).
 
 ## 9. Import and export
 
+There are two units:
+
+- **Library**: the whole library. Importing it **replaces** the current library.
+- **Part**: one category (with its folders) or one folder. Importing it adds a new category, or a new folder under "No category".
+
+There is no selection export.
+
 ### 9.1 Format
 
-Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing `pixstash.json` and `thumbs/{encodedItemKey}.{ext}`.
+Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing `pixstash.json` and `thumbs/{encodeURIComponent(itemKey)}.{ext}`.
 
 ```json
 {
@@ -235,21 +242,44 @@ Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing 
 }
 ```
 
-`scope` is `{ "type": "all" }`, `{ "type": "folders", "folderIds": [...] }`, or `{ "type": "selection" }`.
+`scope.type` is `all`, `category` or `folder`.
 
-- **Folder export** includes the folders, their categories (name only, for re-creation), their items and memberships. Follows are not included.
-- **Selection export** includes items only, no folders.
-- The exporter asks whether to include thumbnails (zip) or not (json).
+- **all**: every table, ids kept, Unsorted and follows included.
+- **category**: exactly one category, its folders, their items and memberships.
+- **folder**: exactly one folder (never Unsorted) with `categoryId: null`, its items and memberships.
+- The exporter asks every time whether to include thumbnails (zip) or not (json).
+- Entry points:
+  - Settings → Backup: "Export library", "Import library", "Import category or folder".
+  - The ⋯ menu of a category or a folder: "Export".
+  - The sidebar: "Import category or folder".
+- Downloads use an object URL and `<a download>`; no `downloads` permission.
 
-### 9.2 Import flow
+### 9.2 Validation
 
-1. Pick a `.json` or `.zip`. Validate `format` and `version`; older versions are migrated, newer versions are rejected with a message.
-2. **Preview**: counts of new items, duplicate items (same `key`), new folders, folders whose name matches an existing folder in the same category, new categories, follows.
-3. **Choose** (no default; every import asks):
-   - Duplicate items: *merge* (keep existing snapshot, add memberships) / *overwrite* (replace snapshot and note) / *skip*.
-   - Same-name folders: *merge into existing* / *import as new* (`Name (2)`).
-   - Same-name categories: *merge* / *import as new*.
-4. Import runs in a single transaction. All folder and category ids are remapped; ids from the file are never reused. Thumbs from the zip are written only for items that were imported or overwritten.
+- Validate `format` and `version`. Older versions are migrated; newer versions are rejected with a message.
+- Invalid records are dropped and counted in the preview.
+- A file of the wrong unit is rejected with a hint to use the other import.
+
+### 9.3 Library import (replace)
+
+1. Show a prominent warning that everything in the library will be deleted and replaced, with current vs file counts and an "Export current library first" button.
+2. The replace button is enabled only after the user ticks "I understand".
+3. In one transaction, clear every table, then load the file as is (ids kept, so export → import is exact). Write zip thumbnails when thumbnail caching is on.
+4. The background then broadcasts a full refresh and queues missing thumbnails.
+
+### 9.4 Category / folder import
+
+1. Preview: name, folder count, new items, items already in the library.
+2. Placement:
+   - A folder always goes under "No category".
+   - A category is added at the end.
+3. Name clash: an existing category with the same name (category file), or a "No category" folder with the same name (folder file). Comparison is trimmed and case-insensitive.
+   - On a clash the user chooses **Give up** (nothing imported) or **Rename** (a name field prefilled with `Name (2)`, validated live).
+4. In one transaction:
+   - Create the category and its folders, or the folder, with fresh ids.
+   - Add new items.
+   - Items already in the library are kept as they are and only added to the imported folders.
+   - Write zip thumbnails for new items only.
 5. Show a summary.
 
 ## 10. Settings
@@ -287,8 +317,8 @@ Stored in `chrome.storage.local`, edited on the library page.
    - Local thumbnail cache (setting on by default) with storage usage and "clear cache" in settings.
    - Sidebar tree with CRUD and drag reorder, grid with virtualization (10 000 items scroll smoothly), filters, multi-select, drag to folder, detail panel, R-18 blur, settings page, language switch.
 4. **Import / export**
-   - Full, folder and selection export; json and zip.
-   - Import preview and conflict choices; round-trip test: export all → clear DB → import → identical data.
+   - Library export / replace import with a warning; category and folder export / import with give-up-or-rename on name clashes; json and zip.
+   - Round-trip test: export library → replace another library → identical data.
 5. **Following**
    - `Shift+F`, follow list management, Following feed with streaming results and "Mark all seen".
 6. **Polish**

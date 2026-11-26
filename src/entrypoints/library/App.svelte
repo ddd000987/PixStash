@@ -2,7 +2,10 @@
   import { isTypingTarget } from '../../lib/hotkey';
   import DetailPanel from './DetailPanel.svelte';
   import Dialog from './Dialog.svelte';
+  import ExportDialog from './ExportDialog.svelte';
   import Grid from './Grid.svelte';
+  import LibraryImportDialog from './LibraryImportDialog.svelte';
+  import PartImportDialog from './PartImportDialog.svelte';
   import SettingsView from './SettingsView.svelte';
   import Sidebar from './Sidebar.svelte';
   import { LibraryState } from './state.svelte';
@@ -25,7 +28,15 @@
   });
 
   function onKeydown(ev: KeyboardEvent) {
-    if (app.settingsOpen || app.confirmDialog) return;
+    if (
+      app.settingsOpen ||
+      app.confirmDialog ||
+      app.exportDialog ||
+      app.libraryImportDialog ||
+      app.partImportDialog
+    ) {
+      return;
+    }
     if (isTypingTarget(document.activeElement)) return;
 
     if ((ev.ctrlKey || ev.metaKey) && ev.code === 'KeyA' && !ev.altKey && !ev.shiftKey) {
@@ -67,6 +78,9 @@
 </div>
 
 <Dialog {app} />
+<LibraryImportDialog {app} />
+<PartImportDialog {app} />
+<ExportDialog {app} />
 <Toasts {app} />
 
 <style>

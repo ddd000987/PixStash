@@ -1,6 +1,7 @@
 import type { PixStashDB } from './db';
 import type { NewItem, StashResult } from './messages';
-import { itemKey, type Item } from './types';
+import { dropUnsortedIfFiled } from './repo';
+import { itemKey, UNSORTED_FOLDER_ID, type Item } from './types';
 
 function expectedKeyForItem(item: NewItem): string | null {
   if (!item.pixivId) return null;
@@ -63,10 +64,15 @@ export async function stashItem(
         }
       }
 
+      const beforeRows = await database.folderItems
+        .where('itemKey')
+        .equals(item.key)
+        .toArray();
+      const beforeSet = new Set(beforeRows.map((m) => m.folderId));
+
       const addedFolderIds: string[] = [];
       for (const folderId of uniqueFolderIds) {
-        const membership = await database.folderItems.get([folderId, item.key]);
-        if (!membership) {
+        if (!beforeSet.has(folderId)) {
           await database.folderItems.add({
             folderId,
             itemKey: item.key,
@@ -76,11 +82,31 @@ export async function stashItem(
         }
       }
 
+      const dropped = await dropUnsortedIfFiled(database, [item.key]);
+      const removedFolderIds: string[] = [];
+      if (dropped.length > 0) {
+        if (beforeSet.has(UNSORTED_FOLDER_ID)) {
+          removedFolderIds.push(UNSORTED_FOLDER_ID);
+        } else {
+          const idx = addedFolderIds.indexOf(UNSORTED_FOLDER_ID);
+          if (idx !== -1) {
+            addedFolderIds.splice(idx, 1);
+          }
+        }
+      }
+
+      const afterRows = await database.folderItems
+        .where('itemKey')
+        .equals(item.key)
+        .toArray();
+
       return {
         ok: true,
         status,
         key: item.key,
         addedFolderIds,
+        removedFolderIds,
+        folderIds: afterRows.map((m) => m.folderId),
       };
     },
   );
