@@ -5,8 +5,6 @@
 
   let { app }: { app: LibraryState } = $props();
 
-  const FOOTER_HEIGHT = 32;
-
   let viewportWidth = $state(window.innerWidth);
   let viewportHeight = $state(window.innerHeight);
 
@@ -18,7 +16,7 @@
       anchor: preview.anchor,
       viewport: { width: viewportWidth, height: viewportHeight },
       natural: preview.naturalSize,
-      footer: FOOTER_HEIGHT,
+      footer: 0,
     });
   });
 
@@ -131,6 +129,12 @@
         />
       {/if}
 
+      {#if preview.isMultiPage}
+        <span class="page-counter">
+          {preview.page + 1} / {preview.pageCount}
+        </span>
+      {/if}
+
       {#if isLoading}
         <div class="stage-overlay" aria-hidden="true">
           <span class="spinner preview-spinner"></span>
@@ -139,30 +143,6 @@
         <div class="stage-overlay stage-failed">
           <span>{app.tr('preview.failed')}</span>
         </div>
-      {/if}
-    </div>
-
-    <div class="preview-caption">
-      <div class="caption-left">
-        {#if preview.isMultiPage}
-          <span class="badge page-counter">
-            {preview.page + 1} / {preview.pageCount}
-          </span>
-        {/if}
-        {#if preview.naturalSize.width > 0 && preview.naturalSize.height > 0}
-          <span class="meta-text">
-            {preview.naturalSize.width} × {preview.naturalSize.height}
-          </span>
-        {/if}
-        {#if preview.isUgoira && preview.ugoiraFrames.length > 0}
-          <span class="meta-text">
-            {app.tr('detail.ugoiraFrames', { count: preview.ugoiraFrames.length })}
-          </span>
-        {/if}
-      </div>
-
-      {#if preview.isMultiPage}
-        <span class="scroll-hint">{app.tr('preview.scrollHint')}</span>
       {/if}
     </div>
   </div>
@@ -249,43 +229,19 @@
     text-align: center;
   }
 
-  .preview-caption {
-    height: 32px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0 10px;
-    border-top: 1px solid var(--border);
-    background: var(--bg-canvas);
-    color: var(--text-3);
+  .page-counter {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 1;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.6);
+    color: #ffffff;
     font-size: 12px;
+    font-weight: 700;
     line-height: 20px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-  }
-
-  .caption-left {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    overflow: hidden;
-  }
-
-  .page-counter {
-    flex-shrink: 0;
-  }
-
-  .meta-text,
-  .scroll-hint {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .scroll-hint {
-    flex-shrink: 1;
-    min-width: 0;
   }
 </style>

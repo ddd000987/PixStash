@@ -267,7 +267,6 @@
   "detail.ugoiraFailed": "Could not load the animation",
   "detail.ugoiraFrames": "{count} frames",
   "preview.failed": "Couldn't load preview",
-  "preview.scrollHint": "Scroll to flip pages",
   "picker.unstash": "Remove from library",
   "picker.target.image": "Page {page}",
   "picker.target.preview": "Page {page} (preview)",

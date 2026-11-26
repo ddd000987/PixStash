@@ -244,7 +244,7 @@ Opened from the extension toolbar icon (`library.html`).
   - Multi-page works: the mouse wheel over the card flips pages (wrapping) while the window is open, instead of scrolling the grid. The next page is preloaded.
   - Ugoira: the window plays the animation (same frame source as the detail panel) and shows the poster until the frames are ready.
   - Placement: beside the thumbnail on the side with more room, 12 px away, vertically centred on it, kept 16 px inside the viewport; when neither side has 240 px, it is centred over the viewport. The image keeps its ratio and is never scaled up. The window never takes pointer events, so it cannot steal the hover.
-  - A caption bar under the image shows the page (`2 / 5`) for multi-page works, the pixel size, and "Scroll to flip" for multi-page works.
+  - Multi-page works show the page (`2 / 5`) in the top-left corner of the image. There is no caption bar.
   - Closes when the pointer leaves the card, on scroll, mouse down, window blur, Escape and view change. Fetch errors are silent; a failed image shows "Couldn't load preview" in the window.
 - Metadata refresh runs from the background worker (with host permissions and cookies). If a request fails because the user is not logged in, the page says so.
 
