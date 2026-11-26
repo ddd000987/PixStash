@@ -61,6 +61,36 @@ export function parseHotkey(hotkey: string): ParsedHotkey | null {
   return { code, shift, ctrl, alt, meta };
 }
 
+export function hotkeyFromEvent(ev: KeyEventLike): string | null {
+  let key: string;
+  if (/^Key([A-Z])$/.test(ev.code)) {
+    key = ev.code.slice(3);
+  } else if (/^Digit([0-9])$/.test(ev.code)) {
+    key = ev.code.slice(5);
+  } else {
+    return null;
+  }
+
+  const parts: string[] = [];
+  if (ev.ctrlKey) parts.push('Ctrl');
+  if (ev.altKey) parts.push('Alt');
+  if (ev.shiftKey) parts.push('Shift');
+  if (ev.metaKey) parts.push('Meta');
+  parts.push(key);
+  return parts.join('+');
+}
+
+export const PBD_KEYS = ['B', 'C', 'D', 'V', 'F', 'L'] as const;
+
+const PBD_CODES = new Set(PBD_KEYS.map((k) => `Key${k}`));
+
+export function conflictsWithPbd(hotkey: string): boolean {
+  const parsed = parseHotkey(hotkey);
+  if (!parsed) return false;
+  if (parsed.shift || parsed.ctrl || parsed.alt || parsed.meta) return false;
+  return PBD_CODES.has(parsed.code);
+}
+
 export function matchesHotkey(ev: KeyEventLike, hotkey: string): boolean {
   const parsed = parseHotkey(hotkey);
   if (!parsed) return false;

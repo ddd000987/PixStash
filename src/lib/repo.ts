@@ -1,17 +1,40 @@
 import type { PixStashDB } from './db';
 import type {
+  BatchMembershipsResult,
+  CreateCategoryResult,
   CreateFolderResult,
   GetItemStateResult,
   GetStashStateResult,
   ListFoldersResult,
+  OkResult,
   RemoveItemsResult,
   UpdateMembershipsResult,
   WorkStashState,
 } from './messages';
-import type { Folder } from './types';
+import {
+  UNSORTED_FOLDER_ID,
+  type Category,
+  type Folder,
+  type FolderItem,
+} from './types';
 
 const MAX_STASH_STATE_IDS = 500;
-const MAX_FOLDER_NAME_LENGTH = 100;
+const MAX_NAME_LENGTH = 100;
+const MAX_BATCH_KEYS = 10_000;
+const MAX_NOTE_LENGTH = 10_000;
+
+function validateName(
+  name: string,
+): { ok: true; name: string } | { ok: false; error: 'emptyName' | 'nameTooLong' } {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'emptyName' };
+  }
+  if (trimmed.length > MAX_NAME_LENGTH) {
+    return { ok: false, error: 'nameTooLong' };
+  }
+  return { ok: true, name: trimmed };
+}
 
 export async function getStashState(
   database: PixStashDB,
@@ -90,13 +113,9 @@ export async function createFolder(
   categoryId: string | null,
   now = Date.now(),
 ): Promise<CreateFolderResult> {
-  const trimmed = name.trim();
-  if (!trimmed) {
-    return { ok: false, error: 'emptyName' };
-  }
-  if (trimmed.length > MAX_FOLDER_NAME_LENGTH) {
-    return { ok: false, error: 'nameTooLong' };
-  }
+  const validated = validateName(name);
+  if (!validated.ok) return validated;
+  const trimmed = validated.name;
 
   return database.transaction(
     'rw',
@@ -220,4 +239,417 @@ export async function removeItems(
       return { ok: true, removed: existingKeys.length };
     },
   );
+}
+
+export async function createCategory(
+  database: PixStashDB,
+  name: string,
+  now = Date.now(),
+): Promise<CreateCategoryResult> {
+  const validated = validateName(name);
+  if (!validated.ok) return validated;
+  const trimmed = validated.name;
+
+  return database.transaction('rw', database.categories, async () => {
+    const all = await database.categories.toArray();
+    const normalized = trimmed.toLowerCase();
+    for (const existing of all) {
+      if (existing.name.toLowerCase() === normalized) {
+        return { ok: false, error: 'duplicateName' };
+      }
+    }
+
+    const order =
+      all.length > 0 ? Math.max(...all.map((c) => c.order)) + 1 : 0;
+
+    const category: Category = {
+      id: crypto.randomUUID(),
+      name: trimmed,
+      order,
+      createdAt: now,
+    };
+    await database.categories.add(category);
+    return { ok: true, category };
+  });
+}
+
+export async function renameCategory(
+  database: PixStashDB,
+  id: string,
+  name: string,
+): Promise<OkResult> {
+  const validated = validateName(name);
+  if (!validated.ok) return validated;
+  const trimmed = validated.name;
+
+  return database.transaction('rw', database.categories, async () => {
+    const existing = await database.categories.get(id);
+    if (!existing) {
+      return { ok: false, error: 'unknownCategory' };
+    }
+    if (existing.name === trimmed) {
+      return { ok: true };
+    }
+
+    const all = await database.categories.toArray();
+    const normalized = trimmed.toLowerCase();
+    for (const other of all) {
+      if (other.id !== id && other.name.toLowerCase() === normalized) {
+        return { ok: false, error: 'duplicateName' };
+      }
+    }
+
+    await database.categories.update(id, { name: trimmed });
+    return { ok: true };
+  });
+}
+
+export async function deleteCategory(
+  database: PixStashDB,
+  id: string,
+): Promise<OkResult> {
+  return database.transaction(
+    'rw',
+    database.categories,
+    database.folders,
+    async () => {
+      const category = await database.categories.get(id);
+      if (!category) {
+        return { ok: false, error: 'unknownCategory' };
+      }
+
+      const allFolders = await database.folders.toArray();
+      const noCatFolders = allFolders.filter((f) => f.categoryId === null);
+      const movedFolders = allFolders
+        .filter((f) => f.categoryId === id)
+        .sort((a, b) => a.order - b.order);
+
+      const usedNames = new Set(
+        noCatFolders
+          .filter((f) => f.name !== '')
+          .map((f) => f.name.toLowerCase()),
+      );
+
+      let nextOrder =
+        noCatFolders.length > 0
+          ? Math.max(...noCatFolders.map((f) => f.order)) + 1
+          : 0;
+
+      const updated: Folder[] = [];
+      for (const folder of movedFolders) {
+        let nextName = folder.name;
+        if (usedNames.has(nextName.toLowerCase())) {
+          let suffix = 2;
+          while (usedNames.has(`${folder.name} (${suffix})`.toLowerCase())) {
+            suffix += 1;
+          }
+          nextName = `${folder.name} (${suffix})`;
+        }
+        usedNames.add(nextName.toLowerCase());
+        updated.push({
+          ...folder,
+          categoryId: null,
+          name: nextName,
+          order: nextOrder,
+        });
+        nextOrder += 1;
+      }
+
+      if (updated.length > 0) {
+        await database.folders.bulkPut(updated);
+      }
+      await database.categories.delete(id);
+      return { ok: true };
+    },
+  );
+}
+
+export async function reorderCategories(
+  database: PixStashDB,
+  ids: string[],
+): Promise<OkResult> {
+  return database.transaction('rw', database.categories, async () => {
+    const all = await database.categories.toArray();
+    if (ids.length !== all.length) {
+      return { ok: false, error: 'invalidOrder' };
+    }
+
+    const byId = new Map(all.map((c) => [c.id, c]));
+    const seen = new Set<string>();
+    const updated: Category[] = [];
+
+    for (let i = 0; i < ids.length; i += 1) {
+      const id = ids[i];
+      if (id === undefined) {
+        return { ok: false, error: 'invalidOrder' };
+      }
+      const cat = byId.get(id);
+      if (!cat || seen.has(id)) {
+        return { ok: false, error: 'invalidOrder' };
+      }
+      seen.add(id);
+      updated.push({ ...cat, order: i });
+    }
+
+    if (updated.length > 0) {
+      await database.categories.bulkPut(updated);
+    }
+    return { ok: true };
+  });
+}
+
+export async function renameFolder(
+  database: PixStashDB,
+  id: string,
+  name: string,
+): Promise<OkResult> {
+  if (id === UNSORTED_FOLDER_ID) {
+    return { ok: false, error: 'builtinFolder' };
+  }
+
+  const validated = validateName(name);
+  if (!validated.ok) return validated;
+  const trimmed = validated.name;
+
+  return database.transaction('rw', database.folders, async () => {
+    const folder = await database.folders.get(id);
+    if (!folder) {
+      return { ok: false, error: 'unknownFolder' };
+    }
+    if (folder.name === trimmed) {
+      return { ok: true };
+    }
+
+    const allFolders = await database.folders.toArray();
+    const normalized = trimmed.toLowerCase();
+    for (const sibling of allFolders) {
+      if (
+        sibling.id !== id &&
+        sibling.categoryId === folder.categoryId &&
+        sibling.name !== '' &&
+        sibling.name.toLowerCase() === normalized
+      ) {
+        return { ok: false, error: 'duplicateName' };
+      }
+    }
+
+    await database.folders.update(id, { name: trimmed });
+    return { ok: true };
+  });
+}
+
+export async function deleteFolder(
+  database: PixStashDB,
+  id: string,
+): Promise<OkResult> {
+  if (id === UNSORTED_FOLDER_ID) {
+    return { ok: false, error: 'builtinFolder' };
+  }
+
+  return database.transaction(
+    'rw',
+    database.folders,
+    database.folderItems,
+    async () => {
+      const folder = await database.folders.get(id);
+      if (!folder) {
+        return { ok: false, error: 'unknownFolder' };
+      }
+      await database.folderItems.where('folderId').equals(id).delete();
+      await database.folders.delete(id);
+      return { ok: true };
+    },
+  );
+}
+
+export async function arrangeFolders(
+  database: PixStashDB,
+  categoryId: string | null,
+  folderIds: string[],
+): Promise<OkResult> {
+  return database.transaction(
+    'rw',
+    database.categories,
+    database.folders,
+    async () => {
+      if (categoryId !== null) {
+        const category = await database.categories.get(categoryId);
+        if (!category) {
+          return { ok: false, error: 'unknownCategory' };
+        }
+      }
+
+      const allFolders = await database.folders.toArray();
+      const byId = new Map(allFolders.map((f) => [f.id, f]));
+
+      for (const id of folderIds) {
+        if (!byId.has(id)) {
+          return { ok: false, error: 'unknownFolder' };
+        }
+      }
+
+      if (folderIds.includes(UNSORTED_FOLDER_ID)) {
+        return { ok: false, error: 'builtinFolder' };
+      }
+
+      const listedSet = new Set(folderIds);
+      if (listedSet.size !== folderIds.length) {
+        return { ok: false, error: 'invalidOrder' };
+      }
+
+      for (const folder of allFolders) {
+        if (
+          folder.categoryId === categoryId &&
+          folder.id !== UNSORTED_FOLDER_ID &&
+          !listedSet.has(folder.id)
+        ) {
+          return { ok: false, error: 'invalidOrder' };
+        }
+      }
+
+      const seenNames = new Set<string>();
+      for (const id of folderIds) {
+        const folder = byId.get(id)!;
+        const normalized = folder.name.toLowerCase();
+        if (seenNames.has(normalized)) {
+          return { ok: false, error: 'duplicateName' };
+        }
+        seenNames.add(normalized);
+      }
+
+      const updated: Folder[] = folderIds.map((id, index) => ({
+        ...byId.get(id)!,
+        categoryId,
+        order: index + 1,
+      }));
+
+      if (updated.length > 0) {
+        await database.folders.bulkPut(updated);
+      }
+      return { ok: true };
+    },
+  );
+}
+
+export async function batchMemberships(
+  database: PixStashDB,
+  keys: string[],
+  add: string[],
+  remove: string[],
+  removeOthers = false,
+  now = Date.now(),
+): Promise<BatchMembershipsResult> {
+  const uniqueKeys = [...new Set(keys)];
+  if (uniqueKeys.length > MAX_BATCH_KEYS) {
+    return { ok: false, error: 'tooMany' };
+  }
+
+  const uniqueAdd = [...new Set(add)];
+  const uniqueRemove = [...new Set(remove)];
+
+  return database.transaction(
+    'rw',
+    database.items,
+    database.folders,
+    database.folderItems,
+    async () => {
+      if (uniqueAdd.length > 0) {
+        const existingFolders = await database.folders.bulkGet(uniqueAdd);
+        if (existingFolders.some((f) => f === undefined)) {
+          return { ok: false, error: 'unknownFolder' };
+        }
+      }
+
+      if (uniqueKeys.length === 0) {
+        return { ok: true, added: 0, removed: 0 };
+      }
+
+      const existingItems = await database.items.bulkGet(uniqueKeys);
+      const validKeys = uniqueKeys.filter(
+        (_, i) => existingItems[i] !== undefined,
+      );
+      if (validKeys.length === 0) {
+        return { ok: true, added: 0, removed: 0 };
+      }
+
+      const existingMemberships = await database.folderItems
+        .where('itemKey')
+        .anyOf(validKeys)
+        .toArray();
+
+      const byKey = new Map<string, Set<string>>();
+      for (const m of existingMemberships) {
+        let set = byKey.get(m.itemKey);
+        if (!set) {
+          set = new Set<string>();
+          byKey.set(m.itemKey, set);
+        }
+        set.add(m.folderId);
+      }
+
+      const addSet = new Set(uniqueAdd);
+      const removeSet = new Set(uniqueRemove);
+      const toAdd: FolderItem[] = [];
+      const toDelete: [string, string][] = [];
+
+      for (const key of validKeys) {
+        const current = byKey.get(key);
+        for (const folderId of uniqueAdd) {
+          if (!current?.has(folderId)) {
+            toAdd.push({ folderId, itemKey: key, addedAt: now });
+          }
+        }
+        if (current) {
+          for (const folderId of current) {
+            if (
+              // `add` wins over `remove`, so the result always contains `add`.
+              !addSet.has(folderId) &&
+              (removeSet.has(folderId) || removeOthers)
+            ) {
+              toDelete.push([folderId, key]);
+            }
+          }
+        }
+      }
+
+      if (toAdd.length > 0) {
+        await database.folderItems.bulkAdd(toAdd);
+      }
+      if (toDelete.length > 0) {
+        await database.folderItems.bulkDelete(toDelete);
+      }
+
+      return { ok: true, added: toAdd.length, removed: toDelete.length };
+    },
+  );
+}
+
+export async function updateNote(
+  database: PixStashDB,
+  key: string,
+  note: string,
+): Promise<OkResult> {
+  return database.transaction('rw', database.items, async () => {
+    const item = await database.items.get(key);
+    if (!item) {
+      return { ok: false, error: 'notFound' };
+    }
+
+    const trimmed = note.trim();
+    if (trimmed.length > MAX_NOTE_LENGTH) {
+      return { ok: false, error: 'noteTooLong' };
+    }
+
+    if (trimmed.length === 0) {
+      if (item.note !== undefined) {
+        const next = { ...item };
+        delete next.note;
+        await database.items.put(next);
+      }
+    } else if (item.note !== trimmed) {
+      await database.items.put({ ...item, note: trimmed });
+    }
+
+    return { ok: true };
+  });
 }

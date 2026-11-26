@@ -3,12 +3,21 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ensureUnsortedFolder, PixStashDB } from '../src/lib/db';
 import type { NewItem } from '../src/lib/messages';
 import {
+  arrangeFolders,
+  batchMemberships,
+  createCategory,
   createFolder,
+  deleteCategory,
+  deleteFolder,
   getItemState,
   getStashState,
   listFolders,
   removeItems,
+  renameCategory,
+  renameFolder,
+  reorderCategories,
   updateMemberships,
+  updateNote,
 } from '../src/lib/repo';
 import { stashItem } from '../src/lib/stash';
 import {
@@ -264,5 +273,378 @@ describe('removeItems', () => {
       0,
     );
     expect(await db.thumbs.get('work:10')).toBeUndefined();
+  });
+});
+
+describe('createCategory', () => {
+  it('validates empty, overly long, and duplicate names', async () => {
+    expect(await createCategory(db, '   ')).toEqual({
+      ok: false,
+      error: 'emptyName',
+    });
+    expect(await createCategory(db, 'a'.repeat(101))).toEqual({
+      ok: false,
+      error: 'nameTooLong',
+    });
+
+    const c1 = await createCategory(db, '  Anime  ', 100);
+    expect(c1.ok).toBe(true);
+    if (c1.ok) {
+      expect(c1.category.name).toBe('Anime');
+      expect(c1.category.order).toBe(0);
+      expect(c1.category.createdAt).toBe(100);
+    }
+
+    expect(await createCategory(db, 'anime')).toEqual({
+      ok: false,
+      error: 'duplicateName',
+    });
+
+    const c2 = await createCategory(db, 'Games', 200);
+    expect(c2.ok).toBe(true);
+    if (c2.ok) {
+      expect(c2.category.order).toBe(1);
+    }
+  });
+});
+
+describe('renameCategory', () => {
+  it('handles unknown, validation, same-name no-op, duplicates, and case changes', async () => {
+    expect(await renameCategory(db, 'missing', 'Valid')).toEqual({
+      ok: false,
+      error: 'unknownCategory',
+    });
+    expect(await renameCategory(db, 'missing', '  ')).toEqual({
+      ok: false,
+      error: 'emptyName',
+    });
+    expect(await renameCategory(db, 'missing', 'x'.repeat(101))).toEqual({
+      ok: false,
+      error: 'nameTooLong',
+    });
+
+    const c1 = await createCategory(db, 'Alpha');
+    const c2 = await createCategory(db, 'Beta');
+    if (!c1.ok || !c2.ok) throw new Error('expected categories');
+
+    expect(await renameCategory(db, c1.category.id, 'Alpha')).toEqual({
+      ok: true,
+    });
+    expect(await renameCategory(db, c1.category.id, 'beta')).toEqual({
+      ok: false,
+      error: 'duplicateName',
+    });
+    expect(await renameCategory(db, c1.category.id, 'alpha')).toEqual({
+      ok: true,
+    });
+    expect((await db.categories.get(c1.category.id))?.name).toBe('alpha');
+  });
+});
+
+describe('deleteCategory', () => {
+  it('returns unknownCategory for missing id', async () => {
+    expect(await deleteCategory(db, 'missing')).toEqual({
+      ok: false,
+      error: 'unknownCategory',
+    });
+  });
+
+  it('moves folders to no-category in order and renames on collision', async () => {
+    const cat = await createCategory(db, 'Cat');
+    if (!cat.ok) throw new Error('expected category');
+
+    const rootA = await createFolder(db, 'Favs', null);
+    const rootB = await createFolder(db, 'Favs (2)', null);
+    const catF1 = await createFolder(db, 'favs', cat.category.id);
+    const catF2 = await createFolder(db, 'Unique', cat.category.id);
+    if (!rootA.ok || !rootB.ok || !catF1.ok || !catF2.ok) {
+      throw new Error('expected folders');
+    }
+
+    const res = await deleteCategory(db, cat.category.id);
+    expect(res).toEqual({ ok: true });
+    expect(await db.categories.get(cat.category.id)).toBeUndefined();
+
+    const moved1 = await db.folders.get(catF1.folder.id);
+    const moved2 = await db.folders.get(catF2.folder.id);
+    expect(moved1?.categoryId).toBeNull();
+    expect(moved1?.name).toBe('favs (3)');
+    expect(moved2?.categoryId).toBeNull();
+    expect(moved2?.name).toBe('Unique');
+    expect(moved1!.order).toBeGreaterThan(rootB.folder.order);
+    expect(moved2!.order).toBe(moved1!.order + 1);
+  });
+});
+
+describe('reorderCategories', () => {
+  it('validates permutations and updates orders', async () => {
+    const c1 = await createCategory(db, 'One');
+    const c2 = await createCategory(db, 'Two');
+    const c3 = await createCategory(db, 'Three');
+    if (!c1.ok || !c2.ok || !c3.ok) throw new Error('expected categories');
+
+    expect(await reorderCategories(db, [c1.category.id, c2.category.id])).toEqual(
+      { ok: false, error: 'invalidOrder' },
+    );
+    expect(
+      await reorderCategories(db, [
+        c1.category.id,
+        c1.category.id,
+        c3.category.id,
+      ]),
+    ).toEqual({ ok: false, error: 'invalidOrder' });
+    expect(
+      await reorderCategories(db, [
+        c1.category.id,
+        c2.category.id,
+        'unknown-cat',
+      ]),
+    ).toEqual({ ok: false, error: 'invalidOrder' });
+
+    const ok = await reorderCategories(db, [
+      c3.category.id,
+      c1.category.id,
+      c2.category.id,
+    ]);
+    expect(ok).toEqual({ ok: true });
+
+    const listed = await listFolders(db);
+    expect(listed.ok).toBe(true);
+    if (listed.ok) {
+      expect(listed.categories.map((c) => c.id)).toEqual([
+        c3.category.id,
+        c1.category.id,
+        c2.category.id,
+      ]);
+      expect(listed.categories.map((c) => c.order)).toEqual([0, 1, 2]);
+    }
+  });
+});
+
+describe('renameFolder', () => {
+  it('validates builtin, unknown, name rules, and duplicates within category', async () => {
+    expect(await renameFolder(db, UNSORTED_FOLDER_ID, 'New')).toEqual({
+      ok: false,
+      error: 'builtinFolder',
+    });
+    expect(await renameFolder(db, 'missing', 'Valid')).toEqual({
+      ok: false,
+      error: 'unknownFolder',
+    });
+
+    const cat = await createCategory(db, 'Cat');
+    if (!cat.ok) throw new Error('expected category');
+
+    const f1 = await createFolder(db, 'One', null);
+    const f2 = await createFolder(db, 'Two', null);
+    const fCat = await createFolder(db, 'Two', cat.category.id);
+    if (!f1.ok || !f2.ok || !fCat.ok) throw new Error('expected folders');
+
+    expect(await renameFolder(db, f1.folder.id, '  ')).toEqual({
+      ok: false,
+      error: 'emptyName',
+    });
+    expect(await renameFolder(db, f1.folder.id, 'x'.repeat(101))).toEqual({
+      ok: false,
+      error: 'nameTooLong',
+    });
+    expect(await renameFolder(db, f1.folder.id, 'two')).toEqual({
+      ok: false,
+      error: 'duplicateName',
+    });
+    expect(await renameFolder(db, f1.folder.id, 'One')).toEqual({ ok: true });
+    expect(await renameFolder(db, f1.folder.id, 'Three')).toEqual({ ok: true });
+    expect((await db.folders.get(f1.folder.id))?.name).toBe('Three');
+  });
+});
+
+describe('deleteFolder', () => {
+  it('rejects builtin and unknown, deletes folder and memberships while keeping items', async () => {
+    expect(await deleteFolder(db, UNSORTED_FOLDER_ID)).toEqual({
+      ok: false,
+      error: 'builtinFolder',
+    });
+    expect(await deleteFolder(db, 'missing')).toEqual({
+      ok: false,
+      error: 'unknownFolder',
+    });
+
+    const f = await createFolder(db, 'Temp', null);
+    if (!f.ok) throw new Error('expected folder');
+    await stashItem(db, makeWork('42'), [f.folder.id, UNSORTED_FOLDER_ID]);
+
+    expect(await deleteFolder(db, f.folder.id)).toEqual({ ok: true });
+    expect(await db.folders.get(f.folder.id)).toBeUndefined();
+    expect(await db.items.get('work:42')).toBeDefined();
+    expect(await getItemState(db, 'work:42')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+  });
+});
+
+describe('arrangeFolders', () => {
+  it('validates errors and moves folders between categories with updated order', async () => {
+    const c1 = await createCategory(db, 'C1');
+    const c2 = await createCategory(db, 'C2');
+    if (!c1.ok || !c2.ok) throw new Error('expected categories');
+
+    const rootF = await createFolder(db, 'Root', null);
+    const c1A = await createFolder(db, 'A', c1.category.id);
+    const c1B = await createFolder(db, 'B', c1.category.id);
+    const c2Dup = await createFolder(db, 'a', c2.category.id);
+    if (!rootF.ok || !c1A.ok || !c1B.ok || !c2Dup.ok) {
+      throw new Error('expected folders');
+    }
+
+    expect(await arrangeFolders(db, 'missing-cat', [])).toEqual({
+      ok: false,
+      error: 'unknownCategory',
+    });
+    expect(await arrangeFolders(db, null, ['missing-folder'])).toEqual({
+      ok: false,
+      error: 'unknownFolder',
+    });
+    expect(
+      await arrangeFolders(db, null, [UNSORTED_FOLDER_ID, rootF.folder.id]),
+    ).toEqual({ ok: false, error: 'builtinFolder' });
+    expect(
+      await arrangeFolders(db, c1.category.id, [
+        c1A.folder.id,
+        c1A.folder.id,
+        c1B.folder.id,
+      ]),
+    ).toEqual({ ok: false, error: 'invalidOrder' });
+    expect(await arrangeFolders(db, c1.category.id, [c1A.folder.id])).toEqual({
+      ok: false,
+      error: 'invalidOrder',
+    });
+    expect(
+      await arrangeFolders(db, c1.category.id, [
+        c1A.folder.id,
+        c1B.folder.id,
+        c2Dup.folder.id,
+      ]),
+    ).toEqual({ ok: false, error: 'duplicateName' });
+
+    // Move c1B into null category before rootF.
+    const moved = await arrangeFolders(db, null, [
+      c1B.folder.id,
+      rootF.folder.id,
+    ]);
+    expect(moved).toEqual({ ok: true });
+
+    const updatedB = await db.folders.get(c1B.folder.id);
+    const updatedRoot = await db.folders.get(rootF.folder.id);
+    const unsorted = await db.folders.get(UNSORTED_FOLDER_ID);
+    expect(updatedB?.categoryId).toBeNull();
+    expect(updatedB?.order).toBe(1);
+    expect(updatedRoot?.order).toBe(2);
+    expect(unsorted?.order).toBe(0);
+  });
+});
+
+describe('batchMemberships', () => {
+  it('lets add win when a folder is in both add and remove', async () => {
+    const f1 = await createFolder(db, 'F1', null);
+    if (!f1.ok) throw new Error('expected folder');
+    await stashItem(db, makeWork('1'), [f1.folder.id]);
+    await stashItem(db, makeWork('2'), []);
+
+    const res = await batchMemberships(
+      db,
+      ['work:1', 'work:2'],
+      [f1.folder.id],
+      [f1.folder.id],
+      false,
+    );
+    expect(res).toEqual({ ok: true, added: 1, removed: 0 });
+    expect(await getItemState(db, 'work:1')).toMatchObject({
+      folderIds: [f1.folder.id],
+    });
+    expect(await getItemState(db, 'work:2')).toMatchObject({
+      folderIds: [f1.folder.id],
+    });
+  });
+
+  it('validates tooMany and unknownFolder, skips missing items, and supports removeOthers', async () => {
+    const tooManyKeys = Array.from({ length: 10_001 }, (_, i) => `work:${i}`);
+    expect(await batchMemberships(db, tooManyKeys, [], [], false)).toEqual({
+      ok: false,
+      error: 'tooMany',
+    });
+
+    expect(
+      await batchMemberships(db, ['work:1'], ['missing-folder'], [], false),
+    ).toEqual({
+      ok: false,
+      error: 'unknownFolder',
+    });
+
+    const f1 = await createFolder(db, 'F1', null);
+    const f2 = await createFolder(db, 'F2', null);
+    if (!f1.ok || !f2.ok) throw new Error('expected folders');
+
+    await stashItem(db, makeWork('1'), [UNSORTED_FOLDER_ID, f1.folder.id]);
+    await stashItem(db, makeWork('2'), [UNSORTED_FOLDER_ID]);
+
+    const res1 = await batchMemberships(
+      db,
+      ['work:1', 'work:1', 'work:2', 'work:missing'],
+      [f1.folder.id, f2.folder.id],
+      [UNSORTED_FOLDER_ID],
+      false,
+      5000,
+    );
+    expect(res1).toEqual({ ok: true, added: 3, removed: 2 });
+
+    // Now work:1 is in [f1, f2], work:2 is in [f1, f2].
+    const res2 = await batchMemberships(
+      db,
+      ['work:1', 'work:2'],
+      [f2.folder.id],
+      [],
+      true,
+      6000,
+    );
+    expect(res2).toEqual({ ok: true, added: 0, removed: 2 });
+
+    expect(await getItemState(db, 'work:1')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [f2.folder.id],
+    });
+    expect(await getItemState(db, 'work:2')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [f2.folder.id],
+    });
+  });
+});
+
+describe('updateNote', () => {
+  it('validates notFound and noteTooLong, sets trimmed note, and deletes field when empty', async () => {
+    expect(await updateNote(db, 'work:missing', 'hi')).toEqual({
+      ok: false,
+      error: 'notFound',
+    });
+
+    await stashItem(db, makeWork('1'), [UNSORTED_FOLDER_ID]);
+
+    expect(await updateNote(db, 'work:1', 'a'.repeat(10_001))).toEqual({
+      ok: false,
+      error: 'noteTooLong',
+    });
+
+    expect(await updateNote(db, 'work:1', '  hello world  ')).toEqual({
+      ok: true,
+    });
+    expect((await db.items.get('work:1'))?.note).toBe('hello world');
+
+    expect(await updateNote(db, 'work:1', '   ')).toEqual({ ok: true });
+    const item = await db.items.get('work:1');
+    expect(item).toBeDefined();
+    expect('note' in item!).toBe(false);
   });
 });

@@ -4,22 +4,51 @@ import {
   type AnyRequest,
   type AnyResponse,
   type DbChangedMessage,
+  type FetchSnapshotInTabMessage,
+  type FetchSnapshotInTabResult,
 } from '../lib/messages';
+import { refreshItem, refreshItems } from '../lib/refresh';
 import {
+  arrangeFolders,
+  batchMemberships,
+  createCategory,
   createFolder,
+  deleteCategory,
+  deleteFolder,
   getItemState,
   getStashState,
   listFolders,
   removeItems,
+  renameCategory,
+  renameFolder,
+  reorderCategories,
   updateMemberships,
+  updateNote,
 } from '../lib/repo';
+import { createRequestQueue } from '../lib/requestQueue';
+import {
+  DEFAULT_SETTINGS,
+  getSettings,
+  onSettingsChanged,
+  type Settings,
+} from '../lib/settings';
 import { stashItem } from '../lib/stash';
+import { createThumbCache } from '../lib/thumbCache';
 
 const PXIMG_REFERER_RULE_ID = 1;
+const PIXIV_REFERER_RULE_ID = 2;
+const MIN_REQUEST_GAP_MS = 0;
+const MAX_REQUEST_GAP_MS = 10_000;
+const TAB_FETCH_TIMEOUT_MS = 15_000;
 
-async function registerPximgRefererRule(): Promise<void> {
+function clampGapMs(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_SETTINGS.requestGapMs;
+  return Math.min(MAX_REQUEST_GAP_MS, Math.max(MIN_REQUEST_GAP_MS, value));
+}
+
+async function registerRefererRules(): Promise<void> {
   await browser.declarativeNetRequest.updateDynamicRules({
-    removeRuleIds: [PXIMG_REFERER_RULE_ID],
+    removeRuleIds: [PXIMG_REFERER_RULE_ID, PIXIV_REFERER_RULE_ID],
     addRules: [
       {
         id: PXIMG_REFERER_RULE_ID,
@@ -38,6 +67,25 @@ async function registerPximgRefererRule(): Promise<void> {
           requestDomains: ['i.pximg.net'],
           initiatorDomains: [browser.runtime.id],
           resourceTypes: ['image' as const, 'xmlhttprequest' as const],
+        },
+      },
+      {
+        id: PIXIV_REFERER_RULE_ID,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders' as const,
+          requestHeaders: [
+            {
+              header: 'Referer',
+              operation: 'set' as const,
+              value: 'https://www.pixiv.net/',
+            },
+          ],
+        },
+        condition: {
+          requestDomains: ['www.pixiv.net'],
+          initiatorDomains: [browser.runtime.id],
+          resourceTypes: ['xmlhttprequest' as const],
         },
       },
     ],
@@ -72,6 +120,9 @@ async function broadcastDbChanged(
     keys,
     ...(foldersChanged ? { foldersChanged: true } : {}),
   };
+  browser.runtime.sendMessage(message).catch(() => {
+    // Ignore when no extension page is listening.
+  });
   const tabs = await browser.tabs.query({ url: '*://www.pixiv.net/*' });
   for (const tab of tabs) {
     if (tab.id !== undefined) {
@@ -82,13 +133,259 @@ async function broadcastDbChanged(
   }
 }
 
+function sendTabMessageWithTimeout<T>(
+  tabId: number,
+  msg: FetchSnapshotInTabMessage,
+  timeoutMs: number,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('Tab fetch timed out'));
+    }, timeoutMs);
+    browser.tabs.sendMessage(tabId, msg).then(
+      (res) => {
+        clearTimeout(timer);
+        resolve(res as T);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+async function fetchSnapshotInTab(
+  msg: FetchSnapshotInTabMessage,
+): Promise<FetchSnapshotInTabResult> {
+  const tabs = await browser.tabs.query({ url: '*://www.pixiv.net/*' });
+  let lastError: string | undefined;
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue;
+    try {
+      const res = await sendTabMessageWithTimeout<FetchSnapshotInTabResult>(
+        tab.id,
+        msg,
+        TAB_FETCH_TIMEOUT_MS,
+      );
+      if (res && typeof res === 'object' && res.ok) {
+        return res;
+      }
+      if (res && typeof res === 'object' && !res.ok) {
+        lastError = res.message || res.error;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  throw new Error(lastError || 'No Pixiv tab could fetch the snapshot');
+}
+
 export default defineBackground(() => {
+  let settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    hotkeys: { ...DEFAULT_SETTINGS.hotkeys },
+  };
+  const settingsReady = getSettings().then((loaded) => {
+    settings = loaded;
+    return loaded;
+  });
+
+  const requestQueue = createRequestQueue(() =>
+    clampGapMs(settings.requestGapMs),
+  );
+  const thumbCache = createThumbCache({
+    db,
+    fetchFn: fetch,
+    isEnabled: async () => {
+      await settingsReady;
+      return settings.cacheThumbnails;
+    },
+  });
+
+  onSettingsChanged((next) => {
+    const wasEnabled = settings.cacheThumbnails;
+    settings = next;
+    if (!wasEnabled && next.cacheThumbnails) {
+      void thumbCache.enqueueMissing();
+    }
+  });
+
   void ensureUnsortedFolder(db);
-  void registerPximgRefererRule();
+  void registerRefererRules();
 
   browser.action.onClicked.addListener(() => {
     void openOrFocusLibrary();
   });
+
+  async function handleRequest(msg: AnyRequest): Promise<AnyResponse> {
+    try {
+      switch (msg.type) {
+        case 'stash': {
+          await ensureUnsortedFolder(db);
+          const result = await stashItem(db, msg.item, msg.folderIds);
+          if (result.ok) {
+            thumbCache.enqueue([result.key]);
+            void broadcastDbChanged([result.key]);
+          }
+          return result;
+        }
+        case 'getStashState':
+          return await getStashState(db, msg.illustIds);
+        case 'getItemState':
+          return await getItemState(db, msg.key);
+        case 'listFolders':
+          await ensureUnsortedFolder(db);
+          return await listFolders(db);
+        case 'createFolder': {
+          await ensureUnsortedFolder(db);
+          const result = await createFolder(db, msg.name, msg.categoryId);
+          if (result.ok) {
+            void broadcastDbChanged([], true);
+          }
+          return result;
+        }
+        case 'updateMemberships': {
+          const result = await updateMemberships(
+            db,
+            msg.key,
+            msg.add,
+            msg.remove,
+          );
+          if (
+            result.ok &&
+            (result.added.length > 0 || result.removed.length > 0)
+          ) {
+            void broadcastDbChanged([msg.key]);
+          }
+          return result;
+        }
+        case 'removeItems': {
+          const result = await removeItems(db, msg.keys);
+          if (result.ok && result.removed > 0) {
+            void broadcastDbChanged(msg.keys);
+          }
+          return result;
+        }
+        case 'createCategory': {
+          const result = await createCategory(db, msg.name);
+          if (result.ok) {
+            void broadcastDbChanged([], true);
+          }
+          return result;
+        }
+        case 'renameCategory': {
+          const result = await renameCategory(db, msg.id, msg.name);
+          if (result.ok) {
+            void broadcastDbChanged([], true);
+          }
+          return result;
+        }
+        case 'deleteCategory': {
+          const result = await deleteCategory(db, msg.id);
+          if (result.ok) {
+            void broadcastDbChanged([], true);
+          }
+          return result;
+        }
+        case 'reorderCategories': {
+          const result = await reorderCategories(db, msg.ids);
+          if (result.ok) {
+            void broadcastDbChanged([], true);
+          }
+          return result;
+        }
+        case 'renameFolder': {
+          const result = await renameFolder(db, msg.id, msg.name);
+          if (result.ok) {
+            void broadcastDbChanged([], true);
+          }
+          return result;
+        }
+        case 'deleteFolder': {
+          const result = await deleteFolder(db, msg.id);
+          if (result.ok) {
+            void broadcastDbChanged([], true);
+          }
+          return result;
+        }
+        case 'arrangeFolders': {
+          await ensureUnsortedFolder(db);
+          const result = await arrangeFolders(
+            db,
+            msg.categoryId,
+            msg.folderIds,
+          );
+          if (result.ok) {
+            void broadcastDbChanged([], true);
+          }
+          return result;
+        }
+        case 'batchMemberships': {
+          const result = await batchMemberships(
+            db,
+            msg.keys,
+            msg.add,
+            msg.remove,
+            msg.removeOthers ?? false,
+          );
+          if (result.ok && (result.added > 0 || result.removed > 0)) {
+            void broadcastDbChanged(msg.keys);
+          }
+          return result;
+        }
+        case 'updateNote': {
+          const result = await updateNote(db, msg.key, msg.note);
+          if (result.ok) {
+            void broadcastDbChanged([msg.key]);
+          }
+          return result;
+        }
+        case 'refreshItem': {
+          await settingsReady;
+          const result = await refreshItem(db, msg.key, {
+            fetchFn: fetch,
+            queue: requestQueue,
+            fetchInTab: fetchSnapshotInTab,
+          });
+          if (result.ok) {
+            thumbCache.enqueue([msg.key], { force: true });
+            void broadcastDbChanged([msg.key]);
+          }
+          return result;
+        }
+        case 'refreshItems': {
+          await settingsReady;
+          const refreshedKeys: string[] = [];
+          const result = await refreshItems(db, msg.keys, {
+            fetchFn: fetch,
+            queue: requestQueue,
+            fetchInTab: fetchSnapshotInTab,
+            onRefreshed: (item) => {
+              refreshedKeys.push(item.key);
+              thumbCache.enqueue([item.key], { force: true });
+            },
+          });
+          if (refreshedKeys.length > 0) {
+            void broadcastDbChanged(refreshedKeys);
+          }
+          return result;
+        }
+        case 'cacheMissingThumbs': {
+          const queued = await thumbCache.enqueueMissing();
+          return { ok: true, queued };
+        }
+        case 'clearThumbCache': {
+          const removed = await thumbCache.clear();
+          return { ok: true, removed };
+        }
+        case 'getThumbQueueStatus':
+          return { ok: true, pending: thumbCache.pending() };
+      }
+    } catch (err) {
+      return { ok: false, error: String(err) };
+    }
+  }
 
   // Use sendResponse + `return true`: returning a Promise from the listener is
   // not supported by every Chromium version we target.
@@ -99,54 +396,3 @@ export default defineBackground(() => {
     return true;
   });
 });
-
-async function handleRequest(msg: AnyRequest): Promise<AnyResponse> {
-  try {
-    switch (msg.type) {
-      case 'stash': {
-        await ensureUnsortedFolder(db);
-        const result = await stashItem(db, msg.item, msg.folderIds);
-        if (result.ok) {
-          void broadcastDbChanged([result.key]);
-        }
-        return result;
-      }
-      case 'getStashState':
-        return await getStashState(db, msg.illustIds);
-      case 'getItemState':
-        return await getItemState(db, msg.key);
-      case 'listFolders':
-        await ensureUnsortedFolder(db);
-        return await listFolders(db);
-      case 'createFolder': {
-        await ensureUnsortedFolder(db);
-        const result = await createFolder(db, msg.name, msg.categoryId);
-        if (result.ok) {
-          void broadcastDbChanged([], true);
-        }
-        return result;
-      }
-      case 'updateMemberships': {
-        const result = await updateMemberships(
-          db,
-          msg.key,
-          msg.add,
-          msg.remove,
-        );
-        if (result.ok && (result.added.length > 0 || result.removed.length > 0)) {
-          void broadcastDbChanged([msg.key]);
-        }
-        return result;
-      }
-      case 'removeItems': {
-        const result = await removeItems(db, msg.keys);
-        if (result.ok && result.removed > 0) {
-          void broadcastDbChanged(msg.keys);
-        }
-        return result;
-      }
-    }
-  } catch (err) {
-    return { ok: false, error: String(err) };
-  }
-}

@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import {
+  conflictsWithPbd,
+  hotkeyFromEvent,
   isTypingTarget,
   matchesHotkey,
   parseHotkey,
+  PBD_KEYS,
 } from '../src/lib/hotkey';
 
 describe('parseHotkey', () => {
@@ -90,5 +93,68 @@ describe('isTypingTarget', () => {
     const nonEditable = document.createElement('div');
     nonEditable.setAttribute('contenteditable', 'false');
     expect(isTypingTarget(nonEditable)).toBe(false);
+  });
+});
+
+describe('hotkeyFromEvent', () => {
+  const base = {
+    code: 'KeyS',
+    shiftKey: false,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+  };
+
+  it('formats letters, digits, and modifiers in canonical order', () => {
+    expect(hotkeyFromEvent(base)).toBe('S');
+    expect(hotkeyFromEvent({ ...base, code: 'Digit5' })).toBe('5');
+    expect(
+      hotkeyFromEvent({
+        code: 'KeyS',
+        ctrlKey: true,
+        altKey: true,
+        shiftKey: true,
+        metaKey: true,
+      }),
+    ).toBe('Ctrl+Alt+Shift+Meta+S');
+    expect(hotkeyFromEvent({ ...base, shiftKey: true, ctrlKey: true })).toBe(
+      'Ctrl+Shift+S',
+    );
+  });
+
+  it('round-trips with parseHotkey and matchesHotkey', () => {
+    const events = [
+      { code: 'KeyA', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false },
+      { code: 'KeyZ', ctrlKey: true, altKey: false, shiftKey: true, metaKey: false },
+      { code: 'Digit0', ctrlKey: false, altKey: true, shiftKey: false, metaKey: true },
+    ];
+    for (const ev of events) {
+      const hk = hotkeyFromEvent(ev);
+      expect(hk).not.toBeNull();
+      expect(parseHotkey(hk!)).not.toBeNull();
+      expect(matchesHotkey(ev, hk!)).toBe(true);
+    }
+  });
+
+  it('returns null for unsupported keys', () => {
+    expect(hotkeyFromEvent({ ...base, code: 'Escape' })).toBeNull();
+    expect(hotkeyFromEvent({ ...base, code: 'ShiftLeft' })).toBeNull();
+    expect(hotkeyFromEvent({ ...base, code: 'Space' })).toBeNull();
+    expect(hotkeyFromEvent({ ...base, code: 'F1' })).toBeNull();
+    expect(hotkeyFromEvent({ ...base, code: 'Numpad1' })).toBeNull();
+  });
+});
+
+describe('conflictsWithPbd', () => {
+  it('flags bare PBD keys and ignores modified or other keys', () => {
+    for (const key of PBD_KEYS) {
+      expect(conflictsWithPbd(key)).toBe(true);
+      expect(conflictsWithPbd(key.toLowerCase())).toBe(true);
+      expect(conflictsWithPbd(`Shift+${key}`)).toBe(false);
+      expect(conflictsWithPbd(`Ctrl+${key}`)).toBe(false);
+    }
+    expect(conflictsWithPbd('S')).toBe(false);
+    expect(conflictsWithPbd('1')).toBe(false);
+    expect(conflictsWithPbd('invalid')).toBe(false);
   });
 });

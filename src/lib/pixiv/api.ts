@@ -4,6 +4,7 @@ import type {
   WorkSnapshot,
   XRestrict,
 } from '../types';
+import { pageThumbUrl } from './parse';
 
 export interface PixivIllustUrls {
   mini?: string | null;
@@ -215,4 +216,28 @@ export async function fetchWorkPages(
     height: Number(entry.height ?? 0),
     small: entry.urls?.small ?? '',
   }));
+}
+
+export function applyPageInfo(
+  work: WorkSnapshot,
+  page: number,
+  pageInfo: WorkPageInfo | undefined,
+): WorkSnapshot {
+  if (pageInfo) {
+    return {
+      ...work,
+      width: pageInfo.width || work.width,
+      height: pageInfo.height || work.height,
+      thumbUrl:
+        pageInfo.small ||
+        (work.thumbUrl ? pageThumbUrl(work.thumbUrl, page) : ''),
+    };
+  }
+  if (page <= 0) {
+    return work;
+  }
+  return {
+    ...work,
+    thumbUrl: work.thumbUrl ? pageThumbUrl(work.thumbUrl, page) : '',
+  };
 }

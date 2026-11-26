@@ -3,7 +3,10 @@
 
 import type { Category, Folder, Item } from './types';
 
-export type ErrorResult = { ok: false; error: string };
+/** `error` is a stable code; `message` is optional free text (e.g. from Pixiv). */
+export type ErrorResult = { ok: false; error: string; message?: string };
+
+export type OkResult = { ok: true } | ErrorResult;
 
 /** An item to stash, without fields the background assigns. */
 export type NewItem = Item extends infer I
@@ -90,6 +93,124 @@ export interface RemoveItemsRequest {
 
 export type RemoveItemsResult = { ok: true; removed: number } | ErrorResult;
 
+// ---- Library page: categories -------------------------------------------
+
+export interface CreateCategoryRequest {
+  type: 'createCategory';
+  name: string;
+}
+
+export type CreateCategoryResult =
+  | { ok: true; category: Category }
+  | ErrorResult;
+
+export interface RenameCategoryRequest {
+  type: 'renameCategory';
+  id: string;
+  name: string;
+}
+
+/** Folders of the category move to "no category". */
+export interface DeleteCategoryRequest {
+  type: 'deleteCategory';
+  id: string;
+}
+
+/** `ids` must be a permutation of all category ids. */
+export interface ReorderCategoriesRequest {
+  type: 'reorderCategories';
+  ids: string[];
+}
+
+// ---- Library page: folders ----------------------------------------------
+
+export interface RenameFolderRequest {
+  type: 'renameFolder';
+  id: string;
+  name: string;
+}
+
+/** Removes the folder and its memberships; items stay. */
+export interface DeleteFolderRequest {
+  type: 'deleteFolder';
+  id: string;
+}
+
+/**
+ * Sets the full ordered folder list of one category (null = no category).
+ * Folders listed here that live in another category move into it. Every
+ * folder currently in the target category must be listed. The built-in
+ * Unsorted folder can never be listed.
+ */
+export interface ArrangeFoldersRequest {
+  type: 'arrangeFolders';
+  categoryId: string | null;
+  folderIds: string[];
+}
+
+// ---- Library page: items ------------------------------------------------
+
+export interface BatchMembershipsRequest {
+  type: 'batchMemberships';
+  keys: string[];
+  add: string[];
+  remove: string[];
+  /** Also remove every membership of these items that is not in `add`. */
+  removeOthers?: boolean;
+}
+
+export type BatchMembershipsResult =
+  | { ok: true; added: number; removed: number }
+  | ErrorResult;
+
+export interface UpdateNoteRequest {
+  type: 'updateNote';
+  key: string;
+  /** Trimmed by the background; empty removes the note. */
+  note: string;
+}
+
+export interface RefreshItemRequest {
+  type: 'refreshItem';
+  key: string;
+}
+
+export type RefreshItemResult = { ok: true; item: Item } | ErrorResult;
+
+export interface RefreshItemsRequest {
+  type: 'refreshItems';
+  /** At most 200 keys. */
+  keys: string[];
+}
+
+export type RefreshItemsResult =
+  | { ok: true; refreshed: number; failed: number }
+  | ErrorResult;
+
+// ---- Thumbnail cache ----------------------------------------------------
+
+export interface CacheMissingThumbsRequest {
+  type: 'cacheMissingThumbs';
+}
+
+export type CacheMissingThumbsResult =
+  | { ok: true; queued: number }
+  | ErrorResult;
+
+export interface ClearThumbCacheRequest {
+  type: 'clearThumbCache';
+}
+
+export type ClearThumbCacheResult = { ok: true; removed: number } | ErrorResult;
+
+export interface GetThumbQueueStatusRequest {
+  type: 'getThumbQueueStatus';
+}
+
+export type GetThumbQueueStatusResult =
+  | { ok: true; pending: number }
+  | ErrorResult;
+
 /** All requests the background handles, mapped to their response type. */
 export interface RequestMap {
   stash: { request: StashRequest; response: StashResult };
@@ -105,6 +226,35 @@ export interface RequestMap {
     response: UpdateMembershipsResult;
   };
   removeItems: { request: RemoveItemsRequest; response: RemoveItemsResult };
+  createCategory: {
+    request: CreateCategoryRequest;
+    response: CreateCategoryResult;
+  };
+  renameCategory: { request: RenameCategoryRequest; response: OkResult };
+  deleteCategory: { request: DeleteCategoryRequest; response: OkResult };
+  reorderCategories: { request: ReorderCategoriesRequest; response: OkResult };
+  renameFolder: { request: RenameFolderRequest; response: OkResult };
+  deleteFolder: { request: DeleteFolderRequest; response: OkResult };
+  arrangeFolders: { request: ArrangeFoldersRequest; response: OkResult };
+  batchMemberships: {
+    request: BatchMembershipsRequest;
+    response: BatchMembershipsResult;
+  };
+  updateNote: { request: UpdateNoteRequest; response: OkResult };
+  refreshItem: { request: RefreshItemRequest; response: RefreshItemResult };
+  refreshItems: { request: RefreshItemsRequest; response: RefreshItemsResult };
+  cacheMissingThumbs: {
+    request: CacheMissingThumbsRequest;
+    response: CacheMissingThumbsResult;
+  };
+  clearThumbCache: {
+    request: ClearThumbCacheRequest;
+    response: ClearThumbCacheResult;
+  };
+  getThumbQueueStatus: {
+    request: GetThumbQueueStatusRequest;
+    response: GetThumbQueueStatusResult;
+  };
 }
 
 export type RequestType = keyof RequestMap;
@@ -135,7 +285,39 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   createFolder: true,
   updateMemberships: true,
   removeItems: true,
+  createCategory: true,
+  renameCategory: true,
+  deleteCategory: true,
+  reorderCategories: true,
+  renameFolder: true,
+  deleteFolder: true,
+  arrangeFolders: true,
+  batchMemberships: true,
+  updateNote: true,
+  refreshItem: true,
+  refreshItems: true,
+  cacheMissingThumbs: true,
+  clearThumbCache: true,
+  getThumbQueueStatus: true,
 };
+
+// ---- Background -> pixiv.net content script ------------------------------
+
+/**
+ * Fallback when the service worker cannot fetch Pixiv metadata itself: the
+ * background asks an open pixiv.net tab to fetch it (same origin, cookies).
+ * Not part of RequestMap: the content script handles it, not the background.
+ */
+export interface FetchSnapshotInTabMessage {
+  type: 'fetchSnapshotInTab';
+  kind: 'work' | 'image' | 'user';
+  /** illustId or userId */
+  id: string;
+  /** Required for kind 'image'. */
+  page?: number;
+}
+
+export type FetchSnapshotInTabResult = { ok: true; item: NewItem } | ErrorResult;
 
 export async function sendRequest<R extends AnyRequest>(
   request: R,

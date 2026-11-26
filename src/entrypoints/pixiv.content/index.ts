@@ -10,12 +10,22 @@ import {
 } from '../../content/markers';
 import { createPbdBadge } from '../../content/pbdBadge';
 import { isPickerOpen } from '../../content/picker';
+import {
+  buildImageItem,
+  buildUserItem,
+  buildWorkItem,
+  getImageSnapshot,
+  getUserSnapshot,
+  getWorkSnapshot,
+} from '../../content/snapshots';
 import { createHoverTracker } from '../../content/target';
 import { isTypingTarget, matchesHotkey } from '../../lib/hotkey';
 import { resolveLanguage, setLanguage } from '../../lib/i18n';
 import {
   sendRequest,
   type DbChangedMessage,
+  type FetchSnapshotInTabMessage,
+  type FetchSnapshotInTabResult,
   type WorkStashState,
 } from '../../lib/messages';
 import {
@@ -32,6 +42,49 @@ function isDbChangedMessage(msg: unknown): msg is DbChangedMessage {
     (msg as { type?: unknown }).type === 'dbChanged' &&
     Array.isArray((msg as { keys?: unknown }).keys)
   );
+}
+
+function isFetchSnapshotInTabMessage(
+  msg: unknown,
+): msg is FetchSnapshotInTabMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === 'fetchSnapshotInTab'
+  );
+}
+
+async function handleFetchSnapshotInTab(
+  msg: FetchSnapshotInTabMessage,
+): Promise<FetchSnapshotInTabResult> {
+  try {
+    if (msg.kind === 'work') {
+      const { snapshot, partial } = await getWorkSnapshot(msg.id);
+      if (partial) return { ok: false, error: 'fetchFailed' };
+      return { ok: true, item: buildWorkItem(msg.id, snapshot, false) };
+    }
+    if (msg.kind === 'image') {
+      const page = msg.page ?? 0;
+      const { snapshot, partial } = await getImageSnapshot(msg.id, page);
+      if (partial) return { ok: false, error: 'fetchFailed' };
+      return {
+        ok: true,
+        item: buildImageItem(msg.id, page, false, snapshot, false),
+      };
+    }
+    if (msg.kind === 'user') {
+      const { snapshot, partial } = await getUserSnapshot(msg.id);
+      if (partial) return { ok: false, error: 'fetchFailed' };
+      return { ok: true, item: buildUserItem(msg.id, snapshot, false) };
+    }
+    return { ok: false, error: 'fetchFailed' };
+  } catch (err) {
+    return {
+      ok: false,
+      error: 'fetchFailed',
+      message: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 export default defineContentScript({
@@ -66,10 +119,16 @@ export default defineContentScript({
     void getSettings().then(applySettings);
     onSettingsChanged(applySettings);
 
-    browser.runtime.onMessage.addListener((msg) => {
+    browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (isDbChangedMessage(msg)) {
         markers.handleDbChanged(msg);
+        return undefined;
       }
+      if (isFetchSnapshotInTabMessage(msg)) {
+        void handleFetchSnapshotInTab(msg).then(sendResponse);
+        return true;
+      }
+      return undefined;
     });
 
     window.addEventListener(

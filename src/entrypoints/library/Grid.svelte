@@ -1,0 +1,319 @@
+<script lang="ts">
+  import {
+    cardRect,
+    computeLayout,
+    indicesInRect,
+    visibleRange,
+    type Rect,
+  } from '../../lib/library/grid';
+  import type { SelectionState } from '../../lib/library/selection';
+  import Card from './Card.svelte';
+  import type { LibraryState } from './state.svelte';
+
+  let { app }: { app: LibraryState } = $props();
+
+  const PADDING = 14;
+  const MIN_CARD_WIDTH = 160;
+  const GAP = 12;
+  const META_HEIGHT = 54;
+  const OVERSCAN_ROWS = 2;
+
+  let scrollerEl = $state<HTMLDivElement | null>(null);
+  let containerWidth = $state(800);
+  let viewportHeight = $state(600);
+  let scrollTop = $state(0);
+
+  // Marquee selection state
+  let marquee = $state<{
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+    additive: boolean;
+    base: SelectionState;
+    pointerId: number;
+    moved: boolean;
+  } | null>(null);
+
+  let autoScrollRaf: number | null = null;
+  let lastClientY = 0;
+
+  $effect(() => {
+    const el = scrollerEl;
+    if (!el) return;
+    const updateSize = () => {
+      containerWidth = Math.max(0, el.clientWidth - PADDING * 2);
+      viewportHeight = el.clientHeight;
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
+  const layout = $derived(
+    computeLayout({
+      width: containerWidth,
+      minCardWidth: MIN_CARD_WIDTH,
+      gap: GAP,
+      metaHeight: META_HEIGHT,
+      count: app.filteredItems.length,
+    }),
+  );
+
+  const range = $derived(
+    visibleRange(layout, scrollTop, viewportHeight, OVERSCAN_ROWS),
+  );
+
+  const visibleSlice = $derived.by(() => {
+    const out: { index: number; item: (typeof app.filteredItems)[number]; rect: Rect }[] = [];
+    for (let i = range.start; i < range.end; i++) {
+      const item = app.filteredItems[i];
+      if (!item) break;
+      out.push({ index: i, item, rect: cardRect(layout, i) });
+    }
+    return out;
+  });
+
+  // Request thumbnails for visible cards in one microtask batch
+  $effect(() => {
+    void app.thumbKeys;
+    const keys: string[] = [];
+    for (let i = range.start; i < range.end; i++) {
+      const item = app.filteredItems[i];
+      if (item) keys.push(item.key);
+    }
+    if (keys.length > 0) {
+      app.thumbLoader.request(keys);
+    }
+  });
+
+  // Reset scroll to top when view changes
+  $effect(() => {
+    void app.view;
+    if (scrollerEl) {
+      scrollerEl.scrollTop = 0;
+      scrollTop = 0;
+    }
+  });
+
+  function onScroll() {
+    if (!scrollerEl) return;
+    scrollTop = scrollerEl.scrollTop;
+    if (marquee) {
+      updateMarqueeFromClient(lastClientX, lastClientY);
+    }
+  }
+
+  let lastClientX = 0;
+
+  function clientToContent(clientX: number, clientY: number): { x: number; y: number } {
+    if (!scrollerEl) return { x: 0, y: 0 };
+    const box = scrollerEl.getBoundingClientRect();
+    return {
+      x: clientX - box.left - PADDING + scrollerEl.scrollLeft,
+      y: clientY - box.top - PADDING + scrollerEl.scrollTop,
+    };
+  }
+
+  function updateMarqueeFromClient(clientX: number, clientY: number) {
+    if (!marquee) return;
+    const pt = clientToContent(clientX, clientY);
+    const dx = pt.x - marquee.startX;
+    const dy = pt.y - marquee.startY;
+    const moved = marquee.moved || Math.hypot(dx, dy) > 4;
+    marquee = {
+      ...marquee,
+      curX: pt.x,
+      curY: pt.y,
+      moved,
+    };
+    if (!moved) return;
+
+    const rect: Rect = {
+      x: Math.min(marquee.startX, pt.x),
+      y: Math.min(marquee.startY, pt.y),
+      width: Math.abs(pt.x - marquee.startX),
+      height: Math.abs(pt.y - marquee.startY),
+    };
+    const indices = indicesInRect(layout, app.filteredItems.length, rect);
+    const keys: string[] = [];
+    for (const idx of indices) {
+      const it = app.filteredItems[idx];
+      if (it) keys.push(it.key);
+    }
+    app.applyMarquee(marquee.base, keys, marquee.additive);
+  }
+
+  function startAutoScroll() {
+    if (autoScrollRaf !== null) return;
+    const step = () => {
+      if (!marquee || !scrollerEl) {
+        autoScrollRaf = null;
+        return;
+      }
+      const box = scrollerEl.getBoundingClientRect();
+      const edge = 40;
+      let delta = 0;
+      if (lastClientY < box.top + edge) {
+        delta = -Math.ceil(((box.top + edge - lastClientY) / edge) * 16);
+      } else if (lastClientY > box.bottom - edge) {
+        delta = Math.ceil(((lastClientY - (box.bottom - edge)) / edge) * 16);
+      }
+      if (delta !== 0) {
+        scrollerEl.scrollTop += delta;
+        scrollTop = scrollerEl.scrollTop;
+        updateMarqueeFromClient(lastClientX, lastClientY);
+      }
+      autoScrollRaf = requestAnimationFrame(step);
+    };
+    autoScrollRaf = requestAnimationFrame(step);
+  }
+
+  function stopAutoScroll() {
+    if (autoScrollRaf !== null) {
+      cancelAnimationFrame(autoScrollRaf);
+      autoScrollRaf = null;
+    }
+  }
+
+  function onPointerDown(ev: PointerEvent) {
+    if (ev.button !== 0 || !scrollerEl) return;
+    const target = ev.target as HTMLElement | null;
+    if (target?.closest('.card')) return;
+
+    const pt = clientToContent(ev.clientX, ev.clientY);
+    lastClientX = ev.clientX;
+    lastClientY = ev.clientY;
+
+    const additive = ev.shiftKey || ev.ctrlKey || ev.metaKey;
+    const base: SelectionState = {
+      selected: new Set(app.selection.selected),
+      anchor: app.selection.anchor,
+    };
+
+    marquee = {
+      startX: pt.x,
+      startY: pt.y,
+      curX: pt.x,
+      curY: pt.y,
+      additive,
+      base,
+      pointerId: ev.pointerId,
+      moved: false,
+    };
+
+    try {
+      scrollerEl.setPointerCapture(ev.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
+    startAutoScroll();
+  }
+
+  function onPointerMove(ev: PointerEvent) {
+    if (!marquee || ev.pointerId !== marquee.pointerId) return;
+    lastClientX = ev.clientX;
+    lastClientY = ev.clientY;
+    updateMarqueeFromClient(ev.clientX, ev.clientY);
+  }
+
+  function onPointerUp(ev: PointerEvent) {
+    if (!marquee || ev.pointerId !== marquee.pointerId) return;
+    const wasMoved = marquee.moved;
+    const additive = marquee.additive;
+    marquee = null;
+    stopAutoScroll();
+    try {
+      scrollerEl?.releasePointerCapture(ev.pointerId);
+    } catch {
+      // Ignore
+    }
+    if (!wasMoved && !additive) {
+      app.clearSelection();
+    }
+  }
+
+  const marqueeBox = $derived.by(() => {
+    if (!marquee || !marquee.moved) return null;
+    return {
+      x: Math.min(marquee.startX, marquee.curX),
+      y: Math.min(marquee.startY, marquee.curY),
+      width: Math.abs(marquee.curX - marquee.startX),
+      height: Math.abs(marquee.curY - marquee.startY),
+    };
+  });
+</script>
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  bind:this={scrollerEl}
+  class="grid-scroller"
+  onscroll={onScroll}
+  onpointerdown={onPointerDown}
+  onpointermove={onPointerMove}
+  onpointerup={onPointerUp}
+  onpointercancel={onPointerUp}
+>
+  {#if app.items.length === 0}
+    <p class="empty">{app.tr('library.empty')}</p>
+  {:else if app.filteredItems.length === 0}
+    <p class="empty">{app.tr('library.noMatches')}</p>
+  {:else}
+    <div
+      class="grid-canvas"
+      style="height: {layout.totalHeight}px;"
+    >
+      {#each visibleSlice as entry (entry.item.key)}
+        <Card
+          {app}
+          item={entry.item}
+          rect={entry.rect}
+          selected={app.selection.selected.has(entry.item.key)}
+          focused={app.focusedKey === entry.item.key}
+        />
+      {/each}
+
+      {#if marqueeBox}
+        <div
+          class="marquee"
+          style="left: {marqueeBox.x}px; top: {marqueeBox.y}px; width: {marqueeBox.width}px; height: {marqueeBox.height}px;"
+        ></div>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .grid-scroller {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px;
+    position: relative;
+    user-select: none;
+  }
+
+  .grid-canvas {
+    position: relative;
+    width: 100%;
+  }
+
+  .empty {
+    text-align: center;
+    color: var(--text-muted);
+    margin: 72px auto;
+    max-width: 420px;
+    font-size: 14px;
+    user-select: text;
+  }
+
+  .marquee {
+    position: absolute;
+    border: 1.5px solid var(--accent);
+    background: var(--accent-soft);
+    pointer-events: none;
+    z-index: 20;
+    border-radius: 2px;
+  }
+</style>

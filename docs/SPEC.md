@@ -198,10 +198,10 @@ Small floating panel near the target:
 
 Opened from the extension toolbar icon (`library.html`).
 
-- **Sidebar**: All, Unsorted, Users, Following (feed), then categories → folders tree, then "No category" folders. Drag to reorder folders and categories, drag folders between categories.
-- **Main grid**: thumbnail cards, virtualized. Card shows thumb, title, author, page badge (`p4`), ugoira / AI / R-18 flags. Click opens the work on Pixiv; image items open the work with that page.
+- **Sidebar**: All, Unsorted, Users, Following (feed — appears in phase 5), then categories → folders tree, then "No category" folders. Drag to reorder folders and categories, drag folders between categories.
+- **Main grid**: thumbnail cards, virtualized. Card shows thumb, title, author, page badge (`p4`), ugoira / AI / R-18 flags. Click shows the item in the detail panel (it does not select); double-click (or middle-click) opens it on Pixiv; image items open the work.
 - **Filters**: type (user / work / image / ugoira), tags, author, AI, R-18, text search on title / author / tags. Sort by added time, created time.
-- **Selection**: multi-select (click, Shift-click, marquee), then add to folder, remove from folder, delete, export selection.
+- **Selection**: multi-select with Ctrl/Cmd-click, Shift-click, marquee on empty space, or a "Select" mode toggle in the toolbar where a plain click toggles selection, then add to folder, remove from folder, delete, export selection.
 - **Drag and drop** items onto sidebar folders to add membership (`Alt` to move instead of add).
 - **R-18 blur** toggle in the toolbar, remembered.
 - **Detail panel**: snapshot, note editor, folder memberships, "Refresh metadata".

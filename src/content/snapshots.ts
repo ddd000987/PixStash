@@ -1,5 +1,6 @@
 import type { NewItem } from '../lib/messages';
 import {
+  applyPageInfo,
   fetchUserSnapshot,
   fetchWorkPages,
   fetchWorkSnapshot,
@@ -7,7 +8,6 @@ import {
   partialWorkSnapshot,
   type WorkPageInfo,
 } from '../lib/pixiv/api';
-import { pageThumbUrl } from '../lib/pixiv/parse';
 import {
   itemKey,
   type UserSnapshot,
@@ -70,33 +70,18 @@ export async function getImageSnapshot(
     return { snapshot: work, partial };
   }
 
+  let pageInfo: WorkPageInfo | undefined;
   try {
     const pages = await getCachedPromise(pagesCache, illustId, () =>
       fetchWorkPages(illustId),
     );
-    const pageInfo = pages[page];
-    if (pageInfo) {
-      return {
-        snapshot: {
-          ...work,
-          width: pageInfo.width || work.width,
-          height: pageInfo.height || work.height,
-          thumbUrl:
-            pageInfo.small ||
-            (work.thumbUrl ? pageThumbUrl(work.thumbUrl, page) : ''),
-        },
-        partial: false,
-      };
-    }
+    pageInfo = pages[page];
   } catch {
     // Fall back to page-0 size and derived thumbUrl.
   }
 
   return {
-    snapshot: {
-      ...work,
-      thumbUrl: work.thumbUrl ? pageThumbUrl(work.thumbUrl, page) : '',
-    },
+    snapshot: applyPageInfo(work, page, pageInfo),
     partial: false,
   };
 }
