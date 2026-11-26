@@ -20,6 +20,12 @@
   let noteTimer: ReturnType<typeof setTimeout> | null = null;
   let savedIndicatorTimer: ReturnType<typeof setTimeout> | null = null;
   let refreshing = $state(false);
+  let addFolderMenuOpen = $state(false);
+
+  const isOwn = $derived(app.isOwnItem(item.key));
+  const subscriptionName = $derived(
+    isOwn ? null : app.subscriptionOfItem(item.key),
+  );
 
   // Sync note draft whenever focused item changes
   $effect(() => {
@@ -29,11 +35,14 @@
     noteDraft = serverNote;
     lastSavedNote = serverNote;
     noteSavedVisible = false;
+    addFolderMenuOpen = false;
     if (noteTimer) {
       clearTimeout(noteTimer);
       noteTimer = null;
     }
-    app.thumbLoader.request([item.key]);
+    if (app.isOwnItem(key)) {
+      app.thumbLoader.request([key]);
+    }
   });
 
   const cachedThumb = $derived(app.getThumbUrl(item.key));
@@ -138,7 +147,25 @@
       app.pushToast(app.tr('selection.deleted', { count: res.removed }));
     }
   }
+  async function addToFolder(folder: Folder) {
+    addFolderMenuOpen = false;
+    const res = await app.runRequest({
+      type: 'addFromSubscriptions',
+      keys: [item.key],
+      folderId: folder.id,
+    });
+    if (res) {
+      app.pushToast(
+        app.tr('sidebar.toastAddedToFolder', {
+          count: res.added + res.existing,
+          folder: app.folderDisplayName(folder),
+        }),
+      );
+    }
+  }
 </script>
+
+<svelte:window onclick={() => (addFolderMenuOpen = false)} />
 
 <aside class="detail">
   <div class="detail-header">
@@ -155,7 +182,14 @@
   </div>
 
   <div class="detail-body">
-    {#if item.needsRefresh}
+    {#if !isOwn && subscriptionName}
+      <div class="sub-origin">
+        <Icon name="cloud" size={14} />
+        <span>{app.tr('detail.fromSubscription', { name: subscriptionName })}</span>
+      </div>
+    {/if}
+
+    {#if isOwn && item.needsRefresh}
       <div class="banner banner-warning">
         <Icon name="alert" class="banner-icon" />
         <span>{app.tr('detail.needsRefreshWarning')}</span>
@@ -287,52 +321,59 @@
       {/if}
     {/if}
 
-    <section class="section">
-      <div class="section-header">
-        <label class="section-title" for="detail-note">{app.tr('detail.note')}</label>
-        {#if noteSavedVisible}
-          <span class="saved-badge">
-            <Icon name="check" size={12} />
-            {app.tr('detail.noteSaved')}
-          </span>
-        {/if}
-      </div>
-      <textarea
-        id="detail-note"
-        class="textarea note-input"
-        rows="3"
-        placeholder={app.tr('detail.notePlaceholder')}
-        value={noteDraft}
-        oninput={onNoteInput}
-        onblur={() => void saveNoteNow(item.key, noteDraft)}
-      ></textarea>
-    </section>
-
-    <section class="section">
-      <h3 class="section-title">{app.tr('detail.folders')}</h3>
-      <div class="folder-checks">
-        {#each groupedFolders as group, idx (idx)}
-          {#if group.label}
-            <div class="folder-group-label">{group.label}</div>
+    {#if isOwn}
+      <section class="section">
+        <div class="section-header">
+          <label class="section-title" for="detail-note">{app.tr('detail.note')}</label>
+          {#if noteSavedVisible}
+            <span class="saved-badge">
+              <Icon name="check" size={12} />
+              {app.tr('detail.noteSaved')}
+            </span>
           {/if}
-          {#each group.folders as folder (folder.id)}
-            <label class="check-row folder-check">
-              <input
-                type="checkbox"
-                checked={memberSet.has(folder.id)}
-                disabled={folder.id === UNSORTED_FOLDER_ID}
-                onchange={(ev) =>
-                  void toggleFolder(
-                    folder.id,
-                    (ev.currentTarget as HTMLInputElement).checked,
-                  )}
-              />
-              <span class="folder-check-name">{app.folderDisplayName(folder)}</span>
-            </label>
+        </div>
+        <textarea
+          id="detail-note"
+          class="textarea note-input"
+          rows="3"
+          placeholder={app.tr('detail.notePlaceholder')}
+          value={noteDraft}
+          oninput={onNoteInput}
+          onblur={() => void saveNoteNow(item.key, noteDraft)}
+        ></textarea>
+      </section>
+
+      <section class="section">
+        <h3 class="section-title">{app.tr('detail.folders')}</h3>
+        <div class="folder-checks">
+          {#each groupedFolders as group, idx (idx)}
+            {#if group.label}
+              <div class="folder-group-label">{group.label}</div>
+            {/if}
+            {#each group.folders as folder (folder.id)}
+              <label class="check-row folder-check">
+                <input
+                  type="checkbox"
+                  checked={memberSet.has(folder.id)}
+                  disabled={folder.id === UNSORTED_FOLDER_ID}
+                  onchange={(ev) =>
+                    void toggleFolder(
+                      folder.id,
+                      (ev.currentTarget as HTMLInputElement).checked,
+                    )}
+                />
+                <span class="folder-check-name">{app.folderDisplayName(folder)}</span>
+              </label>
+            {/each}
           {/each}
-        {/each}
-      </div>
-    </section>
+        </div>
+      </section>
+    {:else if item.note}
+      <section class="section">
+        <h3 class="section-title">{app.tr('detail.publisherNote')}</h3>
+        <p class="readonly-note">{item.note}</p>
+      </section>
+    {/if}
 
     <div class="actions">
       <a class="btn btn-sm btn-primary btn-block" {href} target="_blank" rel="noopener noreferrer">
@@ -340,31 +381,66 @@
         {app.tr('detail.openPixiv')}
       </a>
 
-      <div class="actions-row">
-        <button
-          type="button"
-          class="btn btn-sm"
-          disabled={refreshing}
-          onclick={() => void refresh()}
-        >
-          {#if refreshing}
-            <span class="spinner" aria-hidden="true"></span>
-            {app.tr('detail.refreshing')}
-          {:else}
-            <Icon name="refresh" />
-            {app.tr('detail.refresh')}
-          {/if}
-        </button>
+      {#if isOwn}
+        <div class="actions-row">
+          <button
+            type="button"
+            class="btn btn-sm"
+            disabled={refreshing}
+            onclick={() => void refresh()}
+          >
+            {#if refreshing}
+              <span class="spinner" aria-hidden="true"></span>
+              {app.tr('detail.refreshing')}
+            {:else}
+              <Icon name="refresh" />
+              {app.tr('detail.refresh')}
+            {/if}
+          </button>
 
-        <button
-          type="button"
-          class="btn btn-sm btn-danger-soft"
-          onclick={() => void deleteItem()}
-        >
-          <Icon name="trash" />
-          {app.tr('detail.delete')}
-        </button>
-      </div>
+          <button
+            type="button"
+            class="btn btn-sm btn-danger-soft"
+            onclick={() => void deleteItem()}
+          >
+            <Icon name="trash" />
+            {app.tr('detail.delete')}
+          </button>
+        </div>
+      {:else}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="add-folder-wrap" onclick={(ev) => ev.stopPropagation()}>
+          <button
+            type="button"
+            class="btn btn-sm btn-block"
+            aria-expanded={addFolderMenuOpen}
+            onclick={() => (addFolderMenuOpen = !addFolderMenuOpen)}
+          >
+            <Icon name="folderPlus" />
+            {app.tr('selection.addToFolder')}
+            <Icon name="chevronDown" size={14} />
+          </button>
+          {#if addFolderMenuOpen}
+            <div class="menu detail-folder-menu">
+              {#each groupedFolders as group, idx (idx)}
+                {#if group.label}
+                  <div class="menu-heading">{group.label}</div>
+                {/if}
+                {#each group.folders as folder (folder.id)}
+                  <button
+                    type="button"
+                    class="menu-item"
+                    onclick={() => void addToFolder(folder)}
+                  >
+                    <span class="menu-label">{app.folderDisplayName(folder)}</span>
+                  </button>
+                {/each}
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
     </div>
   </div>
 </aside>
@@ -621,5 +697,39 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
+  }
+
+  .sub-origin {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .readonly-note {
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 20px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .add-folder-wrap {
+    position: relative;
+  }
+
+  .detail-folder-menu {
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    margin-bottom: 4px;
   }
 </style>

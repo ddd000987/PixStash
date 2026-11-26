@@ -1,8 +1,22 @@
 import { getAuth, hasSignIn } from '../lib/cloud/auth';
 import { createDriveClient } from '../lib/cloud/driveApi';
+import { DRIVE_READ_ORIGINS } from '../lib/cloud/permission';
+import {
+  publishPart,
+  unpublish,
+  updateChangedPublications,
+  updatePublication,
+} from '../lib/cloud/publish';
 import { clearSyncStatus, setSyncStatus } from '../lib/cloud/status';
 import {
+  addFromSubscriptions,
+  checkSubscriptions,
+  subscribe,
+  unsubscribe,
+} from '../lib/cloud/subscriptions';
+import {
   clearSyncState,
+  runExclusive,
   syncLibrary,
   type SyncChoice,
   type SyncResult,
@@ -59,6 +73,8 @@ const SYNC_SOON_ALARM = 'pixstash-sync-soon';
 const SYNC_PERIODIC_ALARM = 'pixstash-sync-periodic';
 const SYNC_SOON_DELAY_MINUTES = 1;
 const SYNC_PERIODIC_MINUTES = 15;
+const SUBS_CHECK_ALARM = 'pixstash-subs-check';
+const SUBS_CHECK_MINUTES = 30;
 
 function clampGapMs(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_SETTINGS.requestGapMs;
@@ -310,13 +326,47 @@ export default defineBackground(() => {
     await sendDbChanged(keys, foldersChanged, all);
   }
 
-  async function runSync(choice?: SyncChoice): Promise<SyncResult> {
+  async function hasDriveReadPermission(): Promise<boolean> {
+    try {
+      return await browser.permissions.contains({
+        origins: [...DRIVE_READ_ORIGINS],
+      });
+    } catch {
+      return false;
+    }
+  }
+
+  async function updateSubsAlarm(): Promise<void> {
+    const count = await db.subscriptions.count();
+    if (count > 0) {
+      const existing = await browser.alarms.get(SUBS_CHECK_ALARM);
+      if (!existing) {
+        await browser.alarms.create(SUBS_CHECK_ALARM, {
+          periodInMinutes: SUBS_CHECK_MINUTES,
+        });
+      }
+    } else {
+      await browser.alarms.clear(SUBS_CHECK_ALARM);
+    }
+  }
+
+  async function checkSignedInForCloud(): Promise<
+    { ok: true } | { ok: false; error: 'notConfigured' | 'authRequired' }
+  > {
     if (!hasSignIn()) {
       return { ok: false, error: 'notConfigured' };
     }
     const account = await auth.getAccount();
     if (!account) {
       return { ok: false, error: 'authRequired' };
+    }
+    return { ok: true };
+  }
+
+  async function runSync(choice?: SyncChoice): Promise<SyncResult> {
+    const authCheck = await checkSignedInForCloud();
+    if (!authCheck.ok) {
+      return authCheck;
     }
 
     await setSyncStatus({ running: true });
@@ -344,6 +394,24 @@ export default defineBackground(() => {
           if (settings.cacheThumbnails) {
             void thumbCache.enqueueMissing();
           }
+        }
+        const pubRes = await runExclusive(() =>
+          updateChangedPublications({ db, drive }),
+        );
+        await setSyncStatus({
+          publishError:
+            pubRes.failed > 0 ? (pubRes.lastError ?? 'network') : undefined,
+        });
+        if (pubRes.updated > 0) {
+          void scheduleSoonSync();
+        }
+        void updateSubsAlarm();
+        if (result.pendingSubscriptions) {
+          void hasDriveReadPermission()
+            .then((granted) => {
+              if (granted) return checkSubscriptions({ db });
+            })
+            .catch(() => {});
         }
       } else {
         await setSyncStatus({
@@ -398,8 +466,17 @@ export default defineBackground(() => {
   // A sync cut off by a worker restart must not leave the status stuck at running.
   void setSyncStatus({ running: false }).catch(() => {});
   void updatePeriodicAlarm();
+  void updateSubsAlarm().catch(() => {});
 
   browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === SUBS_CHECK_ALARM) {
+      void hasDriveReadPermission()
+        .then((granted) => {
+          if (granted) return checkSubscriptions({ db });
+        })
+        .catch(() => {});
+      return;
+    }
     if (
       alarm.name !== SYNC_SOON_ALARM &&
       alarm.name !== SYNC_PERIODIC_ALARM
@@ -611,6 +688,87 @@ export default defineBackground(() => {
           await clearSyncStatus();
           await clearSyncAlarms();
           return { ok: true };
+        }
+        case 'cloudPublish': {
+          const authCheck = await checkSignedInForCloud();
+          if (!authCheck.ok) return authCheck;
+          const result = await runExclusive(() =>
+            publishPart(
+              { db, drive },
+              {
+                kind: msg.kind,
+                sourceId: msg.sourceId,
+                includeNotes: msg.includeNotes,
+              },
+            ),
+          );
+          if (result.ok) {
+            void scheduleSoonSync();
+          }
+          return result;
+        }
+        case 'cloudUpdatePublication': {
+          const authCheck = await checkSignedInForCloud();
+          if (!authCheck.ok) return authCheck;
+          const result = await runExclusive(() =>
+            updatePublication({ db, drive }, msg.id),
+          );
+          if (result.ok) {
+            void scheduleSoonSync();
+          }
+          return result;
+        }
+        case 'cloudUnpublish': {
+          const authCheck = await checkSignedInForCloud();
+          if (!authCheck.ok) return authCheck;
+          const result = await runExclusive(() =>
+            unpublish({ db, drive }, msg.id),
+          );
+          if (result.ok) {
+            void scheduleSoonSync();
+          }
+          return result;
+        }
+        case 'subscribe': {
+          const result = await subscribe({ db }, msg.link);
+          if (result.ok) {
+            void updateSubsAlarm();
+            void scheduleSoonSync();
+          }
+          return result;
+        }
+        case 'unsubscribe': {
+          const result = await unsubscribe({ db }, msg.id);
+          if (result.ok) {
+            void updateSubsAlarm();
+            void scheduleSoonSync();
+          }
+          return result;
+        }
+        case 'checkSubscriptions': {
+          if (!(await hasDriveReadPermission())) {
+            return { ok: true, checked: 0, updated: 0, failed: 0 };
+          }
+          const result = await checkSubscriptions({ db }, msg.ids);
+          void scheduleSoonSync();
+          return { ok: true, ...result };
+        }
+        case 'addFromSubscriptions': {
+          const result = await addFromSubscriptions(
+            db,
+            msg.keys,
+            msg.folderId,
+          );
+          if (!result.ok) return result;
+          if (result.addedKeys.length > 0) {
+            thumbCache.enqueue(result.addedKeys);
+          }
+          void broadcastDbChanged(msg.keys, false);
+          return {
+            ok: true,
+            added: result.added,
+            existing: result.existing,
+          };
         }
         case 'getWorkPages': {
           if (!/^\d+$/.test(msg.illustId)) {

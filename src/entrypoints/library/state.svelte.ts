@@ -1,6 +1,13 @@
 import { liveQuery } from 'dexie';
 import type { ExportRequest } from '../../lib/backup/types';
+import { getAuth, hasSignIn } from '../../lib/cloud/auth';
 import type { SyncChoice } from '../../lib/cloud/sync';
+import type {
+  CloudAccount,
+  PartKind,
+  Publication,
+  Subscription,
+} from '../../lib/cloud/types';
 import { db } from '../../lib/db';
 import {
   resolveLanguage,
@@ -15,6 +22,7 @@ import {
   DEFAULT_FILTERS,
   queryItems,
   type Filters,
+  type MembershipIndex,
   type Sort,
   type View,
 } from '../../lib/library/query';
@@ -79,6 +87,25 @@ export interface SyncChoiceDialogState {
   resolve: (choice: SyncChoice | null) => void;
 }
 
+export interface PublishDialogState {
+  kind: PartKind;
+  sourceId: string;
+  name: string;
+}
+
+function parseCloudAccount(raw: unknown): CloudAccount | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  if (
+    typeof rec.email === 'string' &&
+    rec.email.length > 0 &&
+    typeof rec.name === 'string'
+  ) {
+    return { email: rec.email, name: rec.name };
+  }
+  return null;
+}
+
 const KNOWN_ERROR_CODES = new Set([
   'emptyName',
   'nameTooLong',
@@ -91,6 +118,18 @@ const KNOWN_ERROR_CODES = new Set([
   'noteTooLong',
   'tooMany',
   'fetchFailed',
+  'sourceDeleted',
+  'alreadyPublished',
+  'alreadySubscribed',
+  'notPart',
+]);
+
+const CLOUD_ERROR_CODES = new Set([
+  'authRequired',
+  'notConfigured',
+  'network',
+  'rateLimited',
+  'forbidden',
 ]);
 
 const initialLang = resolveLanguage('auto');
@@ -102,6 +141,9 @@ export class LibraryState {
   folders = $state.raw<Folder[]>([]);
   categories = $state.raw<Category[]>([]);
   thumbKeys = $state.raw<string[]>([]);
+  publications = $state.raw<Publication[]>([]);
+  subscriptions = $state.raw<Subscription[]>([]);
+  cloudAccount = $state<CloudAccount | null>(null);
 
   settings = $state<Settings>({
     ...DEFAULT_SETTINGS,
@@ -130,6 +172,8 @@ export class LibraryState {
   partImportDialog = $state.raw<ImportDialogState | null>(null);
   linkImportDialog = $state.raw<{ open: true } | null>(null);
   syncChoiceDialog = $state<SyncChoiceDialogState | null>(null);
+  publishDialog = $state.raw<PublishDialogState | null>(null);
+  subscribeDialog = $state.raw<{ open: true } | null>(null);
 
   thumbVersion = $state<number>(0);
   readonly thumbLoader = createThumbLoader(db, { max: 800 });
@@ -141,30 +185,108 @@ export class LibraryState {
 
   readonly membershipIndex = $derived(buildMembershipIndex(this.folderItems));
 
-  readonly filteredItems = $derived(
-    queryItems(
-      this.items,
+  readonly ownItemByKey = $derived(new Map(this.items.map((i) => [i.key, i])));
+
+  readonly subscriptionData = $derived.by(() => {
+    const itemByKey = new Map<string, Item>();
+    const nameByKey = new Map<string, string>();
+    const indices = new Map<string, MembershipIndex>();
+
+    for (const sub of this.subscriptions) {
+      if (!sub.data) continue;
+      indices.set(sub.id, buildMembershipIndex(sub.data.folderItems));
+      for (const item of sub.data.items) {
+        if (!itemByKey.has(item.key)) {
+          itemByKey.set(item.key, item);
+          nameByKey.set(item.key, sub.name);
+        }
+      }
+    }
+
+    return { itemByKey, nameByKey, indices };
+  });
+
+  readonly itemByKey = $derived.by(() => {
+    const map = new Map<string, Item>(this.subscriptionData.itemByKey);
+    for (const item of this.items) {
+      map.set(item.key, item);
+    }
+    return map;
+  });
+
+  readonly allVisibleItems = $derived.by((): Item[] => {
+    if (!this.settings.showSubscriptionsInAll) return this.items;
+    const out: Item[] = [...this.items];
+    for (const [key, item] of this.subscriptionData.itemByKey) {
+      if (!this.ownItemByKey.has(key)) {
+        out.push(item);
+      }
+    }
+    return out;
+  });
+
+  readonly filteredItems = $derived.by((): Item[] => {
+    const view = this.view;
+    if (view.kind === 'subscription') {
+      const sub = this.subscriptions.find((s) => s.id === view.id);
+      if (!sub?.data) return [];
+      const subIndex = this.subscriptionData.indices.get(sub.id);
+      if (!subIndex) return [];
+      const subItems = sub.data.items.map(
+        (it) => this.ownItemByKey.get(it.key) ?? it,
+      );
+      return queryItems(
+        subItems,
+        subIndex,
+        { kind: 'folder', id: view.folderId },
+        this.filters,
+        this.sort,
+      );
+    }
+    if (view.kind === 'folder') {
+      return queryItems(
+        this.items,
+        this.membershipIndex,
+        view,
+        this.filters,
+        this.sort,
+      );
+    }
+    return queryItems(
+      this.allVisibleItems,
       this.membershipIndex,
-      this.view,
+      view,
       this.filters,
       this.sort,
-    ),
-  );
+    );
+  });
 
   readonly orderedKeys = $derived(this.filteredItems.map((i) => i.key));
 
-  readonly itemByKey = $derived(new Map(this.items.map((i) => [i.key, i])));
+  readonly filterPoolItems = $derived.by((): readonly Item[] => {
+    const view = this.view;
+    if (view.kind === 'subscription') {
+      const sub = this.subscriptions.find((s) => s.id === view.id);
+      if (!sub?.data) return [];
+      return sub.data.items.map((it) => this.ownItemByKey.get(it.key) ?? it);
+    }
+    return this.allVisibleItems;
+  });
 
-  readonly allTags = $derived(collectTags(this.items));
+  readonly allTags = $derived(collectTags(this.filterPoolItems));
 
-  readonly allAuthors = $derived(collectAuthors(this.items));
+  readonly allAuthors = $derived(collectAuthors(this.filterPoolItems));
 
   /** Number of items of each type, for the sidebar. */
   readonly typeCounts = $derived.by(() => {
     const counts = { user: 0, work: 0, image: 0 };
-    for (const item of this.items) counts[item.type] += 1;
+    for (const item of this.allVisibleItems) counts[item.type] += 1;
     return counts;
   });
+
+  readonly publicationBySource = $derived(
+    new Map(this.publications.map((p) => [p.sourceId, p])),
+  );
 
   readonly unsortedFolder = $derived(
     this.folders.find((f) => f.id === UNSORTED_FOLDER_ID) ?? null,
@@ -188,8 +310,26 @@ export class LibraryState {
         return this.tr('sidebar.images');
       case 'folder':
         return this.folderDisplayName(this.folders.find((f) => f.id === view.id));
+      case 'subscription': {
+        const sub = this.subscriptions.find((s) => s.id === view.id);
+        if (!sub) return '';
+        const folder = sub.data?.folders.find((f) => f.id === view.folderId);
+        const folderName = folder?.name ?? '';
+        if (sub.kind === 'category') {
+          return folderName ? `${sub.name} / ${folderName}` : sub.name;
+        }
+        return folderName || sub.name;
+      }
     }
   });
+
+  isOwnItem = (key: string): boolean => this.ownItemByKey.has(key);
+
+  subscriptionOfItem = (key: string): string | null =>
+    this.subscriptionData.nameByKey.get(key) ?? null;
+
+  subscriptionFolderCount = (subId: string, folderId: string): number =>
+    this.subscriptionData.indices.get(subId)?.byFolder.get(folderId)?.size ?? 0;
 
   tr = (key: string, params?: Record<string, string | number>): string => {
     void this.activeLang;
@@ -296,6 +436,63 @@ export class LibraryState {
       },
       error: (err) => console.error('Failed to query thumbs:', err),
     });
+    const subPublications = liveQuery(() => db.publications.toArray()).subscribe(
+      {
+        next: (rows) => {
+          this.publications = rows;
+        },
+        error: (err) => console.error('Failed to query publications:', err),
+      },
+    );
+    const subSubscriptions = liveQuery(() =>
+      db.subscriptions.orderBy('order').toArray(),
+    ).subscribe({
+      next: (rows) => {
+        this.subscriptions = rows;
+        const currentView = this.view;
+        if (currentView.kind === 'subscription') {
+          const sub = rows.find((s) => s.id === currentView.id);
+          const hasFolder = Boolean(
+            sub?.data?.folders.some((f) => f.id === currentView.folderId),
+          );
+          if (!sub || !hasFolder) {
+            this.setView({ kind: 'all' });
+          }
+        }
+      },
+      error: (err) => console.error('Failed to query subscriptions:', err),
+    });
+
+    // Track signed-in Google account
+    if (hasSignIn()) {
+      void getAuth()
+        .getAccount()
+        .then((acc) => {
+          if (alive) this.cloudAccount = acc;
+        });
+      const onAccountChange = (
+        changes: Record<string, { newValue?: unknown }>,
+        areaName: string,
+      ) => {
+        if (areaName !== 'local') return;
+        if (!('cloudAccount' in changes)) return;
+        this.cloudAccount = parseCloudAccount(changes.cloudAccount?.newValue);
+      };
+      browser.storage.onChanged.addListener(onAccountChange);
+      cleanups.push(() =>
+        browser.storage.onChanged.removeListener(onAccountChange),
+      );
+    }
+
+    // Check subscriptions on open (fire and forget)
+    void db.subscriptions
+      .count()
+      .then((count) => {
+        if (alive && count > 0) {
+          void sendRequest({ type: 'checkSubscriptions' }).catch(() => {});
+        }
+      })
+      .catch(() => {});
 
     cleanups.push(
       () => subItems.unsubscribe(),
@@ -303,6 +500,8 @@ export class LibraryState {
       () => subFolders.unsubscribe(),
       () => subCategories.unsubscribe(),
       () => subThumbs.unsubscribe(),
+      () => subPublications.unsubscribe(),
+      () => subSubscriptions.unsubscribe(),
       () => {
         alive = false;
         this.preview.dispose();
@@ -539,12 +738,41 @@ export class LibraryState {
     this.linkImportDialog = null;
   }
 
+  openPublish(kind: PartKind, sourceId: string, name: string): void {
+    this.publishDialog = { kind, sourceId, name };
+  }
+
+  closePublish(): void {
+    this.publishDialog = null;
+  }
+
+  openSubscribe(): void {
+    this.subscribeDialog = { open: true };
+  }
+
+  closeSubscribe(): void {
+    this.subscribeDialog = null;
+  }
+
+  copyAsOwn(sub: Subscription): void {
+    if (!sub.data) return;
+    const safeName = (sub.name || 'subscription').trim() || 'subscription';
+    this.openPartImport(
+      new File([JSON.stringify(sub.data)], `${safeName}.json`, {
+        type: 'application/json',
+      }),
+    );
+  }
+
   formatError(err: ErrorResult | null | undefined): string {
     if (!err) return this.tr('error.generic');
     if (err.error === 'fetchFailed') {
       return err.message
         ? this.tr('error.fetchFailedDetail', { message: err.message })
         : this.tr('error.fetchFailed');
+    }
+    if (CLOUD_ERROR_CODES.has(err.error)) {
+      return this.tr(`publish.error.${err.error}`);
     }
     if (KNOWN_ERROR_CODES.has(err.error)) {
       return this.tr(`error.${err.error}`);

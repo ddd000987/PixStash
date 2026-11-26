@@ -1,9 +1,19 @@
 <script lang="ts">
+  import { hasSignIn } from '../../lib/cloud/auth';
+  import { driveShareLink } from '../../lib/cloud/drive';
+  import { ensureDriveReadPermission } from '../../lib/cloud/permission';
+  import type {
+    PartKind,
+    Publication,
+    Subscription,
+  } from '../../lib/cloud/types';
   import { UNSORTED_FOLDER_ID, type Category, type Folder } from '../../lib/types';
   import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
   let { app }: { app: LibraryState } = $props();
+
+  const cloudSignInAvailable = hasSignIn();
 
   const COLLAPSED_KEY = 'pixstash.collapsedCategories';
   const MIME_FOLDER = 'application/x-pixstash-folder';
@@ -155,9 +165,13 @@
 
   async function deleteCategory(cat: Category): Promise<void> {
     openMenu = null;
+    let body = app.tr('sidebar.confirmDeleteCategoryBody', { name: cat.name });
+    if (app.publicationBySource.has(cat.id)) {
+      body += ' ' + app.tr('sidebar.confirmDeletePublishedNote');
+    }
     const ok = await app.confirm({
       title: app.tr('sidebar.confirmDeleteCategoryTitle'),
-      body: app.tr('sidebar.confirmDeleteCategoryBody', { name: cat.name }),
+      body,
       confirmLabel: app.tr('dialog.delete'),
       danger: true,
     });
@@ -167,14 +181,123 @@
 
   async function deleteFolder(folder: Folder): Promise<void> {
     openMenu = null;
+    let body = app.tr('sidebar.confirmDeleteFolderBody', { name: folder.name });
+    if (app.publicationBySource.has(folder.id)) {
+      body += ' ' + app.tr('sidebar.confirmDeletePublishedNote');
+    }
     const ok = await app.confirm({
       title: app.tr('sidebar.confirmDeleteFolderTitle'),
-      body: app.tr('sidebar.confirmDeleteFolderBody', { name: folder.name }),
+      body,
       confirmLabel: app.tr('dialog.delete'),
       danger: true,
     });
     if (!ok) return;
     await app.runRequest({ type: 'deleteFolder', id: folder.id });
+  }
+
+  async function copyLink(url: string): Promise<void> {
+    openMenu = null;
+    try {
+      await navigator.clipboard.writeText(url);
+      app.pushToast(app.tr('publish.linkCopied'));
+    } catch {
+      app.pushToast(app.tr('error.generic'), 'error');
+    }
+  }
+
+  function startPublish(kind: PartKind, sourceId: string, name: string): void {
+    openMenu = null;
+    if (!app.cloudAccount) {
+      app.pushToast(app.tr('publish.signInFirst'));
+      app.openSettings();
+      return;
+    }
+    app.openPublish(kind, sourceId, name);
+  }
+
+  async function updatePublication(pub: Publication): Promise<void> {
+    openMenu = null;
+    const res = await app.runRequest({
+      type: 'cloudUpdatePublication',
+      id: pub.id,
+    });
+    if (res) {
+      app.pushToast(
+        res.changed
+          ? app.tr('publish.toastUpdated')
+          : app.tr('publish.toastUpToDate'),
+      );
+    }
+  }
+
+  async function stopPublishing(pub: Publication, name: string): Promise<void> {
+    openMenu = null;
+    const ok = await app.confirm({
+      title: app.tr('publish.confirmStopTitle'),
+      body: app.tr('publish.confirmStopBody', { name }),
+      confirmLabel: app.tr('publish.stopAction'),
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await app.runRequest({ type: 'cloudUnpublish', id: pub.id });
+    if (res) {
+      app.pushToast(app.tr('publish.toastStopped'));
+    }
+  }
+
+  async function checkSubscription(sub: Subscription): Promise<void> {
+    openMenu = null;
+    let granted = false;
+    try {
+      granted = await ensureDriveReadPermission();
+    } catch {
+      app.pushToast(app.tr('import.link.permissionDenied'), 'error');
+      return;
+    }
+    if (!granted) {
+      app.pushToast(app.tr('import.link.permissionDenied'), 'error');
+      return;
+    }
+
+    const res = await app.runRequest({
+      type: 'checkSubscriptions',
+      ids: [sub.id],
+    });
+    if (!res) return;
+    if (res.failed > 0) {
+      app.pushToast(app.tr('sidebar.sub.toastCheckFailed'), 'error');
+    } else if (res.updated > 0) {
+      app.pushToast(app.tr('sidebar.sub.toastUpdated'));
+    } else {
+      app.pushToast(app.tr('sidebar.sub.toastUpToDate'));
+    }
+  }
+
+  async function unsubscribe(sub: Subscription): Promise<void> {
+    openMenu = null;
+    const ok = await app.confirm({
+      title: app.tr('sidebar.sub.confirmUnsubscribeTitle'),
+      body: app.tr('sidebar.sub.confirmUnsubscribeBody', { name: sub.name }),
+      confirmLabel: app.tr('sidebar.sub.unsubscribe'),
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await app.runRequest({ type: 'unsubscribe', id: sub.id });
+    if (res) {
+      app.pushToast(app.tr('sidebar.sub.toastUnsubscribed'));
+    }
+  }
+
+  function sortedSubFolders(sub: Subscription): Folder[] {
+    if (!sub.data) return [];
+    return sub.data.folders.slice().sort((a, b) => a.order - b.order);
+  }
+
+  function subStatusText(sub: Subscription): string | null {
+    if (sub.status === 'pending') return app.tr('sidebar.sub.statusPending');
+    if (sub.status === 'gone') return app.tr('sidebar.sub.statusGone');
+    if (sub.status === 'error') return app.tr('sidebar.sub.statusError');
+    return null;
   }
 
   function hasMime(ev: DragEvent, type: string): boolean {
@@ -196,7 +319,8 @@
     if (hasMime(ev, MIME_ITEMS)) {
       ev.preventDefault();
       if (ev.dataTransfer) {
-        ev.dataTransfer.dropEffect = ev.altKey ? 'move' : 'copy';
+        ev.dataTransfer.dropEffect =
+          app.view.kind === 'subscription' || !ev.altKey ? 'copy' : 'move';
       }
       itemDropFolderId = folder.id;
       folderDropTarget = null;
@@ -248,8 +372,29 @@
       }
       if (keys.length === 0) return;
 
-      const isMove = ev.altKey;
       const folderName = app.folderDisplayName(targetFolder);
+      const fromSubscriptions =
+        app.view.kind === 'subscription' ||
+        keys.some((k) => !app.isOwnItem(k));
+
+      if (fromSubscriptions) {
+        const res = await app.runRequest({
+          type: 'addFromSubscriptions',
+          keys,
+          folderId: targetFolder.id,
+        });
+        if (res) {
+          app.pushToast(
+            app.tr('sidebar.toastAddedToFolder', {
+              count: res.added + res.existing,
+              folder: folderName,
+            }),
+          );
+        }
+        return;
+      }
+
+      const isMove = ev.altKey;
 
       if (isMove) {
         if (app.view.kind === 'folder') {
@@ -444,6 +589,7 @@
 {/snippet}
 
 {#snippet folderRow(folder: Folder)}
+  {@const pub = app.publicationBySource.get(folder.id)}
   <div
     class="folder-row"
     class:drop-before={folderDropTarget?.folderId === folder.id &&
@@ -479,6 +625,11 @@
           >
             {folder.name}
           </span>
+          {#if pub}
+            <span class="pub-mark" title={app.tr('publish.publishedBadge')}>
+              <Icon name="cloud" size={14} />
+            </span>
+          {/if}
           <span class="nav-count">{folderCount(folder.id)}</span>
         </button>
         <div class="menu-wrap">
@@ -520,6 +671,39 @@
               >
                 {app.tr('sidebar.export')}
               </button>
+              {#if cloudSignInAvailable}
+                {#if pub}
+                  <button
+                    type="button"
+                    class="menu-item"
+                    onclick={() => void copyLink(driveShareLink({ fileId: pub.id }))}
+                  >
+                    {app.tr('publish.copyLink')}
+                  </button>
+                  <button
+                    type="button"
+                    class="menu-item"
+                    onclick={() => void updatePublication(pub)}
+                  >
+                    {app.tr('publish.updateCloudCopy')}
+                  </button>
+                  <button
+                    type="button"
+                    class="menu-item danger"
+                    onclick={() => void stopPublishing(pub, folder.name)}
+                  >
+                    {app.tr('publish.stopPublishing')}
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    class="menu-item"
+                    onclick={() => startPublish('folder', folder.id, folder.name)}
+                  >
+                    {app.tr('publish.publishToCloud')}
+                  </button>
+                {/if}
+              {/if}
               <button
                 type="button"
                 class="menu-item danger"
@@ -530,6 +714,64 @@
             </div>
           {/if}
         </div>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet subMenu(sub: Subscription)}
+  <div class="menu-wrap">
+    <button
+      type="button"
+      class="icon-btn icon-btn-xs row-menu-btn"
+      class:open={openMenu === `sub:${sub.id}`}
+      aria-label={app.tr('sidebar.menu')}
+      onclick={(ev) => {
+        ev.stopPropagation();
+        openMenu = openMenu === `sub:${sub.id}` ? null : `sub:${sub.id}`;
+      }}
+    >
+      <Icon name="more" />
+    </button>
+    {#if openMenu === `sub:${sub.id}`}
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="menu row-menu" onclick={(ev) => ev.stopPropagation()}>
+        <button
+          type="button"
+          class="menu-item"
+          onclick={() => void checkSubscription(sub)}
+        >
+          {app.tr('sidebar.sub.checkUpdates')}
+        </button>
+        <button
+          type="button"
+          class="menu-item"
+          disabled={!sub.data}
+          onclick={() => {
+            openMenu = null;
+            app.copyAsOwn(sub);
+          }}
+        >
+          {app.tr('sidebar.sub.copyAsOwn')}
+        </button>
+        <button
+          type="button"
+          class="menu-item"
+          onclick={() =>
+            void copyLink(
+              driveShareLink({ fileId: sub.id, resourceKey: sub.resourceKey }),
+            )}
+        >
+          {app.tr('publish.copyLink')}
+        </button>
+        <button
+          type="button"
+          class="menu-item danger"
+          onclick={() => void unsubscribe(sub)}
+        >
+          {app.tr('sidebar.sub.unsubscribe')}
+        </button>
       </div>
     {/if}
   </div>
@@ -551,7 +793,7 @@
       >
         <Icon name="all" class="nav-icon" />
         <span class="nav-label">{app.tr('sidebar.all')}</span>
-        <span class="nav-count">{app.items.length}</span>
+        <span class="nav-count">{app.allVisibleItems.length}</span>
       </button>
 
       {#if app.unsortedFolder}
@@ -687,6 +929,7 @@
     {#each app.categories as cat (cat.id)}
       {@const isCollapsed = collapsed.has(cat.id)}
       {@const catFolders = foldersByCategory.get(cat.id) ?? []}
+      {@const catPub = app.publicationBySource.get(cat.id)}
       <div
         class="group"
         class:drop-before={categoryDropTarget?.categoryId === cat.id &&
@@ -724,6 +967,12 @@
               <Icon name="category" class="group-icon" />
               <span class="group-name">{cat.name}</span>
             </button>
+
+            {#if catPub}
+              <span class="pub-mark" title={app.tr('publish.publishedBadge')}>
+                <Icon name="cloud" size={14} />
+              </span>
+            {/if}
 
             <span class="group-count">
               {app.tr('sidebar.categoryFolderCount', { count: catFolders.length })}
@@ -775,6 +1024,40 @@
                   >
                     {app.tr('sidebar.export')}
                   </button>
+                  {#if cloudSignInAvailable}
+                    {#if catPub}
+                      <button
+                        type="button"
+                        class="menu-item"
+                        onclick={() =>
+                          void copyLink(driveShareLink({ fileId: catPub.id }))}
+                      >
+                        {app.tr('publish.copyLink')}
+                      </button>
+                      <button
+                        type="button"
+                        class="menu-item"
+                        onclick={() => void updatePublication(catPub)}
+                      >
+                        {app.tr('publish.updateCloudCopy')}
+                      </button>
+                      <button
+                        type="button"
+                        class="menu-item danger"
+                        onclick={() => void stopPublishing(catPub, cat.name)}
+                      >
+                        {app.tr('publish.stopPublishing')}
+                      </button>
+                    {:else}
+                      <button
+                        type="button"
+                        class="menu-item"
+                        onclick={() => startPublish('category', cat.id, cat.name)}
+                      >
+                        {app.tr('publish.publishToCloud')}
+                      </button>
+                    {/if}
+                  {/if}
                   <button
                     type="button"
                     class="menu-item danger"
@@ -842,6 +1125,140 @@
         {/each}
       </div>
     </div>
+
+    <!-- Subscriptions section -->
+    <div class="section-bar">
+      <h2 class="section-heading">{app.tr('sidebar.subscriptionsSection')}</h2>
+      <div class="section-actions">
+        <button
+          type="button"
+          class="icon-btn icon-btn-sm"
+          title={app.tr('sidebar.subscribe')}
+          aria-label={app.tr('sidebar.subscribe')}
+          onclick={() => app.openSubscribe()}
+        >
+          <Icon name="plus" />
+        </button>
+      </div>
+    </div>
+
+    {#if app.subscriptions.length === 0}
+      <p class="sub-empty-hint">{app.tr('sidebar.sub.emptyHint')}</p>
+    {:else}
+      {#each app.subscriptions as sub (sub.id)}
+        {@const subFolders = sortedSubFolders(sub)}
+        {@const statusText = subStatusText(sub)}
+        {#if sub.kind === 'category'}
+          {@const subCollapseKey = `sub:${sub.id}`}
+          {@const isSubCollapsed = collapsed.has(subCollapseKey)}
+          <div class="group">
+            <div class="group-header" title={sub.name}>
+              <button
+                type="button"
+                class="group-toggle"
+                aria-label={app.tr('sidebar.toggleCategory')}
+                aria-expanded={!isSubCollapsed}
+                onclick={() => toggleCategory(subCollapseKey)}
+              >
+                <Icon
+                  name="chevronRight"
+                  size={14}
+                  class={isSubCollapsed ? 'chevron' : 'chevron rotated'}
+                />
+                <Icon name="cloud" class="group-icon" />
+                <span class="group-name">{sub.name}</span>
+              </button>
+              {@render subMenu(sub)}
+            </div>
+
+            {#if statusText}
+              <div
+                class="sub-status"
+                class:sub-status-warn={sub.status === 'gone' || sub.status === 'error'}
+              >
+                {statusText}
+              </div>
+            {/if}
+
+            {#if !isSubCollapsed && subFolders.length > 0}
+              <div class="folder-list">
+                {#each subFolders as folder (folder.id)}
+                  <div class="folder-row">
+                    <button
+                      type="button"
+                      class="nav-item folder-item sub-folder-btn"
+                      class:active={!app.settingsOpen &&
+                        app.view.kind === 'subscription' &&
+                        app.view.id === sub.id &&
+                        app.view.folderId === folder.id}
+                      onclick={() =>
+                        app.setView({
+                          kind: 'subscription',
+                          id: sub.id,
+                          folderId: folder.id,
+                        })}
+                    >
+                      <Icon name="folder" class="nav-icon" />
+                      <span class="nav-label" title={folder.name}>{folder.name}</span>
+                      <span class="nav-count">
+                        {app.subscriptionFolderCount(sub.id, folder.id)}
+                      </span>
+                    </button>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {:else}
+          {@const firstFolder = subFolders[0] ?? null}
+          <div class="folder-row sub-single-row">
+            <div
+              class="nav-item folder-item"
+              class:active={!app.settingsOpen &&
+                app.view.kind === 'subscription' &&
+                app.view.id === sub.id &&
+                firstFolder !== null &&
+                app.view.folderId === firstFolder.id}
+              role="group"
+            >
+              <button
+                type="button"
+                class="folder-select"
+                disabled={!firstFolder}
+                onclick={() => {
+                  if (firstFolder) {
+                    app.setView({
+                      kind: 'subscription',
+                      id: sub.id,
+                      folderId: firstFolder.id,
+                    });
+                  }
+                }}
+              >
+                <Icon name="cloud" class="nav-icon" />
+                <span class="nav-label" title={firstFolder?.name || sub.name}>
+                  {firstFolder?.name || sub.name}
+                </span>
+                {#if firstFolder}
+                  <span class="nav-count">
+                    {app.subscriptionFolderCount(sub.id, firstFolder.id)}
+                  </span>
+                {/if}
+              </button>
+              {@render subMenu(sub)}
+            </div>
+            {#if statusText}
+              <div
+                class="sub-status sub-status-single"
+                class:sub-status-warn={sub.status === 'gone' || sub.status === 'error'}
+              >
+                {statusText}
+              </div>
+            {/if}
+          </div>
+        {/if}
+      {/each}
+    {/if}
   </nav>
 </aside>
 
@@ -1144,5 +1561,48 @@
   .drop-highlight {
     background: var(--color-brand-tint) !important;
     box-shadow: inset 0 0 0 2px var(--color-brand);
+  }
+
+  .pub-mark {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    color: var(--color-brand);
+  }
+
+  .sub-empty-hint {
+    padding: 6px 12px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-3);
+  }
+
+  .sub-status {
+    padding: 0 12px 4px 28px;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+
+  .sub-status-single {
+    padding-left: 32px;
+  }
+
+  .sub-status-warn {
+    color: var(--color-warning);
+  }
+
+  .sub-folder-btn {
+    padding: 0 8px;
+    gap: 8px;
+  }
+
+  .sub-single-row {
+    margin-top: 2px;
+  }
+
+  .folder-select:disabled {
+    cursor: default;
+    opacity: 0.6;
   }
 </style>

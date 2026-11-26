@@ -211,7 +211,9 @@ export class PreviewState {
         this.app.libraryImportDialog ||
         this.app.partImportDialog ||
         this.app.linkImportDialog ||
-        this.app.syncChoiceDialog,
+        this.app.syncChoiceDialog ||
+        this.app.publishDialog ||
+        this.app.subscribeDialog,
     );
   }
 

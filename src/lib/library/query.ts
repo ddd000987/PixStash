@@ -15,7 +15,8 @@ export type View =
   | { kind: 'users' }
   | { kind: 'works' }
   | { kind: 'images' }
-  | { kind: 'folder'; id: string };
+  | { kind: 'folder'; id: string }
+  | { kind: 'subscription'; id: string; folderId: string };
 
 export type TriFilter = 'any' | 'only' | 'exclude';
 
@@ -128,8 +129,14 @@ export function queryItems(
   sort: Sort,
 ): Item[] {
   const folderMap =
-    view.kind === 'folder' ? index.byFolder.get(view.id) : undefined;
-  if (view.kind === 'folder' && !folderMap) return [];
+    view.kind === 'folder'
+      ? index.byFolder.get(view.id)
+      : view.kind === 'subscription'
+        ? index.byFolder.get(view.folderId)
+        : undefined;
+  if ((view.kind === 'folder' || view.kind === 'subscription') && !folderMap) {
+    return [];
+  }
 
   // Bitmask for kinds: user=1, work=2, image=4, ugoira=8
   let kindMask = 0;

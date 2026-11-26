@@ -138,11 +138,34 @@
 
   const filtersActive = $derived(hasActiveFilters(app.filters));
   const selectedCount = $derived(app.selection.selected.size);
+  const selectionReadOnly = $derived.by(() => {
+    if (app.view.kind === 'subscription') return true;
+    for (const key of app.selection.selected) {
+      if (!app.isOwnItem(key)) return true;
+    }
+    return false;
+  });
 
   async function addSelectedToFolder(folder: Folder) {
     addFolderMenuOpen = false;
     const keys = [...app.selection.selected];
     if (keys.length === 0) return;
+    if (selectionReadOnly) {
+      const res = await app.runRequest({
+        type: 'addFromSubscriptions',
+        keys,
+        folderId: folder.id,
+      });
+      if (res) {
+        app.pushToast(
+          app.tr('sidebar.toastAddedToFolder', {
+            count: res.added + res.existing,
+            folder: app.folderDisplayName(folder),
+          }),
+        );
+      }
+      return;
+    }
     const res = await app.runRequest({
       type: 'batchMemberships',
       keys,
@@ -208,6 +231,7 @@
   }
 
   export async function deleteSelected() {
+    if (selectionReadOnly) return;
     const keys = [...app.selection.selected];
     if (keys.length === 0) return;
     const ok = await app.confirm({
@@ -507,34 +531,36 @@
           {/if}
         </div>
 
-        {#if app.view.kind === 'folder' && app.view.id !== UNSORTED_FOLDER_ID}
+        {#if !selectionReadOnly}
+          {#if app.view.kind === 'folder' && app.view.id !== UNSORTED_FOLDER_ID}
+            <button
+              type="button"
+              class="btn btn-sm sel-btn"
+              onclick={() => void removeSelectedFromCurrentFolder()}
+            >
+              {app.tr('selection.removeFromFolder')}
+            </button>
+          {/if}
+
           <button
             type="button"
             class="btn btn-sm sel-btn"
-            onclick={() => void removeSelectedFromCurrentFolder()}
+            disabled={batchRefreshing}
+            onclick={() => void refreshSelected()}
           >
-            {app.tr('selection.removeFromFolder')}
+            <Icon name="refresh" />
+            {app.tr('selection.refresh')}
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-sm sel-btn btn-danger-soft"
+            onclick={() => void deleteSelected()}
+          >
+            <Icon name="trash" />
+            {app.tr('selection.delete')}
           </button>
         {/if}
-
-        <button
-          type="button"
-          class="btn btn-sm sel-btn"
-          disabled={batchRefreshing}
-          onclick={() => void refreshSelected()}
-        >
-          <Icon name="refresh" />
-          {app.tr('selection.refresh')}
-        </button>
-
-        <button
-          type="button"
-          class="btn btn-sm sel-btn btn-danger-soft"
-          onclick={() => void deleteSelected()}
-        >
-          <Icon name="trash" />
-          {app.tr('selection.delete')}
-        </button>
       {/if}
 
       <div class="spacer"></div>

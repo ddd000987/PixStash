@@ -4,13 +4,14 @@
     hasSignIn,
     requestGoogleApiPermission,
   } from '../../lib/cloud/auth';
+  import { driveShareLink } from '../../lib/cloud/drive';
   import { createDriveClient } from '../../lib/cloud/driveApi';
   import {
     getSyncStatus,
     onSyncStatusChanged,
     type SyncStatus,
   } from '../../lib/cloud/status';
-  import type { CloudAccount } from '../../lib/cloud/types';
+  import type { Publication } from '../../lib/cloud/types';
   import { db } from '../../lib/db';
   import {
     conflictsWithPbd,
@@ -62,56 +63,74 @@
     'newerVersion',
     'needsChoice',
   ]);
-  let cloudAccount = $state<CloudAccount | null>(null);
   let syncStatus = $state<SyncStatus>({ running: false });
   let signingIn = $state(false);
   let signInError = $state<string | null>(null);
 
-  function parseAccount(raw: unknown): CloudAccount | null {
-    if (!raw || typeof raw !== 'object') return null;
-    const rec = raw as Record<string, unknown>;
-    if (
-      typeof rec.email === 'string' &&
-      rec.email.length > 0 &&
-      typeof rec.name === 'string'
-    ) {
-      return { email: rec.email, name: rec.name };
-    }
-    return null;
-  }
+  const publishError = $derived(
+    (syncStatus as SyncStatus & { publishError?: string }).publishError ?? null,
+  );
 
   $effect(() => {
     if (!cloudConfigured) return;
     let alive = true;
 
-    void getAuth()
-      .getAccount()
-      .then((acc) => {
-        if (alive) cloudAccount = acc;
-      });
     void getSyncStatus().then((status) => {
       if (alive) syncStatus = status;
     });
 
-    const onAccountChange = (
-      changes: Record<string, { newValue?: unknown }>,
-      areaName: string,
-    ) => {
-      if (areaName !== 'local') return;
-      if (!('cloudAccount' in changes)) return;
-      cloudAccount = parseAccount(changes.cloudAccount?.newValue);
-    };
-    browser.storage.onChanged.addListener(onAccountChange);
     const stopStatus = onSyncStatusChanged((next) => {
       syncStatus = next;
     });
 
     return () => {
       alive = false;
-      browser.storage.onChanged.removeListener(onAccountChange);
       stopStatus();
     };
   });
+
+  function publicationLabel(pub: Publication): {
+    text: string;
+    sourceDeleted: boolean;
+  } {
+    if (pub.kind === 'category') {
+      const cat = app.categories.find((c) => c.id === pub.sourceId);
+      if (cat) return { text: cat.name, sourceDeleted: false };
+    } else {
+      const folder = app.folders.find((f) => f.id === pub.sourceId);
+      if (folder) {
+        return { text: app.folderDisplayName(folder), sourceDeleted: false };
+      }
+    }
+    return {
+      text: app.tr('settings.cloud.sourceDeleted', { name: pub.name }),
+      sourceDeleted: true,
+    };
+  }
+
+  async function copyPublicationLink(pub: Publication): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(driveShareLink({ fileId: pub.id }));
+      app.pushToast(app.tr('publish.linkCopied'));
+    } catch {
+      app.pushToast(app.tr('error.generic'), 'error');
+    }
+  }
+
+  async function stopPublication(pub: Publication): Promise<void> {
+    const label = publicationLabel(pub).text;
+    const ok = await app.confirm({
+      title: app.tr('publish.confirmStopTitle'),
+      body: app.tr('publish.confirmStopBody', { name: label }),
+      confirmLabel: app.tr('publish.stopAction'),
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await app.runRequest({ type: 'cloudUnpublish', id: pub.id });
+    if (res) {
+      app.pushToast(app.tr('publish.toastStopped'));
+    }
+  }
 
   function cloudErrorMessage(code: string): string {
     const key = CLOUD_ERROR_CODES.has(code)
@@ -176,7 +195,7 @@
       const drive = createDriveClient(auth.getAccessToken);
       const account = await drive.getAccount();
       await auth.setAccount(account);
-      cloudAccount = account;
+      app.cloudAccount = account;
       await sendRequest({ type: 'cloudSignedIn' });
     } catch {
       signInError = app.tr('settings.cloud.signInFailed');
@@ -672,6 +691,19 @@
                 })}
             />
           </label>
+          <label class="row toggle-row">
+            <span>{app.tr('settings.showSubscriptionsInAll')}</span>
+            <input
+              type="checkbox"
+              class="switch"
+              checked={app.settings.showSubscriptionsInAll}
+              onchange={(ev) =>
+                void app.updateSettings({
+                  showSubscriptionsInAll: (ev.currentTarget as HTMLInputElement)
+                    .checked,
+                })}
+            />
+          </label>
         </div>
       </section>
 
@@ -732,7 +764,7 @@
         <section class="card-section">
           <h3 class="card-title">{app.tr('settings.section.cloud')}</h3>
 
-          {#if !cloudAccount}
+          {#if !app.cloudAccount}
             <p class="cloud-intro">{app.tr('settings.cloud.intro')}</p>
             <div class="btn-row">
               <button
@@ -751,7 +783,7 @@
             <div class="cloud-meta">
               <div class="cloud-account">
                 {app.tr('settings.cloud.signedInAs', {
-                  email: cloudAccount.email,
+                  email: app.cloudAccount.email,
                 })}
               </div>
 
@@ -783,6 +815,16 @@
               {:else}
                 <div class="cloud-status hint">
                   {app.tr('settings.cloud.neverSynced')}
+                </div>
+              {/if}
+
+              {#if publishError}
+                <div class="cloud-status cloud-status-error">
+                  <span>
+                    {app.tr('settings.cloud.publishError', {
+                      error: cloudErrorMessage(publishError),
+                    })}
+                  </span>
                 </div>
               {/if}
 
@@ -825,6 +867,47 @@
                   })}
               />
             </label>
+
+            <div class="published-block">
+              <h4 class="sub-heading">{app.tr('settings.cloud.publishedHeading')}</h4>
+              {#if app.publications.length === 0}
+                <p class="hint">{app.tr('settings.cloud.noPublications')}</p>
+              {:else}
+                <div class="list">
+                  {#each app.publications as pub (pub.id)}
+                    {@const info = publicationLabel(pub)}
+                    <div class="row pub-row">
+                      <div class="pub-name-wrap">
+                        <Icon name="cloud" size={14} class="pub-icon" />
+                        <span
+                          class="pub-name"
+                          class:pub-deleted={info.sourceDeleted}
+                          title={info.text}
+                        >
+                          {info.text}
+                        </span>
+                      </div>
+                      <div class="row-controls">
+                        <button
+                          type="button"
+                          class="btn btn-xs"
+                          onclick={() => void copyPublicationLink(pub)}
+                        >
+                          {app.tr('publish.copyLink')}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-xs btn-danger-soft"
+                          onclick={() => void stopPublication(pub)}
+                        >
+                          {app.tr('publish.stopPublishing')}
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            </div>
           {/if}
         </section>
       {/if}
@@ -973,5 +1056,48 @@
     font-size: 13px;
     line-height: 20px;
     color: var(--color-danger);
+  }
+
+  .published-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .sub-heading {
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 22px;
+    color: var(--text-1);
+  }
+
+  .pub-row {
+    flex-wrap: wrap;
+    padding: 6px 0;
+  }
+
+  .pub-name-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .pub-name-wrap :global(.pub-icon) {
+    color: var(--color-brand);
+  }
+
+  .pub-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pub-deleted {
+    color: var(--text-3);
   }
 </style>

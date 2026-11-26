@@ -1,5 +1,7 @@
 // Shared cloud contracts. See docs/SPEC.md section 13.
 
+import type { ExportFileV1 } from '../backup/types';
+
 export type CloudErrorCode =
   /** No usable access token: the user must sign in (again). */
   | 'authRequired'
@@ -55,10 +57,85 @@ export interface DriveClient {
   createLibraryFile(json: string): Promise<DriveFileInfo>;
   /** Replace the content of an existing file; the file id stays the same. */
   updateFile(fileId: string, json: string): Promise<DriveFileInfo>;
+  /** Create `{name}` in `PixStash/Published` (both folders created when
+   *  missing; Published tagged pixstash=published), tag the file
+   *  appProperties pixstash=part, then share it "anyone with the link:
+   *  reader". If sharing fails, the new file is deleted and the error thrown. */
+  createPartFile(name: string, json: string): Promise<DriveFileInfo>;
+  /** Delete a file permanently. A missing file (404) is not an error. */
+  deleteFile(fileId: string): Promise<void>;
 }
 
 /** Returns an access token, or null when the user must sign in. */
 export type TokenProvider = (opts?: { forceRefresh?: boolean }) => Promise<string | null>;
+
+// ---- Publish and subscribe (SPEC 13.5, 13.6) ----------------------------
+
+export type PartKind = 'category' | 'folder';
+
+/**
+ * A category or folder the user published (Dexie table `publications`).
+ * Synced with the library (13.4), so every device of the owner sees it.
+ */
+export interface Publication {
+  /** Drive file id; also the primary key. The link is built from it. */
+  id: string;
+  kind: PartKind;
+  /** Category id or folder id in the own library. May point to a deleted
+   *  record ("source deleted"); the publication then can only be stopped. */
+  sourceId: string;
+  /** Name of the source when last published (shown when the source is gone). */
+  name: string;
+  includeNotes: boolean;
+  publishedAt: number;
+  /** Last time the Drive file content was written. */
+  updatedAt: number;
+  /** partContentHash() of the content last written. */
+  contentHash: string;
+}
+
+export type SubscriptionStatus =
+  /** Last check succeeded. */
+  | 'ok'
+  /** Synced from another device; content not downloaded yet. */
+  | 'pending'
+  /** The file is gone or no longer public (notFound, unavailable, forbidden). */
+  | 'gone'
+  /** Network error, rate limit, invalid or newer file. The last copy is kept. */
+  | 'error';
+
+/**
+ * A subscribed category or folder (Dexie table `subscriptions`). Kept apart
+ * from the own library: its items are never own items.
+ */
+export interface Subscription {
+  /** Drive file id; also the primary key. */
+  id: string;
+  resourceKey?: string;
+  kind: PartKind;
+  /** Category or folder name from the file (updated on every download). */
+  name: string;
+  /** The parsed export file (scope category / folder); null while pending. */
+  data: ExportFileV1 | null;
+  /** SHA-256 hex of the downloaded bytes; '' while pending. */
+  contentHash: string;
+  checkedAt: number;
+  /** Last time `data` changed. */
+  updatedAt: number;
+  status: SubscriptionStatus;
+  addedAt: number;
+  order: number;
+}
+
+/** The synced part of a subscription (13.6: only the list is synced). */
+export interface SubscriptionRef {
+  id: string;
+  resourceKey?: string;
+  kind: PartKind;
+  name: string;
+  addedAt: number;
+  order: number;
+}
 
 export interface SyncStateRecord {
   id: 'library';

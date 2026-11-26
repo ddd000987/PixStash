@@ -87,6 +87,14 @@ export function parseDriveLink(input: string): DriveFileRef | null {
   return { fileId };
 }
 
+/** The shareable link of a Drive file (what "Copy link" copies). */
+export function driveShareLink(ref: DriveFileRef): string {
+  const base = `https://drive.google.com/file/d/${encodeURIComponent(ref.fileId)}/view?usp=sharing`;
+  return ref.resourceKey
+    ? `${base}&resourcekey=${encodeURIComponent(ref.resourceKey)}`
+    : base;
+}
+
 /** Direct download URL of a public file. `confirm=t` skips the virus-scan
  *  page Drive shows for large files. */
 export function driveDownloadUrl(ref: DriveFileRef): string {

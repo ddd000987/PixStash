@@ -11,6 +11,7 @@
     | 'folderPlus'
     | 'import'
     | 'link'
+    | 'cloud'
     | 'more'
     | 'plus'
     | 'close'
@@ -90,6 +91,8 @@
   {:else if name === 'link'}
     <path d="M6.7 8.7a3.3 3.3 0 0 0 5 .4l2-2a3.3 3.3 0 0 0-4.7-4.7l-1.1 1.1" />
     <path d="M9.3 7.3a3.3 3.3 0 0 0-5-.4l-2 2a3.3 3.3 0 0 0 4.7 4.7l1.1-1.1" />
+  {:else if name === 'cloud'}
+    <path d="M4.5 12.5h7.3a2.7 2.7 0 0 0 .4-5.37A3.8 3.8 0 0 0 5 6.3a2.8 2.8 0 0 0-.5 6.2Z" />
   {:else if name === 'more'}
     <circle cx="3.5" cy="8" r="0.9" fill="currentColor" stroke="none" />
     <circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none" />

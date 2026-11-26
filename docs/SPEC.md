@@ -429,7 +429,7 @@ Modules: `src/lib/cloud/auth.ts` (sign-in, tokens), `driveApi.ts` (signed-in Dri
   - Sign out revokes the token (fire-and-forget), forgets the account and the sync state. Local data is kept.
 - **Stable extension id**: development builds (`wxt` dev mode) set a fixed manifest `key`, giving the id `faklnlahkkffdplfebfficecilaghgke`; its redirect URI must be registered on the OAuth client. Store builds use the store ids.
 - **Remote file**: `library.json` in a Drive folder `PixStash`, both created by PixStash; the file is tagged `appProperties: { pixstash: "library" }`. A device finds it with `files.list` on that tag (with `drive.file` PixStash sees only its own files).
-- **Content**: an export file (8.1) of scope `all` without thumbnails. (Phase 8 adds the subscription and publication lists.)
+- **Content**: an export file (8.1) of scope `all` without thumbnails. In phase 8 the file also has a top-level `cloud` object `{ publications: Publication[], subscriptions: SubscriptionRef[] }` (absent = both empty); they are merged like the other records, by `id`.
 - **Sync state** (Dexie table `syncState`, one record `library`): `{ fileId, remoteVersion, base, syncedAt }`, where `base` is the content after the last successful sync.
 - **Sync** (one at a time; a second request waits for the running one):
   1. No sync state yet (**first sync** on this device):
@@ -455,24 +455,34 @@ Modules: `src/lib/cloud/auth.ts` (sign-in, tokens), `driveApi.ts` (signed-in Dri
 
 ### 13.5 Publish a category or folder (phase 8)
 
-- The ⋯ menu of a category or folder (not Unsorted): "Publish to cloud". Requires sign-in.
-- The dialog warns that **anyone with the link can see the content, including R-18 works**, and has the option **"Include notes"** (off by default). Publishing needs an explicit click on "Publish".
-- PixStash writes an export of scope `category` / `folder` to `PixStash/Published/{name}.json`, tags it `appProperties: { pixstash: "part" }`, and gives it the permission "Anyone with the link: reader". The dialog then shows the link with a Copy button.
-- A local publication record keeps `{ fileId, kind, sourceId, includeNotes, publishedAt, contentHash }`. Published categories and folders show a cloud mark in the sidebar.
-- **Update**: "Update cloud copy" in the ⋯ menu. With auto sync on, a publication whose content hash changed is updated on the same schedule as the library. The file id, and so the link, never changes.
-- **Stop publishing**: deletes the Drive file after a confirmation; subscribers then see "Source no longer available" and keep their last copy. Deleting a published category or folder asks whether to stop publishing too.
-- Publications are part of the synced library (13.4), so another signed-in device of the owner keeps updating them.
+Module: `src/lib/cloud/publish.ts`. Records: `Publication` in `src/lib/cloud/types.ts`, Dexie table `publications` (key: Drive file id, index `sourceId`).
+
+- **Entry points**: the ⋯ menu of a category or folder (not Unsorted). Not published: "Publish to cloud" (shown only when the build has sign-in; signed out, it explains that sign-in is needed and opens Settings → Cloud). Published: "Copy link", "Update cloud copy", "Stop publishing". Published categories and folders show a cloud mark in the sidebar.
+- **Publish dialog**: warns that **anyone with the link can see the content, including R-18 works**, and has the option **"Include notes"** (off by default). Publishing needs an explicit click on "Publish". On success the dialog shows the link with a Copy button.
+- **Publishing** (background, `cloudPublish`):
+  1. Build the part export (scope `category` / `folder`, 8.1) of the source. Without "Include notes", item `note` fields are removed.
+  2. `createPartFile`: write `{name}.json` (name sanitised: `/\:*?"<>|` and control characters replaced by `_`, at most 100 characters) to `PixStash/Published`, tagged `appProperties: { pixstash: "part" }`, then give it the permission "Anyone with the link: reader". If sharing fails, the file is deleted.
+  3. Store `{ id: fileId, kind, sourceId, name, includeNotes, publishedAt, updatedAt, contentHash }`. A source has at most one publication.
+- **Content hash** (`partContentHash`): SHA-256 hex of `stableStringify` of the export without `exportedAt`. It decides whether an update is needed.
+- **Update** (`cloudUpdatePublication`): rebuild the export; when its hash differs, replace the file content (`updateFile`: same file id, so the link never changes) and store the new hash, name and `updatedAt`. A publication whose source no longer exists fails with `sourceDeleted`.
+- **Automatic update**: after every successful library sync (manual or automatic, 13.4), every publication whose source exists and whose hash changed is updated. Errors are recorded in the sync status, never as toasts.
+- **Stop publishing** (`cloudUnpublish`): after a confirmation, delete the Drive file (a missing file is fine) and the record. Subscribers then see "Source no longer available" and keep their last copy.
+- **Deleting a published category or folder**: the delete confirmation says it is published. The publication stays as "source deleted"; Settings → Cloud lists all publications (name, Copy link, Stop publishing), so it can still be stopped there.
+- **Sync**: publications are part of the synced library content (13.4), so another signed-in device of the owner shows and updates them. All publish operations run in the same queue as library sync.
 
 ### 13.6 Subscriptions (phase 8)
 
-Subscriptions are **kept apart from the own library**. Subscribed content never becomes own items, folders or memberships, so the Unsorted rule, the own sync and Pixiv stashed markers ignore it.
+Module: `src/lib/cloud/subscriptions.ts`. Records: `Subscription` in `src/lib/cloud/types.ts`, Dexie table `subscriptions` (key: Drive file id, index `order`).
 
-- **Subscribe**: the sidebar "Subscriptions" section → "Subscribe from link". Only `category` and `folder` files can be subscribed. No sign-in is needed (direct download, 13.2).
-- **Storage**: Dexie table `subscriptions`: `{ fileId, resourceKey?, kind, name, data (the parsed export file), contentHash, checkedAt, updatedAt, status: 'ok' | 'gone' | 'error', addedAt, order }`. Subscription items may use the shared thumbnail cache (keyed by item key); a thumbnail is deleted only when neither the own library nor any subscription references it.
-- **Sidebar**: a "Subscriptions" section below the own categories. A category subscription shows as a group with its folders, a folder subscription as one row; both carry a cloud mark and the status.
-- **Read-only**: subscribed folders cannot be renamed, reordered internally, edited, or dropped onto. Their items open in the detail panel read-only (the publisher's notes, when included, are labelled as such).
-- **Taking items**: selecting subscribed items and choosing "Add to folder" (or dragging them onto an own folder) stashes copies into the own library. "Copy as my own" on the subscription runs the category / folder import (8.4) with its data.
-- **Updates**: checked when the library page opens and every 30 minutes (`chrome.alarms`): download the file; when its SHA-256 differs from `contentHash`, parse and replace `data`. A failed or invalid download keeps the last good copy and sets `status`.
-- **Views**: subscriptions are not part of All, Users, Works, Images or search unless the setting "Show subscriptions in All and search" is on.
-- **Unsubscribe**: deletes the subscription record and its unreferenced thumbnails. The own library is never touched.
-- **Sync**: only the list of subscriptions (file id, resource key, order) is synced with the own library; each device downloads the content itself.
+Subscriptions are **kept apart from the own library**. Subscribed content never becomes own items, folders or memberships, so the Unsorted rule, the own sync, thumbnail caching and Pixiv stashed markers ignore it.
+
+- **Subscribe** (`subscribe`): the sidebar "Subscriptions" section → "+" → a dialog asking for the link (it first requests the Drive read permission, 13.2). No sign-in is needed. The file is downloaded and parsed like a link import (13.3); only `category` and `folder` files are accepted (`notPart` otherwise), and a file id that is already subscribed fails with `alreadySubscribed`.
+- **Record**: `{ id: fileId, resourceKey?, kind, name, data (the parsed export file), contentHash (SHA-256 of the downloaded bytes), checkedAt, updatedAt, status, addedAt, order }`. `status` is `ok`, `pending` (synced from another device, not downloaded yet), `gone` (`notFound`, `unavailable`, `forbidden`: shown as "Source no longer available") or `error` (anything else). A failed or invalid download keeps the last good `data`.
+- **Updates** (`checkSubscriptions`): when the library page opens, every 30 minutes (`chrome.alarms` `pixstash-subs-check`, created when there is at least one subscription) and from the ⋯ menu "Check for updates". Each subscription is downloaded; when the SHA-256 differs from `contentHash`, the file is parsed and replaces `data` and `name`. Without the Drive read permission, the automatic checks do nothing.
+- **Sidebar**: a "Subscriptions" section below the own folders. A category subscription shows as a group (cloud mark, name, status) with its folders; a folder subscription as one row. Each subscription has a ⋯ menu: "Check for updates", "Copy as my own", "Copy link", "Unsubscribe".
+- **View**: clicking a subscribed folder shows its items in the grid with the usual filters and sort. The view is read-only: no rename, reorder or drop onto it, no delete, remove from folder, refresh or note editing.
+- **Items**: an item whose key is in the own library is shown as the own item. Other items are subscription items: the detail panel shows them read-only, labelled with the subscription name, and shows the publisher's note (when included) labelled as such. Thumbnails of subscription items come straight from Pixiv; they are not cached.
+- **Taking items**: selecting items in a subscription view and choosing "Add to folder", or dragging them onto an own folder, runs `addFromSubscriptions`: own keys only get the membership; other keys are copied from the subscription into the own library (without the publisher's note, `addedAt` = now) and their thumbnails are queued. "Copy as my own" on a subscription opens the category / folder import (8.4) with its data.
+- **Show subscriptions in All and search** (setting, off by default): when on, All, Users, Works and Images also list subscription items whose keys are not in the own library, so search and filters cover them.
+- **Unsubscribe** (`unsubscribe`): after a confirmation, delete the record. The own library is never touched.
+- **Sync**: only the list of subscriptions (`id`, `resourceKey`, `kind`, `name`, `addedAt`, `order`) is part of the synced library content; a subscription added by sync starts as `pending` and is downloaded by the next check, which runs right after such a sync.

@@ -12,6 +12,8 @@ export interface SyncStatus {
   /** Error code of the last attempt; absent after a success. */
   lastError?: string;
   lastMessage?: string;
+  /** Error code from automatic publication updates after sync; absent on success. */
+  publishError?: string;
 }
 
 export interface StorageChangeListener {
@@ -57,6 +59,9 @@ function parseSyncStatus(raw: unknown): SyncStatus {
   if (typeof rec.lastMessage === 'string' && rec.lastMessage.length > 0) {
     status.lastMessage = rec.lastMessage;
   }
+  if (typeof rec.publishError === 'string' && rec.publishError.length > 0) {
+    status.publishError = rec.publishError;
+  }
   return status;
 }
 
@@ -96,6 +101,12 @@ export async function setSyncStatus(
     'lastMessage' in patch ? patch.lastMessage : current.lastMessage;
   if (typeof lastMessage === 'string' && lastMessage.length > 0) {
     next.lastMessage = lastMessage;
+  }
+
+  const publishError =
+    'publishError' in patch ? patch.publishError : current.publishError;
+  if (typeof publishError === 'string' && publishError.length > 0) {
+    next.publishError = publishError;
   }
 
   await storage.set({ [SYNC_STATUS_STORAGE_KEY]: next });

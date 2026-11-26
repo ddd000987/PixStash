@@ -9,6 +9,7 @@ import {
   type FolderItem,
   type Item,
 } from '../types';
+import type { Publication, SubscriptionRef } from './types';
 
 /** The synced part of a library (thumbnails are never synced). */
 export interface SyncContent {
@@ -16,6 +17,8 @@ export interface SyncContent {
   folders: Folder[];
   items: Item[];
   folderItems: FolderItem[];
+  publications: Publication[];
+  subscriptions: SubscriptionRef[];
 }
 
 export const EMPTY_CONTENT: SyncContent = {
@@ -23,6 +26,8 @@ export const EMPTY_CONTENT: SyncContent = {
   folders: [],
   items: [],
   folderItems: [],
+  publications: [],
+  subscriptions: [],
 };
 
 // ---- Stable comparison ----------------------------------------------------
@@ -61,11 +66,21 @@ const membershipKey = (fi: FolderItem): string =>
  *  libraries serialize to the same string. */
 export function normalizeContent(content: SyncContent): SyncContent {
   return {
-    categories: [...content.categories].sort((a, b) => compareStr(a.id, b.id)),
-    folders: [...content.folders].sort((a, b) => compareStr(a.id, b.id)),
-    items: [...content.items].sort((a, b) => compareStr(a.key, b.key)),
-    folderItems: [...content.folderItems].sort((a, b) =>
+    categories: [...(content.categories ?? [])].sort((a, b) =>
+      compareStr(a.id, b.id),
+    ),
+    folders: [...(content.folders ?? [])].sort((a, b) =>
+      compareStr(a.id, b.id),
+    ),
+    items: [...(content.items ?? [])].sort((a, b) => compareStr(a.key, b.key)),
+    folderItems: [...(content.folderItems ?? [])].sort((a, b) =>
       compareStr(membershipKey(a), membershipKey(b)),
+    ),
+    publications: [...(content.publications ?? [])].sort((a, b) =>
+      compareStr(a.id, b.id),
+    ),
+    subscriptions: [...(content.subscriptions ?? [])].sort((a, b) =>
+      compareStr(a.id, b.id),
     ),
   };
 }
@@ -81,7 +96,9 @@ export function isEmptyContent(content: SyncContent): boolean {
   return (
     content.items.length === 0 &&
     content.categories.length === 0 &&
-    content.folders.every((f) => f.id === UNSORTED_FOLDER_ID)
+    content.folders.every((f) => f.id === UNSORTED_FOLDER_ID) &&
+    (content.publications?.length ?? 0) === 0 &&
+    (content.subscriptions?.length ?? 0) === 0
   );
 }
 
@@ -196,7 +213,28 @@ export function mergeContent(
     membershipKey,
   ).filter((fi) => folderIds.has(fi.folderId) && itemKeys.has(fi.itemKey));
 
-  return normalizeContent({ categories, folders, items, folderItems });
+  const publications = mergeTable(
+    base.publications ?? [],
+    local.publications ?? [],
+    remote.publications ?? [],
+    (p) => p.id,
+  );
+
+  const subscriptions = mergeTable(
+    base.subscriptions ?? [],
+    local.subscriptions ?? [],
+    remote.subscriptions ?? [],
+    (s) => s.id,
+  );
+
+  return normalizeContent({
+    categories,
+    folders,
+    items,
+    folderItems,
+    publications,
+    subscriptions,
+  });
 }
 
 // ---- First merge: align ids by name ---------------------------------------
@@ -262,5 +300,7 @@ export function alignIds(local: SyncContent, remote: SyncContent): SyncContent {
     })),
     items: remote.items,
     folderItems: remote.folderItems.map((fi) => ({ ...fi, folderId: mapFolder(fi.folderId) })),
+    publications: remote.publications ?? [],
+    subscriptions: remote.subscriptions ?? [],
   };
 }

@@ -175,7 +175,7 @@
       </span>
     {/if}
 
-    {#if item.needsRefresh}
+    {#if item.needsRefresh && app.isOwnItem(item.key)}
       <span
         class="refresh-dot"
         title={app.tr('card.needsRefresh')}

@@ -8,8 +8,10 @@
   import LibraryImportDialog from './LibraryImportDialog.svelte';
   import LinkImportDialog from './LinkImportDialog.svelte';
   import PartImportDialog from './PartImportDialog.svelte';
+  import PublishDialog from './PublishDialog.svelte';
   import SettingsView from './SettingsView.svelte';
   import Sidebar from './Sidebar.svelte';
+  import SubscribeDialog from './SubscribeDialog.svelte';
   import SyncChoiceDialog from './SyncChoiceDialog.svelte';
   import { LibraryState } from './state.svelte';
   import Toasts from './Toasts.svelte';
@@ -38,7 +40,9 @@
       app.libraryImportDialog ||
       app.partImportDialog ||
       app.linkImportDialog ||
-      app.syncChoiceDialog
+      app.syncChoiceDialog ||
+      app.publishDialog ||
+      app.subscribeDialog
     ) {
       return;
     }
@@ -88,6 +92,8 @@
 <LinkImportDialog {app} />
 <ExportDialog {app} />
 <SyncChoiceDialog {app} />
+<PublishDialog {app} />
+<SubscribeDialog {app} />
 <Toasts {app} />
 <HoverPreview {app} />
 

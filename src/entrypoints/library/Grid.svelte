@@ -89,13 +89,13 @@
     return out;
   });
 
-  // Request thumbnails for visible cards in one microtask batch
+  // Request thumbnails for visible own cards in one microtask batch
   $effect(() => {
     void app.thumbKeys;
     const keys: string[] = [];
     for (let i = range.start; i < range.end; i++) {
       const item = app.filteredItems[i];
-      if (item) keys.push(item.key);
+      if (item && app.isOwnItem(item.key)) keys.push(item.key);
     }
     if (keys.length > 0) {
       app.thumbLoader.request(keys);
@@ -269,7 +269,7 @@
   onpointerup={onPointerUp}
   onpointercancel={onPointerUp}
 >
-  {#if app.items.length === 0}
+  {#if app.allVisibleItems.length === 0 && app.view.kind !== 'subscription'}
     <div class="empty-state">
       <Icon name="image" size={48} class="empty-icon" />
       <p>{app.tr('library.empty')}</p>

@@ -177,6 +177,10 @@ export function createDriveClient(
     }
   }
 
+  function escapeQueryValue(value: string): string {
+    return value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  }
+
   async function ensureRootFolder(): Promise<string> {
     const listUrl = buildUrl(DRIVE_API_BASE, '/files', {
       q: ROOT_FOLDER_QUERY,
@@ -206,6 +210,89 @@ export function createDriveClient(
       throw new CloudRequestError('network', undefined, 'Missing folder id');
     }
     return created.id;
+  }
+
+  async function ensurePublishedFolder(rootId: string): Promise<string> {
+    const listUrl = buildUrl(DRIVE_API_BASE, '/files', {
+      q: `appProperties has { key='pixstash' and value='published' } and '${escapeQueryValue(rootId)}' in parents and mimeType='${FOLDER_MIME_TYPE}' and trashed=false`,
+      pageSize: '1',
+      fields: 'files(id)',
+    });
+    const listData = await requestJson<{ files?: Array<{ id?: string }> }>(
+      listUrl,
+      { method: 'GET' },
+    );
+    const existingId = listData.files?.[0]?.id;
+    if (existingId) {
+      return existingId;
+    }
+
+    const createUrl = buildUrl(DRIVE_API_BASE, '/files', { fields: 'id' });
+    const created = await requestJson<{ id?: string }>(createUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Published',
+        mimeType: FOLDER_MIME_TYPE,
+        parents: [rootId],
+        appProperties: { pixstash: 'published' },
+      }),
+    });
+    if (!created.id) {
+      throw new CloudRequestError('network', undefined, 'Missing folder id');
+    }
+    return created.id;
+  }
+
+  async function createMultipartJsonFile(
+    name: string,
+    parentId: string,
+    pixstashTag: string,
+    json: string,
+  ): Promise<DriveFileInfo> {
+    const metadata = JSON.stringify({
+      name,
+      mimeType: 'application/json',
+      parents: [parentId],
+      appProperties: { pixstash: pixstashTag },
+    });
+    const boundary = makeBoundary(metadata + json);
+    const body =
+      `--${boundary}\r\n` +
+      'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+      `${metadata}\r\n` +
+      `--${boundary}\r\n` +
+      'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+      `${json}\r\n` +
+      `--${boundary}--`;
+
+    const url = buildUrl(DRIVE_UPLOAD_BASE, '/files', {
+      uploadType: 'multipart',
+      fields: FILE_INFO_FIELDS,
+    });
+    const data = await requestJson<RawDriveFile>(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    });
+    return toDriveFileInfo(data);
+  }
+
+  async function deleteFile(fileId: string): Promise<void> {
+    const url = buildUrl(
+      DRIVE_API_BASE,
+      `/files/${encodeURIComponent(fileId)}`,
+    );
+    try {
+      await request(url, { method: 'DELETE' });
+    } catch (err) {
+      if (err instanceof CloudRequestError && err.code === 'notFound') {
+        return;
+      }
+      throw err;
+    }
   }
 
   return {
@@ -270,34 +357,7 @@ export function createDriveClient(
 
     async createLibraryFile(json: string): Promise<DriveFileInfo> {
       const folderId = await ensureRootFolder();
-      const metadata = JSON.stringify({
-        name: 'library.json',
-        mimeType: 'application/json',
-        parents: [folderId],
-        appProperties: { pixstash: 'library' },
-      });
-      const boundary = makeBoundary(metadata + json);
-      const body =
-        `--${boundary}\r\n` +
-        'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
-        `${metadata}\r\n` +
-        `--${boundary}\r\n` +
-        'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
-        `${json}\r\n` +
-        `--${boundary}--`;
-
-      const url = buildUrl(DRIVE_UPLOAD_BASE, '/files', {
-        uploadType: 'multipart',
-        fields: FILE_INFO_FIELDS,
-      });
-      const data = await requestJson<RawDriveFile>(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': `multipart/related; boundary=${boundary}`,
-        },
-        body,
-      });
-      return toDriveFileInfo(data);
+      return createMultipartJsonFile('library.json', folderId, 'library', json);
     },
 
     async updateFile(fileId: string, json: string): Promise<DriveFileInfo> {
@@ -316,5 +376,34 @@ export function createDriveClient(
       });
       return toDriveFileInfo(data);
     },
+
+    async createPartFile(name: string, json: string): Promise<DriveFileInfo> {
+      const rootId = await ensureRootFolder();
+      const publishedId = await ensurePublishedFolder(rootId);
+      const info = await createMultipartJsonFile(name, publishedId, 'part', json);
+
+      const permUrl = buildUrl(
+        DRIVE_API_BASE,
+        `/files/${encodeURIComponent(info.id)}/permissions`,
+      );
+      try {
+        await request(permUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+        });
+      } catch (err) {
+        try {
+          await deleteFile(info.id);
+        } catch {
+          // Ignore cleanup errors and rethrow the original permission error.
+        }
+        throw err;
+      }
+
+      return info;
+    },
+
+    deleteFile,
   };
 }

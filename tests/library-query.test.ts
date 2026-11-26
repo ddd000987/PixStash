@@ -206,6 +206,27 @@ describe('queryItems', () => {
         'addedDesc',
       ),
     ).toEqual([]);
+
+    // Subscription view filters by its folderId in the provided index.
+    expect(
+      queryItems(
+        allItems,
+        index,
+        { kind: 'subscription', id: 'sub1', folderId: 'f1' },
+        DEFAULT_FILTERS,
+        'addedDesc',
+      ).map((i) => i.key),
+    ).toEqual([work1.key, image1.key]);
+
+    expect(
+      queryItems(
+        allItems,
+        index,
+        { kind: 'subscription', id: 'sub1', folderId: 'missing' },
+        DEFAULT_FILTERS,
+        'addedDesc',
+      ),
+    ).toEqual([]);
   });
 
   it('filters by kind, AI, R-18, author, and tags', () => {

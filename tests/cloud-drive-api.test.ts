@@ -501,5 +501,193 @@ describe('createDriveClient', () => {
       );
       expect(init?.body).toBe(payload);
     });
+
+    it('createPartFile reuses existing PixStash and Published folders and sets public reader permission', async () => {
+      const payload = '{"format":"pixstash","version":1,"scope":{"type":"folder"}}';
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ files: [{ id: 'root-1' }] }))
+        .mockResolvedValueOnce(jsonResponse({ files: [{ id: 'pub-1' }] }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            id: 'part-1',
+            version: '1',
+            modifiedTime: '2026-11-27T00:00:00Z',
+            trashed: false,
+          }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ id: 'anyoneWithLink' }));
+
+      const client = createDriveClient(getToken, fakeFetch);
+      const info = await client.createPartFile('Favorites.json', payload);
+
+      expect(info).toEqual({
+        id: 'part-1',
+        version: '1',
+        modifiedTime: '2026-11-27T00:00:00Z',
+        trashed: false,
+      });
+      expect(fakeFetch).toHaveBeenCalledTimes(4);
+
+      // Call 2: Published folder lookup under root-1
+      const [pubLookupRaw, pubLookupInit] = fakeFetch.mock.calls[1]!;
+      const pubLookupUrl = new URL(String(pubLookupRaw));
+      expect(pubLookupInit?.method).toBe('GET');
+      expect(pubLookupUrl.searchParams.get('q')).toBe(
+        "appProperties has { key='pixstash' and value='published' } and 'root-1' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false",
+      );
+
+      // Call 3: multipart upload in pub-1 tagged part
+      const [uploadUrlRaw, uploadInit] = fakeFetch.mock.calls[2]!;
+      const uploadUrl = new URL(String(uploadUrlRaw));
+      expect(uploadInit?.method).toBe('POST');
+      expect(uploadUrl.origin + uploadUrl.pathname).toBe(
+        'https://www.googleapis.com/upload/drive/v3/files',
+      );
+      expect(uploadUrl.searchParams.get('uploadType')).toBe('multipart');
+      expect(String(uploadInit?.body)).toContain(
+        JSON.stringify({
+          name: 'Favorites.json',
+          mimeType: 'application/json',
+          parents: ['pub-1'],
+          appProperties: { pixstash: 'part' },
+        }),
+      );
+      expect(String(uploadInit?.body)).toContain(payload);
+
+      // Call 4: permission call
+      const [permUrlRaw, permInit] = fakeFetch.mock.calls[3]!;
+      const permUrl = new URL(String(permUrlRaw));
+      expect(permInit?.method).toBe('POST');
+      expect(permUrl.origin + permUrl.pathname).toBe(
+        'https://www.googleapis.com/drive/v3/files/part-1/permissions',
+      );
+      expect(JSON.parse(String(permInit?.body))).toEqual({
+        role: 'reader',
+        type: 'anyone',
+      });
+    });
+
+    it('createPartFile creates PixStash and Published folders when missing', async () => {
+      const payload = '{"format":"pixstash","version":1}';
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ files: [] }))
+        .mockResolvedValueOnce(jsonResponse({ id: 'root-new' }))
+        .mockResolvedValueOnce(jsonResponse({ files: [] }))
+        .mockResolvedValueOnce(jsonResponse({ id: 'pub-new' }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            id: 'part-2',
+            version: '1',
+            modifiedTime: '2026-11-27T00:00:00Z',
+          }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ id: 'anyoneWithLink' }));
+
+      const client = createDriveClient(getToken, fakeFetch);
+      const info = await client.createPartFile('Art.json', payload);
+
+      expect(info.id).toBe('part-2');
+      expect(fakeFetch).toHaveBeenCalledTimes(6);
+
+      // Call 4: Published folder creation under root-new
+      const [createPubUrlRaw, createPubInit] = fakeFetch.mock.calls[3]!;
+      const createPubUrl = new URL(String(createPubUrlRaw));
+      expect(createPubInit?.method).toBe('POST');
+      expect(createPubUrl.origin + createPubUrl.pathname).toBe(
+        'https://www.googleapis.com/drive/v3/files',
+      );
+      expect(JSON.parse(String(createPubInit?.body))).toEqual({
+        name: 'Published',
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: ['root-new'],
+        appProperties: { pixstash: 'published' },
+      });
+
+      // Call 5: multipart upload references pub-new
+      const [, uploadInit] = fakeFetch.mock.calls[4]!;
+      expect(String(uploadInit?.body)).toContain('"parents":["pub-new"]');
+    });
+
+    it('createPartFile deletes the uploaded file and rethrows when permission call fails', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ files: [{ id: 'root-1' }] }))
+        .mockResolvedValueOnce(jsonResponse({ files: [{ id: 'pub-1' }] }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            id: 'part-orphan',
+            version: '1',
+            modifiedTime: '2026-11-27T00:00:00Z',
+          }),
+        )
+        .mockResolvedValueOnce(googleErrorResponse(403, 'Sharing disabled'))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+      const client = createDriveClient(getToken, fakeFetch);
+      await expect(
+        client.createPartFile('Fail.json', '{}'),
+      ).rejects.toMatchObject({
+        code: 'forbidden',
+        status: 403,
+        message: 'Sharing disabled',
+      });
+
+      expect(fakeFetch).toHaveBeenCalledTimes(5);
+      const [delUrlRaw, delInit] = fakeFetch.mock.calls[4]!;
+      expect(delInit?.method).toBe('DELETE');
+      expect(String(delUrlRaw)).toBe(
+        'https://www.googleapis.com/drive/v3/files/part-orphan',
+      );
+    });
+
+    it('createPartFile ignores cleanup delete error and still rethrows original permission error', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ files: [{ id: 'root-1' }] }))
+        .mockResolvedValueOnce(jsonResponse({ files: [{ id: 'pub-1' }] }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            id: 'part-orphan-2',
+            version: '1',
+            modifiedTime: '2026-11-27T00:00:00Z',
+          }),
+        )
+        .mockResolvedValueOnce(googleErrorResponse(403, 'Sharing disabled'))
+        .mockResolvedValueOnce(googleErrorResponse(500, 'Delete failed'));
+
+      const client = createDriveClient(getToken, fakeFetch);
+      await expect(
+        client.createPartFile('Fail.json', '{}'),
+      ).rejects.toMatchObject({
+        code: 'forbidden',
+        status: 403,
+        message: 'Sharing disabled',
+      });
+    });
+
+    it('deleteFile resolves on 204 and 404', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(googleErrorResponse(404, 'Not Found'));
+
+      const client = createDriveClient(getToken, fakeFetch);
+      await expect(client.deleteFile('file-1')).resolves.toBeUndefined();
+      await expect(client.deleteFile('missing')).resolves.toBeUndefined();
+
+      expect(fakeFetch).toHaveBeenCalledTimes(2);
+      const [url1, init1] = fakeFetch.mock.calls[0]!;
+      expect(init1?.method).toBe('DELETE');
+      expect(String(url1)).toBe(
+        'https://www.googleapis.com/drive/v3/files/file-1',
+      );
+    });
   });
 });

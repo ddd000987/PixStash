@@ -86,6 +86,8 @@ function makeContent(partial: Partial<SyncContent> = {}): SyncContent {
     folders: [],
     items: [],
     folderItems: [],
+    publications: [],
+    subscriptions: [],
     ...partial,
   };
 }
@@ -533,5 +535,72 @@ describe('end-to-end first merge ("Merge both")', () => {
       'l-f1:work:300',
       'r-f2:work:300',
     ]);
+  });
+
+  it('merges publications and subscriptions by id and leaves them untouched in alignIds', () => {
+    const pubBase = {
+      id: 'pub-1',
+      kind: 'folder' as const,
+      sourceId: 'f-1',
+      name: 'Old',
+      includeNotes: false,
+      publishedAt: 1000,
+      updatedAt: 1000,
+      contentHash: 'h1',
+    };
+    const subBase = {
+      id: 'sub-1',
+      kind: 'category' as const,
+      name: 'Sub 1',
+      addedAt: 1000,
+      order: 0,
+    };
+    const subAdded = {
+      id: 'sub-2',
+      kind: 'folder' as const,
+      name: 'Sub 2',
+      addedAt: 2000,
+      order: 1,
+      resourceKey: 'rk-2',
+    };
+
+    const base = makeContent({
+      publications: [pubBase],
+      subscriptions: [subBase],
+    });
+    const local = makeContent({
+      publications: [{ ...pubBase, name: 'Local Rename', updatedAt: 2000 }],
+      subscriptions: [],
+    });
+    const remote = makeContent({
+      publications: [pubBase],
+      subscriptions: [subBase, subAdded],
+    });
+
+    expect(isEmptyContent(makeContent({ publications: [pubBase] }))).toBe(false);
+    expect(isEmptyContent(makeContent({ subscriptions: [subBase] }))).toBe(false);
+
+    const aligned = alignIds(local, remote);
+    expect(aligned.publications).toEqual(remote.publications);
+    expect(aligned.subscriptions).toEqual(remote.subscriptions);
+
+    const merged = mergeContent(base, local, remote);
+    expect(merged.publications).toEqual([
+      { ...pubBase, name: 'Local Rename', updatedAt: 2000 },
+    ]);
+    // sub-1 was deleted locally and unchanged remotely -> deleted; sub-2 added remotely -> kept.
+    expect(merged.subscriptions).toEqual([subAdded]);
+  });
+
+  it('normalizeContent defaults missing publications and subscriptions to empty arrays', () => {
+    const legacy = {
+      categories: [],
+      folders: [],
+      items: [],
+      folderItems: [],
+    } as unknown as SyncContent;
+    const norm = normalizeContent(legacy);
+    expect(norm.publications).toEqual([]);
+    expect(norm.subscriptions).toEqual([]);
   });
 });

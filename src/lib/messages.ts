@@ -2,6 +2,7 @@
 // The background worker is the only writer to the database (docs/SPEC.md section 4).
 
 import type { SyncChoice, SyncResult } from './cloud/sync';
+import type { PartKind, Publication } from './cloud/types';
 import type { WorkPageInfo } from './pixiv/api';
 import type { UgoiraMeta } from './pixiv/ugoira';
 import type { Category, Folder, Item } from './types';
@@ -273,6 +274,86 @@ export interface CloudSignOutRequest {
   type: 'cloudSignOut';
 }
 
+// ---- Publish and subscribe (SPEC 13.5, 13.6) ----------------------------
+
+/** Publish a category or folder. Requires sign-in. Errors: CloudErrorCode,
+ *  'notFound' (no such source), 'builtinFolder' (Unsorted),
+ *  'alreadyPublished'. */
+export interface CloudPublishRequest {
+  type: 'cloudPublish';
+  kind: PartKind;
+  sourceId: string;
+  includeNotes: boolean;
+}
+
+export type CloudPublishResult =
+  | { ok: true; publication: Publication; link: string }
+  | ErrorResult;
+
+/** Write the current content of a publication to its Drive file (same file
+ *  id, so the link stays). `changed` is false when the content hash was
+ *  unchanged and nothing was uploaded. Errors: CloudErrorCode, 'notFound'
+ *  (no such publication), 'sourceDeleted'. */
+export interface CloudUpdatePublicationRequest {
+  type: 'cloudUpdatePublication';
+  id: string;
+}
+
+export type CloudUpdatePublicationResult =
+  | { ok: true; changed: boolean }
+  | ErrorResult;
+
+/** Stop publishing: delete the Drive file and the publication record. */
+export interface CloudUnpublishRequest {
+  type: 'cloudUnpublish';
+  id: string;
+}
+
+/** Subscribe to a public category / folder link. No sign-in. The page must
+ *  have requested the Drive read permission (a user gesture) first.
+ *  Errors: DriveError codes, ParseError codes ('invalidFile',
+ *  'newerVersion', 'missingJson'), 'notPart' (a library backup),
+ *  'alreadySubscribed'. */
+export interface SubscribeRequest {
+  type: 'subscribe';
+  link: string;
+}
+
+export type SubscribeResult =
+  | { ok: true; id: string; name: string; kind: PartKind }
+  | ErrorResult;
+
+/** Delete a subscription. The own library is never touched. */
+export interface UnsubscribeRequest {
+  type: 'unsubscribe';
+  id: string;
+}
+
+/** Download subscriptions and replace their content when it changed.
+ *  Without `ids`, checks all. */
+export interface CheckSubscriptionsRequest {
+  type: 'checkSubscriptions';
+  ids?: string[];
+}
+
+export type CheckSubscriptionsResult =
+  | { ok: true; checked: number; updated: number; failed: number }
+  | ErrorResult;
+
+/** Add items to an own folder. Keys already in the own library just get the
+ *  membership; other keys are copied from a subscription (first one that has
+ *  the key, in subscription order) without the publisher's note. Errors:
+ *  'unknownFolder'. */
+export interface AddFromSubscriptionsRequest {
+  type: 'addFromSubscriptions';
+  keys: string[];
+  folderId: string;
+}
+
+export type AddFromSubscriptionsResult =
+  | { ok: true; added: number; existing: number }
+  | ErrorResult;
+
 /** All requests the background handles, mapped to their response type. */
 export interface RequestMap {
   stash: { request: StashRequest; response: StashResult };
@@ -327,6 +408,22 @@ export interface RequestMap {
   cloudSync: { request: CloudSyncRequest; response: SyncResult };
   cloudSignedIn: { request: CloudSignedInRequest; response: OkResult };
   cloudSignOut: { request: CloudSignOutRequest; response: OkResult };
+  cloudPublish: { request: CloudPublishRequest; response: CloudPublishResult };
+  cloudUpdatePublication: {
+    request: CloudUpdatePublicationRequest;
+    response: CloudUpdatePublicationResult;
+  };
+  cloudUnpublish: { request: CloudUnpublishRequest; response: OkResult };
+  subscribe: { request: SubscribeRequest; response: SubscribeResult };
+  unsubscribe: { request: UnsubscribeRequest; response: OkResult };
+  checkSubscriptions: {
+    request: CheckSubscriptionsRequest;
+    response: CheckSubscriptionsResult;
+  };
+  addFromSubscriptions: {
+    request: AddFromSubscriptionsRequest;
+    response: AddFromSubscriptionsResult;
+  };
 }
 
 export type RequestType = keyof RequestMap;
@@ -380,6 +477,13 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   cloudSync: true,
   cloudSignedIn: true,
   cloudSignOut: true,
+  cloudPublish: true,
+  cloudUpdatePublication: true,
+  cloudUnpublish: true,
+  subscribe: true,
+  unsubscribe: true,
+  checkSubscriptions: true,
+  addFromSubscriptions: true,
 };
 
 // ---- Background -> pixiv.net content script ------------------------------

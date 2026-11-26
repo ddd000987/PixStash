@@ -15,6 +15,8 @@ import {
   type CloudAccount,
   type DriveClient,
   type DriveFileInfo,
+  type Publication,
+  type SubscriptionRef,
 } from '../src/lib/cloud/types';
 import { ensureUnsortedFolder, PixStashDB } from '../src/lib/db';
 import {
@@ -142,6 +144,18 @@ class FakeDrive implements DriveClient {
       trashed: f.trashed,
     };
   }
+
+  async createPartFile(name: string, json: string): Promise<DriveFileInfo> {
+    this.calls.push(`createPartFile:${name}`);
+    this.checkFailure();
+    return this.seedFile(json);
+  }
+
+  async deleteFile(fileId: string): Promise<void> {
+    this.calls.push(`deleteFile:${fileId}`);
+    this.checkFailure();
+    this.files.delete(fileId);
+  }
 }
 
 function makeSnapshot(overrides: Partial<WorkSnapshot> = {}): WorkSnapshot {
@@ -223,22 +237,62 @@ async function openFreshDb(prefix = 'PixStashSyncTest'): Promise<PixStashDB> {
   return database;
 }
 
-async function seedDb(db: PixStashDB, content: SyncContent): Promise<void> {
+function makeContent(partial: Partial<SyncContent> = {}): SyncContent {
+  return {
+    categories: [],
+    folders: [],
+    items: [],
+    folderItems: [],
+    publications: [],
+    subscriptions: [],
+    ...partial,
+  };
+}
+
+async function seedDb(
+  db: PixStashDB,
+  partial: Partial<SyncContent>,
+): Promise<void> {
+  const content = makeContent(partial);
   await db.transaction(
     'rw',
-    [db.categories, db.folders, db.items, db.folderItems],
+    [
+      db.categories,
+      db.folders,
+      db.items,
+      db.folderItems,
+      db.publications,
+      db.subscriptions,
+    ],
     async () => {
       await Promise.all([
         db.categories.clear(),
         db.folders.clear(),
         db.items.clear(),
         db.folderItems.clear(),
+        db.publications.clear(),
+        db.subscriptions.clear(),
       ]);
       if (content.categories.length) await db.categories.bulkAdd(content.categories);
       if (content.folders.length) await db.folders.bulkAdd(content.folders);
       if (content.items.length) await db.items.bulkAdd(content.items);
       if (content.folderItems.length) {
         await db.folderItems.bulkAdd(content.folderItems);
+      }
+      if (content.publications.length) {
+        await db.publications.bulkAdd(content.publications);
+      }
+      if (content.subscriptions.length) {
+        await db.subscriptions.bulkAdd(
+          content.subscriptions.map((ref) => ({
+            ...ref,
+            data: null,
+            contentHash: '',
+            checkedAt: 0,
+            updatedAt: 0,
+            status: 'pending' as const,
+          })),
+        );
       }
     },
   );
@@ -310,12 +364,12 @@ describe('parseRemote', () => {
 
 describe('syncLibrary', () => {
   it('first sync with no remote creates the remote file with local content', async () => {
-    const localData: SyncContent = {
+    const localData = makeContent({
       categories: [makeCategory('c1', 'Art')],
       folders: [makeUnsorted(), makeFolder('f1', 'Favorites', 'c1')],
       items: [makeWork('1')],
       folderItems: [makeMembership('f1', 'work:1')],
-    };
+    });
     await seedDb(db, localData);
 
     const res = await syncLibrary({ db, drive, now: () => 5000 });
@@ -325,6 +379,7 @@ describe('syncLibrary', () => {
       localChanged: false,
       changedKeys: [],
       syncedAt: 5000,
+      pendingSubscriptions: false,
     });
 
     const state = await getSyncState(db);
@@ -337,7 +392,7 @@ describe('syncLibrary', () => {
   });
 
   it('first sync with remote present and local empty downloads remote content', async () => {
-    const remoteData: SyncContent = {
+    const remoteData = makeContent({
       categories: [makeCategory('c1', 'Art')],
       folders: [makeUnsorted(900), makeFolder('f1', 'Favorites', 'c1')],
       items: [makeWork('1'), makeWork('2')],
@@ -345,7 +400,7 @@ describe('syncLibrary', () => {
         makeMembership('f1', 'work:1'),
         makeMembership(UNSORTED_FOLDER_ID, 'work:2'),
       ],
-    };
+    });
     drive.seedFile(contentToJson(remoteData, new Date(1000)));
 
     const res = await syncLibrary({ db, drive, now: () => 6000 });
@@ -355,6 +410,7 @@ describe('syncLibrary', () => {
       localChanged: true,
       changedKeys: ['work:1', 'work:2'],
       syncedAt: 6000,
+      pendingSubscriptions: false,
     });
 
     const localAfter = await readLocalContent(db);
@@ -363,7 +419,7 @@ describe('syncLibrary', () => {
   });
 
   it('first sync with both non-empty requires a choice and respects useCloud, useLocal, merge', async () => {
-    const localData: SyncContent = {
+    const localData = makeContent({
       categories: [makeCategory('c-local', 'Illustrations')],
       folders: [
         makeUnsorted(1000),
@@ -371,8 +427,8 @@ describe('syncLibrary', () => {
       ],
       items: [makeWork('1')],
       folderItems: [makeMembership('f-local', 'work:1')],
-    };
-    const remoteData: SyncContent = {
+    });
+    const remoteData = makeContent({
       categories: [makeCategory('c-remote', 'Illustrations')],
       folders: [
         makeUnsorted(900),
@@ -380,7 +436,7 @@ describe('syncLibrary', () => {
       ],
       items: [makeWork('2')],
       folderItems: [makeMembership('f-remote', 'work:2')],
-    };
+    });
 
     // 1. No choice -> needsChoice, nothing written locally or remotely.
     await seedDb(db, localData);
@@ -408,6 +464,7 @@ describe('syncLibrary', () => {
       localChanged: true,
       changedKeys: ['work:1', 'work:2'],
       syncedAt: 2100,
+      pendingSubscriptions: false,
     });
     expect(contentEquals(await readLocalContent(cloudDb), remoteData)).toBe(
       true,
@@ -431,6 +488,7 @@ describe('syncLibrary', () => {
       localChanged: false,
       changedKeys: [],
       syncedAt: 2200,
+      pendingSubscriptions: false,
     });
     expect(
       contentEquals(parseFakeRemote(localDrive, localFile.id), localData),
@@ -447,6 +505,7 @@ describe('syncLibrary', () => {
       localChanged: true,
       changedKeys: ['work:2'],
       syncedAt: 2300,
+      pendingSubscriptions: false,
     });
     const mergedLocal = await readLocalContent(db);
     expect(mergedLocal.categories).toHaveLength(1);
@@ -488,6 +547,7 @@ describe('syncLibrary', () => {
       localChanged: false,
       changedKeys: [],
       syncedAt: 2000,
+      pendingSubscriptions: false,
     });
     expect(drive.calls.some((c) => c.startsWith('download'))).toBe(false);
     expect(drive.calls.some((c) => c.startsWith('updateFile'))).toBe(false);
@@ -515,6 +575,7 @@ describe('syncLibrary', () => {
       localChanged: false,
       changedKeys: [],
       syncedAt: 2000,
+      pendingSubscriptions: false,
     });
     expect(drive.calls.some((c) => c.startsWith('download'))).toBe(false);
     expect(
@@ -537,6 +598,7 @@ describe('syncLibrary', () => {
       localChanged: true,
       changedKeys: ['work:3'],
       syncedAt: 3000,
+      pendingSubscriptions: false,
     });
     expect(drive.calls.some((c) => c.startsWith('updateFile'))).toBe(false);
 
@@ -561,6 +623,7 @@ describe('syncLibrary', () => {
       localChanged: true,
       changedKeys: ['work:5'],
       syncedAt: 4000,
+      pendingSubscriptions: false,
     });
 
     const localFinal = await readLocalContent(db);
@@ -674,6 +737,7 @@ describe('syncLibrary', () => {
       localChanged: false,
       changedKeys: [],
       syncedAt: 2000,
+      pendingSubscriptions: false,
     });
 
     const newState = await getSyncState(db);
@@ -687,12 +751,12 @@ describe('syncLibrary', () => {
   });
 
   it('returns invalidRemote on corrupt remote JSON without modifying local or uploading', async () => {
-    const localData: SyncContent = {
+    const localData = makeContent({
       categories: [],
       folders: [makeUnsorted()],
       items: [makeWork('1')],
       folderItems: [makeMembership(UNSORTED_FOLDER_ID, 'work:1')],
-    };
+    });
     await seedDb(db, localData);
     const seeded = drive.seedFile('not valid json');
 
@@ -827,12 +891,12 @@ describe('syncLibrary', () => {
   });
 
   it('serializes concurrent syncLibrary calls and supports clearSyncState', async () => {
-    const remoteData: SyncContent = {
+    const remoteData = makeContent({
       categories: [],
       folders: [makeUnsorted()],
       items: [makeWork('1')],
       folderItems: [makeMembership(UNSORTED_FOLDER_ID, 'work:1')],
-    };
+    });
     drive.seedFile(contentToJson(remoteData, new Date(1000)));
     drive.delayDownloadMs = 20;
 
@@ -846,5 +910,153 @@ describe('syncLibrary', () => {
 
     await clearSyncState(db);
     expect(await getSyncState(db)).toBeUndefined();
+  });
+
+  it('syncs cleanly with legacy base and legacy remote lacking cloud field', async () => {
+    const legacyRemote = JSON.stringify({
+      format: EXPORT_FORMAT,
+      version: EXPORT_VERSION,
+      exportedAt: '2026-11-26T00:00:00.000Z',
+      scope: { type: 'all' },
+      categories: [],
+      folders: [makeUnsorted()],
+      items: [makeWork('1')],
+      folderItems: [makeMembership(UNSORTED_FOLDER_ID, 'work:1')],
+    });
+    const file = drive.seedFile(legacyRemote);
+    await seedDb(db, {
+      folders: [makeUnsorted()],
+      items: [makeWork('1')],
+      folderItems: [makeMembership(UNSORTED_FOLDER_ID, 'work:1')],
+    });
+    // Seed a legacy base without publications/subscriptions.
+    await db.syncState.put({
+      id: 'library',
+      fileId: file.id,
+      remoteVersion: file.version,
+      base: JSON.stringify({
+        categories: [],
+        folderItems: [makeMembership(UNSORTED_FOLDER_ID, 'work:1')],
+        folders: [makeUnsorted()],
+        items: [makeWork('1')],
+      }),
+      syncedAt: 1000,
+    });
+
+    const res = await syncLibrary({ db, drive, now: () => 2000 });
+    expect(res).toEqual({
+      ok: true,
+      outcome: 'upToDate',
+      localChanged: false,
+      changedKeys: [],
+      syncedAt: 2000,
+      pendingSubscriptions: false,
+    });
+  });
+
+  it('round-trips publications and subscription refs between two devices, creates pending subscriptions, and deletes removed refs', async () => {
+    const dbA = await openFreshDb('CloudA');
+    const dbB = await openFreshDb('CloudB');
+
+    const pub: Publication = {
+      id: 'pub-file-1',
+      kind: 'folder',
+      sourceId: 'f1',
+      name: 'Shared',
+      includeNotes: false,
+      publishedAt: 1000,
+      updatedAt: 1000,
+      contentHash: 'hash-1',
+    };
+    const subRef: SubscriptionRef = {
+      id: 'sub-file-1',
+      resourceKey: 'rk-1',
+      kind: 'category',
+      name: 'Remote Cat',
+      addedAt: 1000,
+      order: 0,
+    };
+
+    await seedDb(dbA, {
+      folders: [makeUnsorted(), makeFolder('f1', 'Shared')],
+      publications: [pub],
+      subscriptions: [subRef],
+    });
+
+    // Device A uploads; Device B downloads and gets a pending subscription.
+    const resA1 = await syncLibrary({ db: dbA, drive, now: () => 1000 });
+    expect(resA1).toMatchObject({ ok: true, outcome: 'created', pendingSubscriptions: false });
+
+    const resB1 = await syncLibrary({ db: dbB, drive, now: () => 1100 });
+    expect(resB1).toMatchObject({
+      ok: true,
+      outcome: 'downloaded',
+      localChanged: true,
+      pendingSubscriptions: true,
+    });
+
+    expect(await dbB.publications.get('pub-file-1')).toEqual(pub);
+    expect(await dbB.subscriptions.get('sub-file-1')).toEqual({
+      ...subRef,
+      data: null,
+      contentHash: '',
+      checkedAt: 0,
+      updatedAt: 0,
+      status: 'pending',
+    });
+
+    // Device A deletes the subscription and syncs; Device B leaves it unchanged and syncs -> deleted on B.
+    await dbA.subscriptions.delete('sub-file-1');
+    await syncLibrary({ db: dbA, drive, now: () => 2000 });
+
+    const resB2 = await syncLibrary({ db: dbB, drive, now: () => 2100 });
+    expect(resB2).toMatchObject({
+      ok: true,
+      outcome: 'downloaded',
+      pendingSubscriptions: false,
+    });
+    expect(await dbB.subscriptions.get('sub-file-1')).toBeUndefined();
+  });
+
+  it('drops malformed publication and subscription records in parseRemote', () => {
+    const raw = JSON.stringify({
+      format: EXPORT_FORMAT,
+      version: EXPORT_VERSION,
+      exportedAt: '2026-11-26T00:00:00.000Z',
+      scope: { type: 'all' },
+      categories: [],
+      folders: [],
+      items: [],
+      folderItems: [],
+      cloud: {
+        publications: [
+          {
+            id: 'p-ok',
+            kind: 'folder',
+            sourceId: 'f1',
+            name: 'Valid',
+            includeNotes: true,
+            publishedAt: 100,
+            updatedAt: 200,
+            contentHash: 'abc',
+          },
+          { id: 'p-bad-kind', kind: 'all', sourceId: 'f1', name: 'X', includeNotes: false, publishedAt: 1, updatedAt: 1, contentHash: 'a' },
+          { id: 'p-bad-num', kind: 'folder', sourceId: 'f1', name: 'X', includeNotes: false, publishedAt: '1', updatedAt: 1, contentHash: 'a' },
+        ],
+        subscriptions: [
+          { id: 's-ok', kind: 'category', name: 'Good', addedAt: 100, order: 0, resourceKey: 'rk' },
+          { id: 's-bad-rk', kind: 'folder', name: 'Bad', addedAt: 100, order: 1, resourceKey: 123 },
+          { id: '', kind: 'folder', name: 'EmptyId', addedAt: 100, order: 2 },
+        ],
+      },
+    });
+
+    const parsed = parseRemote(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.content.publications.map((p) => p.id)).toEqual(['p-ok']);
+    expect(parsed.content.subscriptions).toEqual([
+      { id: 's-ok', kind: 'category', name: 'Good', addedAt: 100, order: 0, resourceKey: 'rk' },
+    ]);
   });
 });

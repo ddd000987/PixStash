@@ -21,6 +21,8 @@ export interface Settings {
   blurR18: boolean;
   previewOnHover: boolean;
   autoSync: boolean;
+  /** Include subscription items in All, Users, Works, Images and search (13.6). */
+  showSubscriptionsInAll: boolean;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'hotkeys'>> & {
@@ -46,6 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blurR18: false,
   previewOnHover: true,
   autoSync: false,
+  showSubscriptionsInAll: false,
 };
 
 const STORAGE_KEY = 'settings';

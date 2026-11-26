@@ -24,6 +24,10 @@ import {
   type CloudErrorCode,
   type DriveClient,
   type DriveFileInfo,
+  type PartKind,
+  type Publication,
+  type Subscription,
+  type SubscriptionRef,
   type SyncStateRecord,
 } from './types';
 
@@ -42,6 +46,7 @@ export type SyncResult =
       localChanged: boolean;
       changedKeys: string[];
       syncedAt: number;
+      pendingSubscriptions: boolean;
     }
   | {
       ok: false;
@@ -80,18 +85,120 @@ function groupMemberships(rows: readonly FolderItem[]): Map<string, FolderItem[]
   return byKey;
 }
 
+function toSubscriptionRef(sub: Subscription): SubscriptionRef {
+  const ref: SubscriptionRef = {
+    id: sub.id,
+    kind: sub.kind,
+    name: sub.name,
+    addedAt: sub.addedAt,
+    order: sub.order,
+  };
+  if (sub.resourceKey) {
+    ref.resourceKey = sub.resourceKey;
+  }
+  return ref;
+}
+
+function isPartKind(value: unknown): value is PartKind {
+  return value === 'category' || value === 'folder';
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function parsePublication(raw: unknown): Publication | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  if (
+    typeof rec.id !== 'string' ||
+    rec.id.length === 0 ||
+    !isPartKind(rec.kind) ||
+    typeof rec.sourceId !== 'string' ||
+    typeof rec.name !== 'string' ||
+    typeof rec.contentHash !== 'string' ||
+    typeof rec.includeNotes !== 'boolean' ||
+    !isFiniteNumber(rec.publishedAt) ||
+    !isFiniteNumber(rec.updatedAt)
+  ) {
+    return null;
+  }
+  return {
+    id: rec.id,
+    kind: rec.kind,
+    sourceId: rec.sourceId,
+    name: rec.name,
+    includeNotes: rec.includeNotes,
+    publishedAt: rec.publishedAt,
+    updatedAt: rec.updatedAt,
+    contentHash: rec.contentHash,
+  };
+}
+
+function parseSubscriptionRef(raw: unknown): SubscriptionRef | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  if (
+    typeof rec.id !== 'string' ||
+    rec.id.length === 0 ||
+    !isPartKind(rec.kind) ||
+    typeof rec.name !== 'string' ||
+    !isFiniteNumber(rec.addedAt) ||
+    !isFiniteNumber(rec.order)
+  ) {
+    return null;
+  }
+  if (rec.resourceKey !== undefined && typeof rec.resourceKey !== 'string') {
+    return null;
+  }
+  const ref: SubscriptionRef = {
+    id: rec.id,
+    kind: rec.kind,
+    name: rec.name,
+    addedAt: rec.addedAt,
+    order: rec.order,
+  };
+  if (rec.resourceKey) {
+    ref.resourceKey = rec.resourceKey;
+  }
+  return ref;
+}
+
 export async function readLocalContent(db: PixStashDB): Promise<SyncContent> {
   return db.transaction(
     'r',
-    [db.categories, db.folders, db.items, db.folderItems],
+    [
+      db.categories,
+      db.folders,
+      db.items,
+      db.folderItems,
+      db.publications,
+      db.subscriptions,
+    ],
     async () => {
-      const [categories, folders, items, folderItems] = await Promise.all([
+      const [
+        categories,
+        folders,
+        items,
+        folderItems,
+        publications,
+        subscriptions,
+      ] = await Promise.all([
         db.categories.toArray(),
         db.folders.toArray(),
         db.items.toArray(),
         db.folderItems.toArray(),
+        db.publications.toArray(),
+        db.subscriptions.toArray(),
       ]);
-      return { categories, folders, items, folderItems };
+      return {
+        categories,
+        folders,
+        items,
+        folderItems,
+        publications,
+        subscriptions: subscriptions.map(toSubscriptionRef),
+      };
     },
   );
 }
@@ -100,7 +207,7 @@ export async function writeLocalContent(
   db: PixStashDB,
   content: SyncContent,
   now = Date.now(),
-): Promise<{ changedKeys: string[] }> {
+): Promise<{ changedKeys: string[]; pendingSubscriptions: boolean }> {
   const categories = content.categories.map((c) => ({ ...c }));
   const folders = content.folders.map((f) => ({ ...f }));
   if (!folders.some((f) => f.id === UNSORTED_FOLDER_ID)) {
@@ -114,16 +221,28 @@ export async function writeLocalContent(
   }
   const items = content.items.map((i) => ({ ...i }));
   const folderItems = content.folderItems.map((fi) => ({ ...fi }));
+  const publications = (content.publications ?? []).map((p) => ({ ...p }));
+  const subscriptionRefs = content.subscriptions ?? [];
 
   return db.transaction(
     'rw',
-    [db.items, db.categories, db.folders, db.folderItems, db.thumbs],
+    [
+      db.items,
+      db.categories,
+      db.folders,
+      db.folderItems,
+      db.thumbs,
+      db.publications,
+      db.subscriptions,
+    ],
     async () => {
-      const [prevItems, prevFolderItems, prevThumbKeys] = await Promise.all([
-        db.items.toArray(),
-        db.folderItems.toArray(),
-        db.thumbs.toCollection().primaryKeys() as Promise<string[]>,
-      ]);
+      const [prevItems, prevFolderItems, prevThumbKeys, prevSubscriptions] =
+        await Promise.all([
+          db.items.toArray(),
+          db.folderItems.toArray(),
+          db.thumbs.toCollection().primaryKeys() as Promise<string[]>,
+          db.subscriptions.toArray(),
+        ]);
 
       const nextItemKeys = new Set(items.map((i) => i.key));
       const staleThumbKeys = prevThumbKeys.filter((k) => !nextItemKeys.has(k));
@@ -136,6 +255,7 @@ export async function writeLocalContent(
         db.categories.clear(),
         db.folders.clear(),
         db.folderItems.clear(),
+        db.publications.clear(),
       ]);
 
       if (categories.length > 0) {
@@ -149,6 +269,59 @@ export async function writeLocalContent(
       }
       if (folderItems.length > 0) {
         await db.folderItems.bulkAdd(folderItems);
+      }
+      if (publications.length > 0) {
+        await db.publications.bulkAdd(publications);
+      }
+
+      const prevSubsById = new Map(prevSubscriptions.map((s) => [s.id, s]));
+      const nextSubIds = new Set(subscriptionRefs.map((s) => s.id));
+      const removedSubIds = prevSubscriptions
+        .filter((s) => !nextSubIds.has(s.id))
+        .map((s) => s.id);
+      if (removedSubIds.length > 0) {
+        await db.subscriptions.bulkDelete(removedSubIds);
+      }
+
+      const subsToPut: Subscription[] = [];
+      let pendingSubscriptions = false;
+      for (const ref of subscriptionRefs) {
+        const existing = prevSubsById.get(ref.id);
+        if (existing) {
+          const updated: Subscription = {
+            ...existing,
+            kind: ref.kind,
+            order: ref.order,
+            name: existing.status === 'pending' ? ref.name : existing.name,
+          };
+          if (ref.resourceKey) {
+            updated.resourceKey = ref.resourceKey;
+          } else {
+            delete updated.resourceKey;
+          }
+          subsToPut.push(updated);
+        } else {
+          const inserted: Subscription = {
+            id: ref.id,
+            kind: ref.kind,
+            name: ref.name,
+            addedAt: ref.addedAt,
+            order: ref.order,
+            data: null,
+            contentHash: '',
+            checkedAt: 0,
+            updatedAt: 0,
+            status: 'pending',
+          };
+          if (ref.resourceKey) {
+            inserted.resourceKey = ref.resourceKey;
+          }
+          subsToPut.push(inserted);
+          pendingSubscriptions = true;
+        }
+      }
+      if (subsToPut.length > 0) {
+        await db.subscriptions.bulkPut(subsToPut);
       }
 
       const allItemKeys = items.map((i) => i.key);
@@ -184,14 +357,22 @@ export async function writeLocalContent(
         }
       }
 
-      return { changedKeys: [...changed].sort(compareStr) };
+      return {
+        changedKeys: [...changed].sort(compareStr),
+        pendingSubscriptions,
+      };
     },
   );
 }
 
 export function contentToJson(content: SyncContent, now: Date): string {
   const normalized = normalizeContent(content);
-  const file: ExportFileV1 = {
+  const file: ExportFileV1 & {
+    cloud: {
+      publications: Publication[];
+      subscriptions: SubscriptionRef[];
+    };
+  } = {
     format: EXPORT_FORMAT,
     version: EXPORT_VERSION,
     exportedAt: now.toISOString(),
@@ -200,6 +381,10 @@ export function contentToJson(content: SyncContent, now: Date): string {
     folders: normalized.folders,
     items: normalized.items,
     folderItems: normalized.folderItems,
+    cloud: {
+      publications: normalized.publications,
+      subscriptions: normalized.subscriptions,
+    },
   };
   return JSON.stringify(file);
 }
@@ -236,10 +421,38 @@ export function parseRemote(
     };
   }
 
+  const publications: Publication[] = [];
+  const subscriptions: SubscriptionRef[] = [];
+  if (raw && typeof raw === 'object') {
+    const cloud = (raw as Record<string, unknown>).cloud;
+    if (cloud && typeof cloud === 'object') {
+      const cloudRec = cloud as Record<string, unknown>;
+      if (Array.isArray(cloudRec.publications)) {
+        for (const item of cloudRec.publications) {
+          const pub = parsePublication(item);
+          if (pub) publications.push(pub);
+        }
+      }
+      if (Array.isArray(cloudRec.subscriptions)) {
+        for (const item of cloudRec.subscriptions) {
+          const ref = parseSubscriptionRef(item);
+          if (ref) subscriptions.push(ref);
+        }
+      }
+    }
+  }
+
   const { categories, folders, items, folderItems } = parsed.data.file;
   return {
     ok: true,
-    content: { categories, folders, items, folderItems },
+    content: {
+      categories,
+      folders,
+      items,
+      folderItems,
+      publications,
+      subscriptions,
+    },
   };
 }
 
@@ -265,6 +478,7 @@ async function runSync(
   const nowFn = deps.now ?? Date.now;
 
   let anyLocalChanged = false;
+  let anyPendingSubscriptions = false;
   const allChangedKeys = new Set<string>();
 
   async function finish(
@@ -276,9 +490,16 @@ async function runSync(
     const nowTs = nowFn();
     let localWritten = false;
     if (!contentEquals(result, localBefore)) {
-      const { changedKeys } = await writeLocalContent(db, result, nowTs);
+      const { changedKeys, pendingSubscriptions } = await writeLocalContent(
+        db,
+        result,
+        nowTs,
+      );
       localWritten = true;
       anyLocalChanged = true;
+      if (pendingSubscriptions) {
+        anyPendingSubscriptions = true;
+      }
       for (const key of changedKeys) {
         allChangedKeys.add(key);
       }
@@ -305,6 +526,7 @@ async function runSync(
           localChanged: anyLocalChanged,
           changedKeys: [...allChangedKeys].sort(compareStr),
           syncedAt: nowTs,
+          pendingSubscriptions: anyPendingSubscriptions,
         },
       };
     }
@@ -352,6 +574,7 @@ async function runSync(
         localChanged: changedLocally,
         changedKeys: [...allChangedKeys].sort(compareStr),
         syncedAt: nowTs,
+        pendingSubscriptions: anyPendingSubscriptions,
       },
     };
   }
@@ -426,10 +649,11 @@ async function runSync(
               localChanged: anyLocalChanged,
               changedKeys: [...allChangedKeys].sort(compareStr),
               syncedAt: nowTs,
+              pendingSubscriptions: anyPendingSubscriptions,
             };
           }
 
-          const base = JSON.parse(state.base) as SyncContent;
+          const base = normalizeContent(JSON.parse(state.base) as SyncContent);
           let remote: SyncContent;
           if (sameRemoteVersion) {
             remote = base;
@@ -473,14 +697,18 @@ async function runSync(
   }
 }
 
-export function syncLibrary(
-  deps: SyncDeps,
-  opts?: { choice?: SyncChoice },
-): Promise<SyncResult> {
-  const run = syncQueue.then(() => runSync(deps, opts));
+export function runExclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const run = syncQueue.then(fn);
   syncQueue = run.then(
     () => undefined,
     () => undefined,
   );
   return run;
+}
+
+export function syncLibrary(
+  deps: SyncDeps,
+  opts?: { choice?: SyncChoice },
+): Promise<SyncResult> {
+  return runExclusive(() => runSync(deps, opts));
 }
