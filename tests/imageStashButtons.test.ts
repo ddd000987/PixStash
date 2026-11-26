@@ -124,4 +124,49 @@ describe('createImageStashButtons', () => {
     controller.setEnabled(false);
     expect(link.querySelector(HOST_SELECTOR)).toBeNull();
   });
+
+  it('starts the radial gesture on drag and leaves right-click alone', () => {
+    const link = addImageLink();
+    const opened: { illustId: string; page: number }[] = [];
+    const onClick = vi.fn();
+    controller = createImageStashButtons({
+      store: fakeStore(),
+      onClick,
+      onRadial: (target) => ({
+        open: () => opened.push({ illustId: target.illustId, page: target.page }),
+        move: () => {},
+        release: () => {},
+        cancel: () => {},
+      }),
+      doc: document,
+    });
+    controller.setEnabled(true);
+    const host = link.querySelector<HTMLElement>(HOST_SELECTOR)!;
+
+    const ctx = new MouseEvent('contextmenu', { cancelable: true });
+    host.dispatchEvent(ctx);
+    expect(ctx.defaultPrevented).toBe(false);
+    expect(opened).toEqual([]);
+
+    const down = new MouseEvent('pointerdown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    Object.defineProperty(down, 'pointerId', { value: 1 });
+    host.dispatchEvent(down);
+    const move = new MouseEvent('pointermove', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 30,
+      clientY: 10,
+    });
+    Object.defineProperty(move, 'pointerId', { value: 1 });
+    host.dispatchEvent(move);
+
+    expect(opened).toEqual([{ illustId: '123456', page: 2 }]);
+    expect(onClick).not.toHaveBeenCalled();
+  });
 });

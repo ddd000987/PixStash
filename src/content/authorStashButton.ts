@@ -5,7 +5,10 @@ import {
   parseUserIdFromHref,
   parseUserIdFromPath,
 } from '../lib/pixiv/parse';
+import { DEFAULT_SETTINGS } from '../lib/settings';
 import { itemKey } from '../lib/types';
+import type { RadialGestureSession } from './actions';
+import { attachPressGesture } from './pressGesture';
 
 /**
  * Pixiv's follow buttons. The label stays "follow" while following too; the
@@ -123,8 +126,10 @@ export interface AuthorStashButtonOptions {
   isStashed: (userId: string) => Promise<boolean>;
   /** Stash the author, or remove them when already stashed. */
   onClick: (userId: string, click: AuthorButtonClick) => void;
-  /** Right-click: open the folder picker for the author. */
-  onMenu?: (userId: string, anchor: DOMRect) => void;
+  /** Press-hold or press-drag: open the radial menu for the author. */
+  onRadial?: (userId: string) => RadialGestureSession;
+  /** Hold time in ms before the radial menu opens. */
+  holdMs?: () => number;
   doc?: Document;
   getPathname?: () => string;
 }
@@ -142,6 +147,7 @@ interface Mounted {
   button: HTMLButtonElement;
   text: HTMLSpanElement;
   userId: string;
+  detachGesture: () => void;
 }
 
 /**
@@ -211,21 +217,44 @@ export function createAuthorStashButton(
     button.appendChild(text);
     shadow.appendChild(button);
 
-    const m: Mounted = { host, button, text, userId };
-    // On the host, so clicks from the shadow root and from tests both arrive.
-    host.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      opts.onClick(m.userId, {
-        stashed: states.get(m.userId) ?? false,
-        withPicker: ev.shiftKey,
-        anchor: button.getBoundingClientRect(),
-      });
-    });
-    host.addEventListener('contextmenu', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      opts.onMenu?.(m.userId, button.getBoundingClientRect());
+    let session: RadialGestureSession | null = null;
+    const m: Mounted = {
+      host,
+      button,
+      text,
+      userId,
+      detachGesture: () => {},
+    };
+    // On the host, so events from the shadow root and from tests both arrive.
+    m.detachGesture = attachPressGesture(host, {
+      holdMs: () => opts.holdMs?.() ?? DEFAULT_SETTINGS.radialHoldMs,
+      onPress: () => {
+        session?.cancel();
+        session = opts.onRadial?.(m.userId) ?? null;
+      },
+      onTap: ({ shiftKey }) => {
+        session?.cancel();
+        session = null;
+        opts.onClick(m.userId, {
+          stashed: states.get(m.userId) ?? false,
+          withPicker: shiftKey,
+          anchor: button.getBoundingClientRect(),
+        });
+      },
+      onOpen: (pt) => {
+        session?.open(pt);
+      },
+      onMove: (pt) => {
+        session?.move(pt);
+      },
+      onRelease: (pt) => {
+        session?.release(pt);
+        session = null;
+      },
+      onCancel: () => {
+        session?.cancel();
+        session = null;
+      },
     });
     return m;
   };
@@ -258,6 +287,7 @@ export function createAuthorStashButton(
         seen.add(follow);
         let m = mounted.get(follow);
         if (m && m.userId !== userId) {
+          m.detachGesture();
           m.host.remove();
           m = undefined;
         }
@@ -278,6 +308,7 @@ export function createAuthorStashButton(
 
     for (const [follow, m] of mounted) {
       if (!seen.has(follow)) {
+        m.detachGesture();
         m.host.remove();
         mounted.delete(follow);
       }
@@ -310,7 +341,10 @@ export function createAuthorStashButton(
   const stop = () => {
     observer?.disconnect();
     observer = null;
-    for (const m of mounted.values()) m.host.remove();
+    for (const m of mounted.values()) {
+      m.detachGesture();
+      m.host.remove();
+    }
     mounted.clear();
     // Forget states so the next start reads them fresh.
     states.clear();

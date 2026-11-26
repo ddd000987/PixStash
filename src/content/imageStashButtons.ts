@@ -1,6 +1,9 @@
 import { t } from '../lib/i18n';
 import { parseImageUrl } from '../lib/pixiv/parse';
+import { DEFAULT_SETTINGS } from '../lib/settings';
+import type { RadialGestureSession } from './actions';
 import type { StashStateStore } from './markers';
+import { attachPressGesture } from './pressGesture';
 
 /** Link around each full-size image on a Pixiv artwork page. */
 export const ARTWORK_IMAGE_LINK_SELECTOR = 'a.gtm-expand-full-size-illust';
@@ -101,8 +104,10 @@ export interface ImageStashButtonsOptions {
   store: StashStateStore;
   /** Stash the image, or remove it when it is already stashed. */
   onClick: (target: ImageStashTarget, click: ImageButtonClick) => void;
-  /** Right-click: open the menu for this image. */
-  onMenu?: (target: ImageStashTarget, anchor: DOMRect) => void;
+  /** Press-hold or press-drag: open the radial menu for this image. */
+  onRadial?: (target: ImageStashTarget) => RadialGestureSession;
+  /** Hold time in ms before the radial menu opens. */
+  holdMs?: () => number;
   doc?: Document;
 }
 
@@ -118,6 +123,7 @@ interface Mounted {
   button: HTMLButtonElement;
   target: ImageStashTarget;
   stashed: boolean;
+  detachGesture: () => void;
 }
 
 const HOST_ATTR = 'data-pixstash-image-button';
@@ -164,22 +170,44 @@ export function createImageStashButtons(
     button.innerHTML = ICON_SVG;
     shadow.appendChild(button);
 
-    const m: Mounted = { host, button, target, stashed: false };
-    // The link opens Pixiv's image viewer; keep our clicks away from it.
-    button.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      opts.onClick(m.target, {
-        stashed: m.stashed,
-        withPicker: ev.shiftKey,
-        anchor: button.getBoundingClientRect(),
-      });
-    });
-
-    button.addEventListener('contextmenu', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      opts.onMenu?.(m.target, button.getBoundingClientRect());
+    let session: RadialGestureSession | null = null;
+    const m: Mounted = {
+      host,
+      button,
+      target,
+      stashed: false,
+      detachGesture: () => {},
+    };
+    // On the host, so events from the shadow root and from tests both arrive.
+    m.detachGesture = attachPressGesture(host, {
+      holdMs: () => opts.holdMs?.() ?? DEFAULT_SETTINGS.radialHoldMs,
+      onPress: () => {
+        session?.cancel();
+        session = opts.onRadial?.(m.target) ?? null;
+      },
+      onTap: ({ shiftKey }) => {
+        session?.cancel();
+        session = null;
+        opts.onClick(m.target, {
+          stashed: m.stashed,
+          withPicker: shiftKey,
+          anchor: button.getBoundingClientRect(),
+        });
+      },
+      onOpen: (pt) => {
+        session?.open(pt);
+      },
+      onMove: (pt) => {
+        session?.move(pt);
+      },
+      onRelease: (pt) => {
+        session?.release(pt);
+        session = null;
+      },
+      onCancel: () => {
+        session?.cancel();
+        session = null;
+      },
     });
 
     link.appendChild(host);
@@ -224,6 +252,7 @@ export function createImageStashButtons(
       };
       let m = mounted.get(link);
       if (!m || !m.host.isConnected) {
+        m?.detachGesture();
         m?.host.remove();
         m = mount(link, target);
       } else {
@@ -234,6 +263,7 @@ export function createImageStashButtons(
     }
     for (const [link, m] of mounted) {
       if (!seen.has(link)) {
+        m.detachGesture();
         m.host.remove();
         mounted.delete(link);
       }
@@ -271,7 +301,10 @@ export function createImageStashButtons(
     observer = null;
     unsubscribe?.();
     unsubscribe = null;
-    for (const m of mounted.values()) m.host.remove();
+    for (const m of mounted.values()) {
+      m.detachGesture();
+      m.host.remove();
+    }
     mounted.clear();
   };
 

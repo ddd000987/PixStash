@@ -36,7 +36,7 @@ function flush() {
 function setup(html: string, pathname: string, stashed = false) {
   document.body.innerHTML = html;
   const clicks: { userId: string; stashed: boolean; withPicker: boolean }[] = [];
-  const menus: string[] = [];
+  const radials: string[] = [];
   const asked: string[] = [];
   const ctrl = createAuthorStashButton({
     isStashed: async (userId) => {
@@ -45,13 +45,18 @@ function setup(html: string, pathname: string, stashed = false) {
     },
     onClick: (userId, click) =>
       clicks.push({ userId, stashed: click.stashed, withPicker: click.withPicker }),
-    onMenu: (userId) => menus.push(userId),
+    onRadial: (userId) => ({
+      open: () => radials.push(userId),
+      move: () => {},
+      release: () => {},
+      cancel: () => {},
+    }),
     getPathname: () => pathname,
   });
   ctrl.setEnabled(true);
   const hosts = () =>
     Array.from(document.querySelectorAll('[data-pixstash-author-button]'));
-  return { ctrl, clicks, menus, asked, hosts };
+  return { ctrl, clicks, radials, asked, hosts };
 }
 
 describe('followButtonUserId', () => {
@@ -105,16 +110,36 @@ describe('createAuthorStashButton', () => {
     ctrl.dispose();
   });
 
-  it('reports the stashed state on click and opens the menu on right-click', async () => {
-    const { ctrl, clicks, menus, asked, hosts } = setup(USER_HEADER, '/en/users/42', true);
+  it('reports the stashed state on click, opens radial on drag, and leaves right-click alone', async () => {
+    const { ctrl, clicks, radials, asked, hosts } = setup(USER_HEADER, '/en/users/42', true);
     await flush();
     expect(asked).toEqual(['42']);
     hosts()[0]!.dispatchEvent(new MouseEvent('click', { shiftKey: true }));
     expect(clicks).toEqual([{ userId: '42', stashed: true, withPicker: true }]);
+
     const contextmenu = new MouseEvent('contextmenu', { cancelable: true });
     hosts()[0]!.dispatchEvent(contextmenu);
-    expect(menus).toEqual(['42']);
-    expect(contextmenu.defaultPrevented).toBe(true);
+    expect(radials).toEqual([]);
+    expect(contextmenu.defaultPrevented).toBe(false);
+
+    const down = new MouseEvent('pointerdown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    Object.defineProperty(down, 'pointerId', { value: 1 });
+    hosts()[0]!.dispatchEvent(down);
+    const move = new MouseEvent('pointermove', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 30,
+      clientY: 10,
+    });
+    Object.defineProperty(move, 'pointerId', { value: 1 });
+    hosts()[0]!.dispatchEvent(move);
+    expect(radials).toEqual(['42']);
     ctrl.dispose();
   });
 

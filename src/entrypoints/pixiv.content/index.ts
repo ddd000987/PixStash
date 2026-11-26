@@ -1,14 +1,15 @@
 import {
   handleAuthorButtonClick,
-  handleAuthorButtonMenu,
+  handleAuthorButtonRadial,
   handleImageButtonClick,
-  handleImageButtonMenu,
+  handleImageButtonRadial,
   handleThumbButtonClick,
-  handleThumbButtonMenu,
+  handleThumbButtonRadial,
   handleStashAction,
   handleStashUserAction,
   handleStashWithPickerAction,
   handleStashWorkAction,
+  isStashMenuOpen,
 } from '../../content/actions';
 import { handleFetchJsonInTab } from '../../content/fetchJson';
 import {
@@ -20,7 +21,6 @@ import { createImageStashButtons } from '../../content/imageStashButtons';
 import { createLibraryButton } from '../../content/libraryButton';
 import { createThumbStashButton } from '../../content/thumbStashButton';
 import { createPbdBadge } from '../../content/pbdBadge';
-import { isPickerOpen } from '../../content/picker';
 import {
   buildImageItem,
   buildUserItem,
@@ -127,15 +127,18 @@ export default defineContentScript({
     const markers = createMarkersController(store);
     const pbdBadge = createPbdBadge(store);
     const libraryButton = createLibraryButton();
+    const holdMs = () => settings.radialHoldMs;
     const imageButtons = createImageStashButtons({
       store,
       onClick: handleImageButtonClick,
-      onMenu: (target, anchor) => handleImageButtonMenu(target, anchor),
+      onRadial: handleImageButtonRadial,
+      holdMs,
     });
     const thumbButton = createThumbStashButton({
       store,
       onClick: handleThumbButtonClick,
-      onMenu: (illustId, anchor) => handleThumbButtonMenu(illustId, anchor),
+      onRadial: (illustId) => handleThumbButtonRadial(illustId),
+      holdMs,
     });
     const authorButton = createAuthorStashButton({
       isStashed: async (userId) => {
@@ -146,7 +149,8 @@ export default defineContentScript({
         return res.ok && res.exists;
       },
       onClick: handleAuthorButtonClick,
-      onMenu: (userId, anchor) => handleAuthorButtonMenu(userId, anchor),
+      onRadial: handleAuthorButtonRadial,
+      holdMs,
     });
     const hoverTracker = createHoverTracker();
 
@@ -191,7 +195,7 @@ export default defineContentScript({
       'keydown',
       (ev) => {
         if (ev.repeat || ev.isComposing) return;
-        if (isPickerOpen()) return;
+        if (isStashMenuOpen()) return;
         if (isTypingTarget(document.activeElement)) return;
 
         const hovered = hoverTracker.getHovered();

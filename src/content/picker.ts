@@ -22,6 +22,8 @@ export interface PickerOptions {
   /** With more than one, a switch at the top chooses between them. */
   targets: PickerTarget[];
   initialTarget?: number;
+  /** When set, show only that category's folders (null = No category). */
+  categoryFilter?: string | null;
 }
 
 export interface PickerResult {
@@ -66,6 +68,7 @@ export function groupFolders(
   categories: Category[],
   query: string,
   unsortedLabel: string,
+  categoryFilter?: string | null,
 ): PickerFolderGroup[] {
   const needle = query.trim().toLowerCase();
   const sortedCategories = [...categories].sort((a, b) => a.order - b.order);
@@ -81,46 +84,51 @@ export function groupFolders(
 
   const groups: PickerFolderGroup[] = [];
 
-  for (const cat of sortedCategories) {
-    const items = folders
-      .filter((f) => f.categoryId === cat.id)
-      .sort((a, b) => a.order - b.order)
-      .map((f) => ({
-        id: f.id,
-        name: displayName(f),
-        categoryId: f.categoryId,
-      }))
-      .filter((item) => matches(item.name));
+  if (categoryFilter !== null) {
+    for (const cat of sortedCategories) {
+      if (categoryFilter !== undefined && cat.id !== categoryFilter) continue;
+      const items = folders
+        .filter((f) => f.categoryId === cat.id)
+        .sort((a, b) => a.order - b.order)
+        .map((f) => ({
+          id: f.id,
+          name: displayName(f),
+          categoryId: f.categoryId,
+        }))
+        .filter((item) => matches(item.name));
 
-    if (items.length > 0) {
-      groups.push({
-        categoryId: cat.id,
-        categoryName: cat.name,
-        folders: items,
-      });
+      if (items.length > 0) {
+        groups.push({
+          categoryId: cat.id,
+          categoryName: cat.name,
+          folders: items,
+        });
+      }
     }
   }
 
-  const uncategorized = folders
-    .filter((f) => f.categoryId === null || !categoryIds.has(f.categoryId))
-    .sort((a, b) => {
-      if (a.id === UNSORTED_FOLDER_ID && b.id !== UNSORTED_FOLDER_ID) return -1;
-      if (b.id === UNSORTED_FOLDER_ID && a.id !== UNSORTED_FOLDER_ID) return 1;
-      return a.order - b.order;
-    })
-    .map((f) => ({
-      id: f.id,
-      name: displayName(f),
-      categoryId: null,
-    }))
-    .filter((item) => matches(item.name));
+  if (categoryFilter === undefined || categoryFilter === null) {
+    const uncategorized = folders
+      .filter((f) => f.categoryId === null || !categoryIds.has(f.categoryId))
+      .sort((a, b) => {
+        if (a.id === UNSORTED_FOLDER_ID && b.id !== UNSORTED_FOLDER_ID) return -1;
+        if (b.id === UNSORTED_FOLDER_ID && a.id !== UNSORTED_FOLDER_ID) return 1;
+        return a.order - b.order;
+      })
+      .map((f) => ({
+        id: f.id,
+        name: displayName(f),
+        categoryId: null,
+      }))
+      .filter((item) => matches(item.name));
 
-  if (uncategorized.length > 0) {
-    groups.push({
-      categoryId: null,
-      categoryName: null,
-      folders: uncategorized,
-    });
+    if (uncategorized.length > 0) {
+      groups.push({
+        categoryId: null,
+        categoryName: null,
+        folders: uncategorized,
+      });
+    }
   }
 
   return groups;
@@ -437,8 +445,25 @@ const PICKER_STYLES = `
 
 let activeCancel: (() => void) | null = null;
 
+/** Pickers that are loading their data and will open soon. */
+let pendingOpens = 0;
+
 export function isPickerOpen(): boolean {
-  return activeCancel !== null;
+  return activeCancel !== null || pendingOpens > 0;
+}
+
+/**
+ * Counts the picker as open while its data loads, so PBD's preview is kept
+ * between closing another menu and the picker mounting. Returns the release.
+ */
+export function holdPickerOpen(): () => void {
+  pendingOpens++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    pendingOpens--;
+  };
 }
 
 function positionHost(host: HTMLDivElement, panel: HTMLDivElement, anchor: DOMRect | null): void {
@@ -642,6 +667,7 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
         categories,
         query,
         t('folder.unsorted'),
+        opts.categoryFilter,
       );
 
       if (groups.length === 0) {
@@ -759,6 +785,9 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
       newErrorEl.style.display = 'none';
       newErrorEl.textContent = '';
       renderCategoryOptions();
+      if (opts.categoryFilter !== undefined) {
+        newCatSelect.value = opts.categoryFilter ?? '';
+      }
       positionHost(host, panel, opts.anchor);
       newNameInput.focus();
     };

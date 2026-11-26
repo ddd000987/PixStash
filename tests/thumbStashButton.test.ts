@@ -99,7 +99,7 @@ describe('createThumbStashButton with PBD', () => {
     subscribe: () => () => {},
   };
 
-  async function setupHovered(onMenu?: (id: string) => void) {
+  async function setupHovered(onRadialOpen?: (id: string) => void) {
     const { createThumbStashButton } = await import('../src/content/thumbStashButton');
     document.body.innerHTML = `
       <div id="pbd" data-mouseover="1"><a href="/artworks/5"><img id="img" src="x.jpg" /></a></div>
@@ -117,7 +117,14 @@ describe('createThumbStashButton with PBD', () => {
     const ctrl = createThumbStashButton({
       store,
       onClick: () => {},
-      onMenu: onMenu ? (id) => onMenu(id) : undefined,
+      onRadial: onRadialOpen
+        ? (id) => ({
+            open: () => onRadialOpen(id),
+            move: () => {},
+            release: () => {},
+            cancel: () => {},
+          })
+        : undefined,
     });
     ctrl.setEnabled(true);
     img.dispatchEvent(new Event('pointerover', { bubbles: true }));
@@ -157,13 +164,35 @@ describe('createThumbStashButton with PBD', () => {
     cleanup();
   });
 
-  it('opens the menu on right-click instead of the browser menu', async () => {
+  it('opens the radial menu on press-drag and leaves right-click alone', async () => {
     const opened: string[] = [];
     const { host, cleanup } = await setupHovered((id) => opened.push(id));
-    const ev = new MouseEvent('contextmenu', { cancelable: true });
-    host.dispatchEvent(ev);
+
+    const ctx = new MouseEvent('contextmenu', { cancelable: true });
+    host.dispatchEvent(ctx);
+    expect(opened).toEqual([]);
+    expect(ctx.defaultPrevented).toBe(false);
+
+    const down = new MouseEvent('pointerdown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: 20,
+      clientY: 20,
+    });
+    Object.defineProperty(down, 'pointerId', { value: 1 });
+    host.dispatchEvent(down);
+
+    const move = new MouseEvent('pointermove', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 40,
+      clientY: 20,
+    });
+    Object.defineProperty(move, 'pointerId', { value: 1 });
+    host.dispatchEvent(move);
+
     expect(opened).toEqual(['5']);
-    expect(ev.defaultPrevented).toBe(true);
     cleanup();
   });
 });

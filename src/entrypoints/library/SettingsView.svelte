@@ -20,7 +20,10 @@
   } from '../../lib/hotkey';
   import { sendRequest } from '../../lib/messages';
   import {
+    clampRadialHoldMs,
     DEFAULT_SETTINGS,
+    RADIAL_HOLD_MS_MAX,
+    RADIAL_HOLD_MS_MIN,
     type HotkeySettings,
     type LanguageSetting,
   } from '../../lib/settings';
@@ -400,6 +403,14 @@
     await app.updateSettings({ requestGapMs: clamped });
   }
 
+  async function onRadialHoldChange(ev: Event) {
+    const input = ev.currentTarget as HTMLInputElement;
+    const raw = Number(input.value);
+    const clamped = clampRadialHoldMs(raw);
+    input.value = String(clamped);
+    await app.updateSettings({ radialHoldMs: clamped });
+  }
+
   function onLibraryImportFileChange(ev: Event) {
     const input = ev.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
@@ -660,6 +671,24 @@
                 })}
             />
           </label>
+          <div class="row">
+            <div class="row-info">
+              <label for="setting-radial-hold">
+                {app.tr('settings.radialHoldMs')}
+              </label>
+              <span class="hint">{app.tr('settings.radialHoldMsHint')}</span>
+            </div>
+            <input
+              id="setting-radial-hold"
+              type="number"
+              class="input input-sm num-input"
+              min={RADIAL_HOLD_MS_MIN}
+              max={RADIAL_HOLD_MS_MAX}
+              step="10"
+              value={app.settings.radialHoldMs}
+              onchange={onRadialHoldChange}
+            />
+          </div>
         </div>
       </section>
 

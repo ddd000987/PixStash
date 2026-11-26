@@ -91,6 +91,39 @@ describe('groupFolders', () => {
       },
     ]);
   });
+
+  it('filters to a single category or No category when categoryFilter is set', () => {
+    expect(groupFolders(folders, categories, '', 'Unsorted', 'c1')).toEqual([
+      {
+        categoryId: 'c1',
+        categoryName: 'Themes',
+        folders: [
+          { id: 'f-t1', name: 'Ocean', categoryId: 'c1' },
+          { id: 'f-t2', name: 'Sky', categoryId: 'c1' },
+        ],
+      },
+    ]);
+
+    expect(groupFolders(folders, categories, 'sk', 'Unsorted', 'c1')).toEqual([
+      {
+        categoryId: 'c1',
+        categoryName: 'Themes',
+        folders: [{ id: 'f-t2', name: 'Sky', categoryId: 'c1' }],
+      },
+    ]);
+
+    expect(groupFolders(folders, categories, '', 'Unsorted', null)).toEqual([
+      {
+        categoryId: null,
+        categoryName: null,
+        folders: [
+          { id: UNSORTED_FOLDER_ID, name: 'Unsorted', categoryId: null },
+          { id: 'f-a', name: 'Alpha', categoryId: null },
+          { id: 'f-b', name: 'Beta', categoryId: null },
+        ],
+      },
+    ]);
+  });
 });
 
 describe('toggleFolderSelection', () => {

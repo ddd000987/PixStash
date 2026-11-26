@@ -172,7 +172,8 @@ Small floating panel near the target:
 - Search box (focused), list of folders grouped by category, checkboxes for multi-folder selection.
 - Already-member folders are pre-checked; unchecking removes the membership.
 - "New folder" inline, with category selector.
-- When opened from a button's menu, a switch at the top chooses what to stash (e.g. *Page 4* or *Whole work*); switching re-checks the folders that target is in. When the chosen target is already stashed, **Remove from library** removes it, with Undo as in 6.7.
+- When opened from the radial menu (6.10) with more than one target, a switch at the top chooses what to stash (e.g. *Page 4* or *Whole work*), starting on the target the radial menu had; switching re-checks the folders that target is in. When the chosen target is already stashed, **Remove from library** removes it, with Undo as in 6.7.
+- When opened from a category's **More…** cell in the radial menu, the list shows only that category's folders (the search still filters within it).
 - `Enter` confirms, `Esc` closes. While the picker is open, PBD's preview must not close (PixStash stops propagation of `Esc` and keys typed in the picker).
 
 ### 6.4 Feedback
@@ -199,7 +200,7 @@ Small floating panel near the target:
 - On artwork pages, each full-size image (`a.gtm-expand-full-size-illust`, present for single-page works and after "Show all" on multi-page works) gets a stash button outside its top corner.
 - The button is filled when that page is already stashed as an image item.
 - Click on an empty button stashes that page into Unsorted, like `S`. Click on a filled button removes that image item from the library; the toast offers Undo, which stashes it again into the same folders (with a fresh snapshot; its note is not restored).
-- Right-click (or Shift+click) opens the folder picker in both states. From the right-click menu, it can stash this page or the whole work.
+- Press and hold (or press and drag) opens the radial menu (6.10) in both states; its targets are this page and the whole work, starting on the page. Shift+click opens the folder picker for the page.
 - With PBD installed, it sits below PBD's buttons for that image, on the same side; without PBD it sits at the top on the right.
 - Can be turned off in settings.
 
@@ -207,7 +208,7 @@ Small floating panel near the target:
 
 - While the pointer is on a work thumbnail (a link to `/artworks/{id}` containing an image), a stash button appears at its top-right corner. It hides 100 ms after the pointer leaves both the thumbnail and the button.
 - It acts on the whole work: click on an empty button stashes the work into Unsorted, like `Shift+W`; click on a filled button (the work item is stashed) removes the work item, with Undo as in 6.7. Image items of the same work are not touched. Shift+click opens the folder picker.
-- Right-click opens the folder picker as a menu. While PBD previews a page of this work, the menu can stash that page or the whole work, and starts on the page; otherwise it offers the whole work.
+- Press and hold (or press and drag) opens the radial menu (6.10). While PBD previews a page of this work, its targets are that page and the whole work, starting on the page; otherwise only the whole work. While the radial menu is open, the wheel switches its target instead of being forwarded to PBD.
 - With PBD installed, it sits below PBD's buttons shown for that thumbnail, at the same left edge.
 - The button never modifies Pixiv's DOM: it lives under `<html>`, positioned by page coordinates. It does not move while the pointer is on it.
 - Moving onto the button does not count as leaving the thumbnail, so PBD keeps its preview and buttons. PixStash withholds the `mouseleave` events caused by that move (and the `mouseenter` events when the pointer returns) and replays the `mouseleave` events once the pointer goes elsewhere, or after the menu closes. Wheel events on the button are forwarded to the element PBD listens on, so the wheel still switches preview pages. `mouseover` / `mouseout` are never touched.
@@ -220,9 +221,55 @@ Small floating panel near the target:
   - On user pages (`/users/{id}` and its tabs), after the header's follow button (`button[class*="gtm-profile-follow-button"]`); the author is the page's user.
   - On artwork pages, after the follow button in the author's row (`button[data-click-label="follow"]`; the label stays `follow` while following). The author is the only user linked from the button's row or up to 3 ancestors. Only the author of the first such row in `<main>` gets the button, so follow buttons of other users (recommendations) are left alone; other follow buttons for the same author get one too.
   - It is not shown where there is no follow button (your own profile and works).
-- Click on the outlined button stashes the author into Unsorted, like `Shift+A` with no folder choice; the button then fills and reads "Author stashed". Click on the filled button removes the author, with Undo. Shift+click or right-click opens the folder picker for the author.
+- Click on the outlined button stashes the author into Unsorted, like `Shift+A` with no folder choice; the button then fills and reads "Author stashed". Click on the filled button removes the author, with Undo. Shift+click opens the folder picker for the author; press and hold (or press and drag) opens the radial menu (6.10) for the author.
 - The state is read with `getItemState` and refreshed on `dbChanged` for that author's key. A `MutationObserver` puts the button back when Pixiv re-renders the header or navigates to another user.
 - Can be turned off in settings.
+
+### 6.10 Radial menu
+
+All three stash buttons (6.7–6.9) share one press gesture. Right-click on them gets no PixStash menu.
+
+**Gesture**
+
+| Input | Result |
+|---|---|
+| Primary-button press released within the hold time and within 8 px | Tap: the button's click action (6.7–6.9); with Shift, the folder picker |
+| Press held for the hold time (setting, default 150 ms) | Opens the radial menu |
+| Press moved more than 8 px before the hold time | Opens the radial menu at once |
+| Keyboard activation (Enter / Space on the focused button) | Tap |
+| Other mouse buttons | Nothing (the browser's default) |
+
+- The button takes pointer capture on press, so moves and the release are received anywhere. Native drag of the surrounding link is prevented, so it cannot cancel the gesture.
+- Folders, categories and the targets' states are requested on press, so the menu has them when it opens.
+
+**Layout**
+
+- The menu is centred on the press point, moved inwards just enough to fit in the viewport (8 px margin); when the viewport is too small, it is centred in the viewport.
+- Dead zone in the centre (radius 30 px), inner ring (30–95 px), outer ring (99–175 px).
+- Inner ring, evenly divided, clockwise from the bottom: **More…** (at the bottom), **Remove from library** (disabled when the current target is not stashed), **No category**, then the categories in their order. At most 8 category slices including No category; further categories are reached through More…. A category slice that holds the current target shows a dot.
+- Moving onto a category slice expands its outer arc at once: its folders in their order (for No category: Unsorted first, then the uncategorized folders), then **+ New**. Cells are 28° wide and centred on the category's direction. At most 10 cells: with more than 9 folders, the first 8 folders, **+ New** and **More…**. Folders the current target is in show a check.
+- Labels longer than the cell are cut with an ellipsis; a caption next to the menu shows the current target and the full name of the highlighted entry. With more than one target the caption says that the wheel switches it.
+
+**Selection**
+
+- The highlighted entry follows the pointer's direction from the centre and its distance: dead zone = none; inner ring = that slice; beyond the inner ring = a cell of the expanded arc. Distance past the outer ring still counts, so a quick flick works.
+- Once the pointer is beyond the inner ring, the expanded category stays until the pointer comes back into the inner ring. A flick straight out through a category slice expands it and picks the cell in the same direction.
+- Nothing is highlighted until the pointer has moved 8 px since the menu opened (the centre may have been moved inwards, so the pointer may start over an entry).
+
+**Release**
+
+| Released on | Result |
+|---|---|
+| A folder cell | Toggles that folder for the current target, with the picker's rules (6.3, Unsorted is exclusive): not stashed → stashed into that folder; not a member → added; a member → removed (an item that leaves its last folder goes back to Unsorted; Unsorted itself cannot be unchecked) |
+| **+ New** | A small name box opens next to the menu; `Enter` creates the folder in that category and adds the target to it, `Esc` cancels |
+| A category's **More…** | The folder picker, filtered to that category |
+| Inner **More…** | The folder picker with the menu's targets, starting on the current target |
+| **Remove from library** | Removes the current target, with Undo as in 6.7 |
+| A category slice, or anywhere before the pointer moved 8 px | The menu stays open: moving highlights, a click picks, a click in the dead zone or outside the rings closes |
+| The dead zone after moving | Closes, nothing changes |
+
+- Every change shows the same toasts as the picker (6.4), with Undo and Change folder.
+- `Esc`, window blur or hiding the page closes the menu. While it is open the wheel switches between the targets (when there is more than one) and does not scroll the page; hotkeys (6.2) are ignored; the thumbnail button keeps PBD's withheld `mouseleave` events until it closes (6.8).
 
 ## 7. Library page
 
@@ -330,6 +377,7 @@ Stored in `chrome.storage.local`, edited on the library page.
 | Show stash buttons beside artwork images | On |
 | Show a stash button on hovered thumbnails | On |
 | Show a stash author button next to the follow button | On |
+| Radial menu hold time (ms, 80–500) | 150 |
 | Blur R-18 in library | Off |
 | Preview works on hover | On |
 | Auto sync with Google Drive (13.4) | Off |

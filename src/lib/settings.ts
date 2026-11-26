@@ -18,6 +18,7 @@ export interface Settings {
   showImageStashButtons: boolean;
   showThumbStashButton: boolean;
   showAuthorStashButton: boolean;
+  radialHoldMs: number;
   blurR18: boolean;
   previewOnHover: boolean;
   autoSync: boolean;
@@ -45,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showImageStashButtons: true,
   showThumbStashButton: true,
   showAuthorStashButton: true,
+  radialHoldMs: 150,
   blurR18: false,
   previewOnHover: true,
   autoSync: false,
@@ -76,6 +78,20 @@ function mergeHotkeys(
   return next;
 }
 
+export const RADIAL_HOLD_MS_MIN = 80;
+export const RADIAL_HOLD_MS_MAX = 500;
+
+export function clampRadialHoldMs(
+  value: unknown,
+  fallback: number = DEFAULT_SETTINGS.radialHoldMs,
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(
+    RADIAL_HOLD_MS_MAX,
+    Math.max(RADIAL_HOLD_MS_MIN, Math.round(value)),
+  );
+}
+
 function mergeSettings(raw: unknown): Settings {
   if (!raw || typeof raw !== 'object') {
     return {
@@ -87,6 +103,7 @@ function mergeSettings(raw: unknown): Settings {
   return {
     ...DEFAULT_SETTINGS,
     ...obj,
+    radialHoldMs: clampRadialHoldMs(obj.radialHoldMs),
     hotkeys: mergeHotkeys(DEFAULT_SETTINGS.hotkeys, obj.hotkeys),
   };
 }
@@ -101,6 +118,10 @@ export async function setSettings(patch: SettingsPatch): Promise<Settings> {
   const next: Settings = {
     ...current,
     ...patch,
+    radialHoldMs: clampRadialHoldMs(
+      patch.radialHoldMs ?? current.radialHoldMs,
+      current.radialHoldMs,
+    ),
     hotkeys: mergeHotkeys(current.hotkeys, patch.hotkeys),
   };
   await browser.storage.local.set({ [STORAGE_KEY]: next });

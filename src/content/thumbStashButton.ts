@@ -1,8 +1,12 @@
 import { t } from '../lib/i18n';
 import { parseArtworkIdFromHref } from '../lib/pixiv/parse';
+import { DEFAULT_SETTINGS } from '../lib/settings';
+import type { RadialGestureSession } from './actions';
 import type { StashStateStore } from './markers';
 import { isInsidePbdPreview } from './pbd';
 import { isPickerOpen } from './picker';
+import { attachPressGesture } from './pressGesture';
+import { isRadialMenuOpen, onRadialMenuClose } from './radialMenu';
 
 /** Buttons PBD shows on hovered thumbnails (positioned under <body>). */
 export const PBD_THUMB_BUTTON_SELECTOR = 'body > button.btnOnThumb';
@@ -153,8 +157,10 @@ export interface ThumbButtonClick {
 export interface ThumbStashButtonOptions {
   store: StashStateStore;
   onClick: (illustId: string, click: ThumbButtonClick) => void;
-  /** Right-click: open the menu for this work. */
-  onMenu?: (illustId: string, anchor: DOMRect) => void;
+  /** Press-hold or press-drag: open the radial menu for this work. */
+  onRadial?: (illustId: string) => RadialGestureSession;
+  /** Hold time in ms before the radial menu opens. */
+  holdMs?: () => number;
   doc?: Document;
 }
 
@@ -180,6 +186,10 @@ export function createThumbStashButton(
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let frame = 0;
   let unsubscribe: (() => void) | null = null;
+  let unsubscribeRadialClose: (() => void) | null = null;
+  let detachGesture: (() => void) | null = null;
+  let radialSession: RadialGestureSession | null = null;
+  const isMenuOpen = () => isPickerOpen() || isRadialMenuOpen();
   /** The pointer is on our button: keep it where it is. */
   let hovered = false;
   /**
@@ -207,18 +217,40 @@ export function createThumbStashButton(
     const btn = doc.createElement('button');
     btn.type = 'button';
     btn.innerHTML = ICON_SVG;
-    btn.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (!current) return;
-      opts.onClick(current.illustId, {
-        stashed,
-        withPicker: ev.shiftKey,
-        anchor: btn.getBoundingClientRect(),
-      });
-    });
     shadow.appendChild(btn);
     button = btn;
+
+    detachGesture = attachPressGesture(host, {
+      holdMs: () => opts.holdMs?.() ?? DEFAULT_SETTINGS.radialHoldMs,
+      onPress: () => {
+        radialSession?.cancel();
+        radialSession = current ? (opts.onRadial?.(current.illustId) ?? null) : null;
+      },
+      onTap: ({ shiftKey }) => {
+        radialSession?.cancel();
+        radialSession = null;
+        if (!current) return;
+        opts.onClick(current.illustId, {
+          stashed,
+          withPicker: shiftKey,
+          anchor: btn.getBoundingClientRect(),
+        });
+      },
+      onOpen: (pt) => {
+        radialSession?.open(pt);
+      },
+      onMove: (pt) => {
+        radialSession?.move(pt);
+      },
+      onRelease: (pt) => {
+        radialSession?.release(pt);
+        radialSession = null;
+      },
+      onCancel: () => {
+        radialSession?.cancel();
+        radialSession = null;
+      },
+    });
 
     host.addEventListener('pointerenter', () => {
       hovered = true;
@@ -227,14 +259,7 @@ export function createThumbStashButton(
     host.addEventListener('pointerleave', (ev) => {
       hovered = false;
       // Left the window: no pointerover follows.
-      if (ev.relatedTarget === null && !isPickerOpen()) releaseWithheld(null);
-    });
-    host.addEventListener('contextmenu', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (current && opts.onMenu) {
-        opts.onMenu(current.illustId, btn.getBoundingClientRect());
-      }
+      if (ev.relatedTarget === null && !isMenuOpen()) releaseWithheld(null);
     });
     host.addEventListener('wheel', onWheel, { passive: false });
   };
@@ -398,7 +423,7 @@ export function createThumbStashButton(
       return;
     }
     // While our menu is open, keep the button and PBD's preview as they are.
-    if (isPickerOpen()) {
+    if (isMenuOpen()) {
       cancelHide();
       return;
     }
@@ -433,6 +458,11 @@ export function createThumbStashButton(
     view.addEventListener('scroll', onScroll, true);
     view.addEventListener('resize', onScroll);
     unsubscribe = store.subscribe(render);
+    unsubscribeRadialClose = onRadialMenuClose(() => {
+      if (!hovered && !isPickerOpen() && withheld.length > 0) {
+        releaseWithheld(null);
+      }
+    });
   };
 
   const stop = () => {
@@ -444,6 +474,10 @@ export function createThumbStashButton(
     view.removeEventListener('resize', onScroll);
     unsubscribe?.();
     unsubscribe = null;
+    unsubscribeRadialClose?.();
+    unsubscribeRadialClose = null;
+    radialSession?.cancel();
+    radialSession = null;
     if (frame) view.cancelAnimationFrame(frame);
     frame = 0;
     hideNow();
@@ -464,6 +498,8 @@ export function createThumbStashButton(
       enabled = false;
       stop();
       pbdObserver.disconnect();
+      detachGesture?.();
+      detachGesture = null;
       host = null;
       button = null;
     },

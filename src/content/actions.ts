@@ -1,8 +1,25 @@
 import { t } from '../lib/i18n';
 import { sendRequest, type NewItem } from '../lib/messages';
-import { itemKey, UNSORTED_FOLDER_ID } from '../lib/types';
+import {
+  itemKey,
+  UNSORTED_FOLDER_ID,
+  type Category,
+  type Folder,
+} from '../lib/types';
 import { readPbdPreview } from './pbd';
-import { openPicker } from './picker';
+import {
+  holdPickerOpen,
+  isPickerOpen,
+  openPicker,
+  toggleFolderSelection,
+} from './picker';
+import type { Point } from './radialGeometry';
+import {
+  isRadialMenuOpen,
+  openRadialMenu,
+  type RadialChoice,
+  type RadialMenuController,
+} from './radialMenu';
 import {
   buildImageItem,
   buildUserItem,
@@ -255,6 +272,119 @@ interface PickerFlowOptions {
   initialTarget?: number;
   /** The image target is the page PBD is previewing. */
   previewing?: boolean;
+  /** Show only folders in this category (null = No category). */
+  categoryFilter?: string | null;
+}
+
+export interface RadialGestureSession {
+  open: (point: Point) => void;
+  move: (point: Point) => void;
+  release: (point: Point | null) => void;
+  cancel: () => void;
+}
+
+export function isStashMenuOpen(): boolean {
+  return isPickerOpen() || isRadialMenuOpen();
+}
+
+async function applyFolderSelection(opts: {
+  target: StashTarget;
+  key: string;
+  prepared: PreparedItem;
+  exists: boolean;
+  initialFolderIds: string[];
+  chosenFolderIds: string[];
+}): Promise<void> {
+  const { target, key, prepared, exists, initialFolderIds, chosenFolderIds } =
+    opts;
+
+  const changeFolderAction: ToastAction = {
+    label: t('toast.action.changeFolder'),
+    onClick: () => {
+      void runPickerFlow([target], null);
+    },
+  };
+
+  if (!exists) {
+    const res = await sendRequest({
+      type: 'stash',
+      item: prepared.item,
+      folderIds: chosenFolderIds,
+    });
+    if (!res.ok) {
+      showErrorToast(res.error);
+      return;
+    }
+
+    const created = res.status === 'created';
+    const actions: ToastAction[] = [
+      {
+        label: t('toast.action.undo'),
+        onClick: () => {
+          void undoAction(
+            key,
+            created,
+            res.addedFolderIds,
+            res.removedFolderIds,
+          );
+        },
+      },
+      changeFolderAction,
+    ];
+
+    if (chosenFolderIds.length === 0) {
+      showToast(
+        t('toast.savedNoFolder', { label: prepared.label }),
+        'success',
+        { actions },
+      );
+    } else {
+      const folder = await resolveFolderNames(chosenFolderIds);
+      showToast(
+        t('toast.saved', { label: prepared.label, folder }),
+        prepared.partial && created ? 'info' : 'success',
+        { actions },
+      );
+    }
+    return;
+  }
+
+  const initialSet = new Set(initialFolderIds);
+  const checkedSet = new Set(chosenFolderIds);
+  const add = chosenFolderIds.filter((id) => !initialSet.has(id));
+  const remove = initialFolderIds.filter((id) => !checkedSet.has(id));
+
+  if (add.length === 0 && remove.length === 0) {
+    return;
+  }
+
+  const res = await sendRequest({
+    type: 'updateMemberships',
+    key,
+    add,
+    remove,
+  });
+  if (!res.ok) {
+    showErrorToast(res.error);
+    return;
+  }
+
+  if (res.added.length === 0 && res.removed.length === 0) {
+    return;
+  }
+
+  const actions: ToastAction[] = [
+    {
+      label: t('toast.action.undo'),
+      onClick: () => {
+        void undoAction(key, false, res.added, res.removed);
+      },
+    },
+    changeFolderAction,
+  ];
+  showToast(t('toast.updated', { label: prepared.label }), 'success', {
+    actions,
+  });
 }
 
 /**
@@ -269,6 +399,7 @@ async function runPickerFlow(
   const keys = targets.map(targetKey);
   if (keys.some((k) => inFlight.has(k))) return;
   for (const k of keys) inFlight.add(k);
+  const releaseHold = holdPickerOpen();
 
   try {
     const loaded = await Promise.all(
@@ -287,9 +418,10 @@ async function runPickerFlow(
       return;
     }
 
-    const picked = await openPicker({
+    const pickedPromise = openPicker({
       anchor,
       initialTarget: flow.initialTarget,
+      categoryFilter: flow.categoryFilter,
       targets: loaded.map(({ prepared, stateRes }, index) => ({
         name: targetName(targets[index]!, Boolean(flow.previewing)),
         label: prepared.label,
@@ -297,6 +429,9 @@ async function runPickerFlow(
         exists: stateRes.ok && stateRes.exists,
       })),
     });
+    // openPicker has mounted the panel, which now keeps the picker open.
+    releaseHold();
+    const picked = await pickedPromise;
     if (!picked) return;
 
     const target = targets[picked.targetIndex]!;
@@ -309,99 +444,229 @@ async function runPickerFlow(
       await runUnstash(target, unstashedMessage(target));
       return;
     }
-    const exists = stateRes.exists;
-    const initialFolderIds = stateRes.folderIds;
 
-    const changeFolderAction: ToastAction = {
-      label: t('toast.action.changeFolder'),
-      onClick: () => {
-        void runPickerFlow([target], null);
-      },
-    };
-
-    if (!exists) {
-      const res = await sendRequest({
-        type: 'stash',
-        item: prepared.item,
-        folderIds: picked.folderIds,
-      });
-      if (!res.ok) {
-        showErrorToast(res.error);
-        return;
-      }
-
-      const created = res.status === 'created';
-      const actions: ToastAction[] = [
-        {
-          label: t('toast.action.undo'),
-          onClick: () => {
-            void undoAction(
-              key,
-              created,
-              res.addedFolderIds,
-              res.removedFolderIds,
-            );
-          },
-        },
-        changeFolderAction,
-      ];
-
-      if (picked.folderIds.length === 0) {
-        showToast(t('toast.savedNoFolder', { label: prepared.label }), 'success', {
-          actions,
-        });
-      } else {
-        const folder = await resolveFolderNames(picked.folderIds);
-        showToast(
-          t('toast.saved', { label: prepared.label, folder }),
-          prepared.partial && created ? 'info' : 'success',
-          { actions },
-        );
-      }
-      return;
-    }
-
-    const initialSet = new Set(initialFolderIds);
-    const checkedSet = new Set(picked.folderIds);
-    const add = picked.folderIds.filter((id) => !initialSet.has(id));
-    const remove = initialFolderIds.filter((id) => !checkedSet.has(id));
-
-    if (add.length === 0 && remove.length === 0) {
-      return;
-    }
-
-    const res = await sendRequest({
-      type: 'updateMemberships',
+    await applyFolderSelection({
+      target,
       key,
-      add,
-      remove,
-    });
-    if (!res.ok) {
-      showErrorToast(res.error);
-      return;
-    }
-
-    if (res.added.length === 0 && res.removed.length === 0) {
-      return;
-    }
-
-    const actions: ToastAction[] = [
-      {
-        label: t('toast.action.undo'),
-        onClick: () => {
-          void undoAction(key, false, res.added, res.removed);
-        },
-      },
-      changeFolderAction,
-    ];
-    showToast(t('toast.updated', { label: prepared.label }), 'success', {
-      actions,
+      prepared,
+      exists: stateRes.exists,
+      initialFolderIds: stateRes.folderIds,
+      chosenFolderIds: picked.folderIds,
     });
   } catch (err) {
     showErrorToast(err);
   } finally {
+    releaseHold();
     for (const k of keys) inFlight.delete(k);
   }
+}
+
+interface RadialFlowData {
+  folders: Folder[];
+  categories: Category[];
+  loaded: {
+    prepared: PreparedItem;
+    exists: boolean;
+    folderIds: string[];
+  }[];
+}
+
+/**
+ * Starts loading folders, categories and target states on press, and opens the
+ * radial menu once both the hold/drag trigger fires and the data has arrived.
+ */
+function startRadialFlow(
+  targets: StashTarget[],
+  flow: { initialTarget?: number; previewing?: boolean } = {},
+): RadialGestureSession {
+  const keys = targets.map(targetKey);
+  let cancelled = false;
+  let openRequested = false;
+  let openPoint: Point | null = null;
+  let lastPoint: Point | null = null;
+  let releasePending = false;
+  let releasePoint: Point | null = null;
+  let readyData: RadialFlowData | null = null;
+  let menu: RadialMenuController | null = null;
+
+  const handleChoice = async (
+    choice: RadialChoice,
+    data: RadialFlowData,
+    center: Point,
+  ): Promise<void> => {
+    const target = targets[choice.targetIndex];
+    const key = keys[choice.targetIndex];
+    const entry = data.loaded[choice.targetIndex];
+    if (!target || !key || !entry) return;
+
+    if (choice.kind === 'picker') {
+      const anchor = new DOMRect(center.x, center.y, 0, 0);
+      await runPickerFlow(targets, anchor, {
+        initialTarget: choice.targetIndex,
+        previewing: flow.previewing,
+        categoryFilter: choice.categoryId,
+      });
+      return;
+    }
+
+    if (choice.kind === 'remove') {
+      await runUnstash(target, unstashedMessage(target));
+      return;
+    }
+
+    if (inFlight.has(key)) return;
+    inFlight.add(key);
+
+    try {
+      let folderId: string;
+      if (choice.kind === 'newFolder') {
+        const res = await sendRequest({
+          type: 'createFolder',
+          name: choice.name,
+          categoryId: choice.categoryId,
+        });
+        if (!res.ok) {
+          const errKey = `picker.error.${res.error}`;
+          const localized = t(errKey);
+          showToast(localized === errKey ? res.error : localized, 'error');
+          return;
+        }
+        folderId = res.folder.id;
+      } else {
+        folderId = choice.folderId;
+      }
+
+      let chosenFolderIds: string[];
+      if (!entry.exists) {
+        chosenFolderIds = [folderId];
+      } else {
+        const checked = new Set(entry.folderIds);
+        toggleFolderSelection(checked, folderId);
+        chosenFolderIds = [...checked];
+      }
+
+      await applyFolderSelection({
+        target,
+        key,
+        prepared: entry.prepared,
+        exists: entry.exists,
+        initialFolderIds: entry.folderIds,
+        chosenFolderIds,
+      });
+    } catch (err) {
+      showErrorToast(err);
+    } finally {
+      inFlight.delete(key);
+    }
+  };
+
+  const tryOpen = () => {
+    if (cancelled || !openRequested || !openPoint || !readyData || menu) return;
+    if (keys.some((k) => inFlight.has(k))) return;
+
+    const data = readyData;
+    const center = openPoint;
+    menu = openRadialMenu({
+      center,
+      initialTarget: flow.initialTarget,
+      folders: data.folders,
+      categories: data.categories,
+      targets: data.loaded.map((entry, index) => ({
+        name: targetName(targets[index]!, Boolean(flow.previewing)),
+        label: entry.prepared.label,
+        exists: entry.exists,
+        folderIds: entry.folderIds,
+      })),
+      onChoose: (choice) => {
+        void handleChoice(choice, data, center);
+      },
+    });
+
+    if (lastPoint) {
+      menu.move(lastPoint);
+    }
+    if (releasePending) {
+      releasePending = false;
+      menu.release(releasePoint);
+    }
+  };
+
+  void (async () => {
+    try {
+      const [foldersRes, loaded] = await Promise.all([
+        sendRequest({ type: 'listFolders' }),
+        Promise.all(
+          targets.map(async (target, index) => {
+            const [prepared, stateRes] = await Promise.all([
+              prepareItem(target),
+              sendRequest({ type: 'getItemState', key: keys[index]! }),
+            ]);
+            return { prepared, stateRes };
+          }),
+        ),
+      ]);
+
+      if (cancelled) return;
+      if (!foldersRes.ok) {
+        if (openRequested) showErrorToast(foldersRes.error);
+        return;
+      }
+      const failed = loaded.find((l) => !l.stateRes.ok);
+      if (failed && !failed.stateRes.ok) {
+        if (openRequested) showErrorToast(failed.stateRes.error);
+        return;
+      }
+
+      readyData = {
+        folders: foldersRes.folders,
+        categories: foldersRes.categories,
+        loaded: loaded.map(({ prepared, stateRes }) => ({
+          prepared,
+          exists: stateRes.ok && stateRes.exists,
+          folderIds: stateRes.ok ? stateRes.folderIds : [],
+        })),
+      };
+      tryOpen();
+    } catch (err) {
+      if (!cancelled && openRequested) showErrorToast(err);
+    }
+  })();
+
+  return {
+    open(point) {
+      if (cancelled) return;
+      openRequested = true;
+      openPoint = point;
+      tryOpen();
+    },
+    move(point) {
+      if (cancelled) return;
+      lastPoint = point;
+      menu?.move(point);
+    },
+    release(point) {
+      if (cancelled) return;
+      if (menu) {
+        menu.release(point);
+        return;
+      }
+      if (point === null) {
+        cancelled = true;
+        return;
+      }
+      if (openRequested) {
+        releasePending = true;
+        releasePoint = point;
+      } else {
+        cancelled = true;
+      }
+    },
+    cancel() {
+      cancelled = true;
+      menu?.close();
+      menu = null;
+    },
+  };
 }
 
 export function handleStashAction(
@@ -540,29 +805,24 @@ export function handleThumbButtonClick(
   else void runDirectStash(target);
 }
 
-/** Right-click on an image button: choose this page or the whole work, and folders. */
-export function handleImageButtonMenu(
+/** Press-hold/drag on an image button: radial menu for this page or the whole work. */
+export function handleImageButtonRadial(
   image: { illustId: string; page: number; pageless: boolean },
-  anchor: DOMRect | null,
-): void {
-  void runPickerFlow(
-    [
-      { kind: 'image', ...image },
-      { kind: 'work', illustId: image.illustId },
-    ],
-    anchor,
-  );
+): RadialGestureSession {
+  return startRadialFlow([
+    { kind: 'image', ...image },
+    { kind: 'work', illustId: image.illustId },
+  ]);
 }
 
 /**
- * Right-click on a thumbnail button. While PBD previews a page of this work,
- * the menu offers that page as well as the whole work, and starts on the page.
+ * Press-hold/drag on a thumbnail button. While PBD previews a page of this work,
+ * the radial menu offers that page as well as the whole work, starting on the page.
  */
-export function handleThumbButtonMenu(
+export function handleThumbButtonRadial(
   illustId: string,
-  anchor: DOMRect | null,
   doc: Document = document,
-): void {
+): RadialGestureSession {
   const work: StashTarget = { kind: 'work', illustId };
   const pbd = readPbdPreview(doc);
   if (pbd && pbd.illustId === illustId) {
@@ -572,10 +832,9 @@ export function handleThumbButtonMenu(
       page: pbd.page,
       pageless: pbd.pageless,
     };
-    void runPickerFlow([image, work], anchor, { previewing: true });
-    return;
+    return startRadialFlow([image, work], { previewing: true });
   }
-  void runPickerFlow([work], anchor);
+  return startRadialFlow([work]);
 }
 
 /**
@@ -592,12 +851,11 @@ export function handleAuthorButtonClick(
   else void runDirectStash(target);
 }
 
-/** Right-click on the author button: choose folders or remove the author. */
-export function handleAuthorButtonMenu(
+/** Press-hold/drag on the author button: radial menu for the author. */
+export function handleAuthorButtonRadial(
   userId: string,
-  anchor: DOMRect | null,
-): void {
-  void runPickerFlow([{ kind: 'user', userId }], anchor);
+): RadialGestureSession {
+  return startRadialFlow([{ kind: 'user', userId }]);
 }
 
 export function handleStashUserAction(
