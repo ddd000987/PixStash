@@ -19,7 +19,7 @@ PixStash works on its own, and also integrates with the hover preview of [PixivB
 - **No writes to Pixiv.** PixStash never adds Pixiv bookmarks, never follows/unfollows on Pixiv, never sends `POST` requests to Pixiv.
 - No Firefox support.
 - No downloading of original images (that is PBD's job).
-- No cloud sync. Moving data between devices is done with export / import.
+- Cloud storage is Google Drive only (section 13). No real-time collaboration: subscriptions to someone else's category or folder are read-only copies.
 
 ## 2. Terminology
 
@@ -38,7 +38,7 @@ PixStash works on its own, and also integrates with the hover preview of [PixivB
 - Library page UI: Svelte (any light component framework is acceptable; decide in phase 1 and record here).
 - Storage: IndexedDB via Dexie, owned by the extension origin. Settings in `chrome.storage.local`.
 - Zip: `fflate`.
-- Permissions: `storage`, `unlimitedStorage`, `declarativeNetRequest`; host permissions `*://www.pixiv.net/*`, `*://i.pximg.net/*`.
+- Permissions: `storage`, `unlimitedStorage`, `declarativeNetRequest`; host permissions `*://www.pixiv.net/*`, `*://i.pximg.net/*`. Cloud (section 13) adds the optional host permission `https://drive.usercontent.google.com/*`, requested on first cloud use, and later `https://www.googleapis.com/*`, `identity` and `alarms`.
 
 ## 4. Architecture
 
@@ -332,6 +332,8 @@ Stored in `chrome.storage.local`, edited on the library page.
 | Show a stash author button next to the follow button | On |
 | Blur R-18 in library | Off |
 | Preview works on hover | On |
+| Auto sync with Google Drive (13.4) | Off |
+| Show subscriptions in All and search (13.6) | Off |
 
 ## 10. Internationalization
 
@@ -360,6 +362,15 @@ Stored in `chrome.storage.local`, edited on the library page.
    - Ugoira playback in the detail panel, `README.md` and `README.zh-TW.md`, store assets.
    - Store assets: extension icons (16, 32, 48, 128 px) in `src/public/icon/`, generated from `assets/icon.svg` by `npm run assets` (headless Chrome); a 440×280 small promo tile and the store listing text (English and Traditional Chinese) in `assets/store/`. Screenshots (1280×800) are taken by hand from a real library.
    - Sidebar makes categories and folders visually distinct.
+6. **Cloud: import from a link** (13.3)
+   - Pasting a public Google Drive link of a PixStash json or zip opens the library import or the category / folder import, exactly as a picked file would. No sign-in.
+   - Clear messages for a link that is not a Drive file, not shared publicly, not found, too large or not a PixStash backup.
+7. **Cloud: sign-in and library sync** (13.4)
+   - Sign in with Google in Chrome and Edge; manual "Sync now"; three-way merge; then auto sync.
+   - Test: two libraries that changed different things since the last sync both end up with both changes.
+8. **Cloud: publish and subscribe** (13.5, 13.6)
+   - Publish a category or folder (with or without notes), update it, stop publishing.
+   - Subscribe from a link, see the owner's updates, copy as my own, unsubscribe without touching the own library.
 
 ## 12. Risks
 
@@ -367,3 +378,89 @@ Stored in `chrome.storage.local`, edited on the library page.
 - **Pixiv ajax changes or rate limits.** Mitigation: one fetch module, request queue with gap, partial snapshots with "needs refresh" flag.
 - **Pixiv cookies from the service worker** may not be sent in some browser configurations. Fallback: run metadata fetches through an open pixiv.net tab's content script.
 - **Storage size** with thumbnail cache. Mitigation: `unlimitedStorage`, cache small thumbnails only (~20–60 KB), show usage in settings with a "clear cache" button.
+
+## 13. Cloud (Google Drive)
+
+Three features, delivered in phases 6–8:
+
+- **Import from a link** (13.3): read a public PixStash file from Google Drive and import it like a picked file. No sign-in.
+- **Library sync** (13.4): keep the own library in the user's Drive and merge changes between devices.
+- **Publish and subscribe** (13.5, 13.6): share one category or folder as a public file; others subscribe to it and see its updates.
+
+Google Drive is the only provider. Drive access lives behind one module (`src/lib/cloud/`) so another provider can be added later.
+
+### 13.1 Google setup and configuration
+
+- Reading public files (13.3, 13.6) needs **no Google Cloud project and no API key**; it uses Drive's direct download URL (13.2).
+- Sign-in, sync and publishing (phases 7–8) need a Google Cloud project with the Drive API enabled and an OAuth client, created once by the developer (see `docs/google-cloud-setup.md`). The client id is a build-time value `WXT_GOOGLE_CLIENT_ID` in `.env.local` (not committed; `.env.example` is). Without it, the sign-in features are hidden.
+- OAuth scope: **only `https://www.googleapis.com/auth/drive.file`**. It is a non-sensitive scope (no security assessment) and gives access only to files PixStash created. Broader Drive scopes are not used.
+- Sign-in uses `chrome.identity.launchWebAuthFlow` (works in Chrome and Edge; `getAuthToken` does not work in Edge). The redirect URI is `https://{extension-id}.chromiumapp.org/`, so the extension id must be stable (manifest `key` in development, the store id in release).
+
+### 13.2 Drive access
+
+- **Reading a public file** uses the direct download URL `https://drive.usercontent.google.com/download?id={id}&export=download&confirm=t` (`confirm=t` skips the virus-scan page of large files). It is not a documented API; all code that depends on it lives in `src/lib/cloud/drive.ts`. If Google changes it, the fallback is the Drive API with an API key.
+- **Signed-in requests** (phases 7–8) go to `https://www.googleapis.com/drive/v3` (and `/upload/drive/v3`).
+- Host permissions for both are optional and requested with `chrome.permissions.request` on the first action that needs them (a user gesture on the library page).
+- Accepted link forms (a bare file id also works):
+  - `https://drive.google.com/file/d/{id}/view?…`
+  - `https://drive.google.com/open?id={id}`
+  - `https://drive.google.com/uc?id={id}&…`
+  - `https://drive.usercontent.google.com/download?id={id}&…`
+  - An optional `resourcekey={key}` query parameter is passed on to the download URL.
+- The download is sent without cookies (`credentials: 'omit'`) and without following redirects (`redirect: 'manual'`): a public file is served directly, a file that is not shared publicly redirects to the Google sign-in page. So only files that anyone with the link can open are accepted, whatever account the browser is signed in to.
+- Errors are mapped to: `invalidLink`; `notFound` (404); `unavailable` (a redirect, or an HTML page instead of a file: not shared publicly, a Google Docs file, a quota page); `forbidden` (403); `rateLimited` (429); `tooLarge` (over 100 MB, by `Content-Length` or by the downloaded size); `network`. Anything that downloads but is not a PixStash backup gets the normal parse errors (8.2).
+- The file name comes from `Content-Disposition`, falling back to `pixstash.json`.
+- Files PixStash writes are plain JSON in the export format (8.1) without thumbnails. Thumbnails are fetched again from Pixiv by the normal thumbnail cache.
+
+### 13.3 Import from a link
+
+- Entry points: Settings → Backup "Import from link", and the sidebar import menu ("From file" / "From link").
+- A dialog asks for the link and shows progress (checking the link, downloading).
+- The downloaded file is routed by its `scope`: `all` opens the library import (8.3), `category` / `folder` opens the category / folder import (8.4). From there everything is the same as a picked file, including the replace warning and give-up-or-rename.
+- Nothing is remembered about the link: this is a one-time import, not a subscription.
+
+### 13.4 Library sync (phase 7)
+
+- **Sign-in**: Settings → Cloud "Sign in with Google". The access token is kept in `chrome.storage.session` and renewed silently (`interactive: false`, `prompt=none`). When silent renewal fails, the status says "Sign in again". The signed-in account is shown from `about.get`. Sign out revokes the token and forgets sync state; local data is kept.
+- **Remote file**: `library.json` in a Drive folder `PixStash`, both created by PixStash, tagged with `appProperties: { pixstash: "library" }`. A new device finds it with `files.list` on that tag (with `drive.file` PixStash sees only its own files, which is all it needs).
+- **Content**: an export of scope `all` without thumbnails, plus the subscription list (13.6) and the publication list (13.5).
+- **Base**: after every successful sync, the synced content and the remote `version` are stored locally as the **base**.
+- **Sync**:
+  1. Read the remote metadata. If the remote `version` equals the base version and nothing changed locally, stop.
+  2. Download the remote file when its version changed. Build the local content from the database.
+  3. Three-way merge (below) of base, local and remote.
+  4. Apply the merged content locally in one transaction (thumbnails kept), enforce the Unsorted rule, broadcast a full refresh.
+  5. Re-read the remote version; if it changed during the sync, start over (at most 3 times). Upload the merged content, store it as the new base.
+- **Three-way merge**, per record: items by `key`, categories and folders by `id`, memberships by `folderId + itemKey`, subscriptions and publications by file id.
+  - Changed on one side only: take that side.
+  - Added on both sides: merge as a change on both sides.
+  - Changed on both sides: merge field by field (top-level fields); a field changed on both sides differently takes the **local** value.
+  - Deleted on one side, unchanged on the other: delete.
+  - Deleted on one side, changed on the other: **keep** the changed record.
+  - After the merge, drop memberships that point to a missing folder or item, then enforce the Unsorted rule.
+- **Triggers**: "Sync now" in Settings and on the sidebar cloud status. With "Auto sync" on: 60 s after the last local change, on browser start, and every 15 minutes (`chrome.alarms`).
+- A library replace import (8.3) is an ordinary local change: the next sync uploads it.
+
+### 13.5 Publish a category or folder (phase 8)
+
+- The ⋯ menu of a category or folder (not Unsorted): "Publish to cloud". Requires sign-in.
+- The dialog warns that **anyone with the link can see the content, including R-18 works**, and has the option **"Include notes"** (off by default). Publishing needs an explicit click on "Publish".
+- PixStash writes an export of scope `category` / `folder` to `PixStash/Published/{name}.json`, tags it `appProperties: { pixstash: "part" }`, and gives it the permission "Anyone with the link: reader". The dialog then shows the link with a Copy button.
+- A local publication record keeps `{ fileId, kind, sourceId, includeNotes, publishedAt, contentHash }`. Published categories and folders show a cloud mark in the sidebar.
+- **Update**: "Update cloud copy" in the ⋯ menu. With auto sync on, a publication whose content hash changed is updated on the same schedule as the library. The file id, and so the link, never changes.
+- **Stop publishing**: deletes the Drive file after a confirmation; subscribers then see "Source no longer available" and keep their last copy. Deleting a published category or folder asks whether to stop publishing too.
+- Publications are part of the synced library (13.4), so another signed-in device of the owner keeps updating them.
+
+### 13.6 Subscriptions (phase 8)
+
+Subscriptions are **kept apart from the own library**. Subscribed content never becomes own items, folders or memberships, so the Unsorted rule, the own sync and Pixiv stashed markers ignore it.
+
+- **Subscribe**: the sidebar "Subscriptions" section → "Subscribe from link". Only `category` and `folder` files can be subscribed. No sign-in is needed (direct download, 13.2).
+- **Storage**: Dexie table `subscriptions`: `{ fileId, resourceKey?, kind, name, data (the parsed export file), contentHash, checkedAt, updatedAt, status: 'ok' | 'gone' | 'error', addedAt, order }`. Subscription items may use the shared thumbnail cache (keyed by item key); a thumbnail is deleted only when neither the own library nor any subscription references it.
+- **Sidebar**: a "Subscriptions" section below the own categories. A category subscription shows as a group with its folders, a folder subscription as one row; both carry a cloud mark and the status.
+- **Read-only**: subscribed folders cannot be renamed, reordered internally, edited, or dropped onto. Their items open in the detail panel read-only (the publisher's notes, when included, are labelled as such).
+- **Taking items**: selecting subscribed items and choosing "Add to folder" (or dragging them onto an own folder) stashes copies into the own library. "Copy as my own" on the subscription runs the category / folder import (8.4) with its data.
+- **Updates**: checked when the library page opens and every 30 minutes (`chrome.alarms`): download the file; when its SHA-256 differs from `contentHash`, parse and replace `data`. A failed or invalid download keeps the last good copy and sets `status`.
+- **Views**: subscriptions are not part of All, Users, Works, Images or search unless the setting "Show subscriptions in All and search" is on.
+- **Unsubscribe**: deletes the subscription record and its unreferenced thumbnails. The own library is never touched.
+- **Sync**: only the list of subscriptions (file id, resource key, order) is synced with the own library; each device downloads the content itself.

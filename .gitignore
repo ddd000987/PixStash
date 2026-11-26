@@ -5,3 +5,7 @@ stats.html
 *.log
 .DS_Store
 References/
+
+# Local build config (Google API key, OAuth client id)
+.env.local
+.env.*.local
