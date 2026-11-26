@@ -30,13 +30,17 @@ Click the PixStash toolbar icon, or the library button on Pixiv, to open the lib
 
 ### Private by design
 
-- Everything is stored in your browser and nothing else.
+- Everything is stored in your browser. Cloud features are optional and use only your own Google Drive.
 - PixStash never bookmarks, follows or posts anything on Pixiv. It only reads work and author information.
-- There are no accounts, no cloud and no analytics.
+- There is no PixStash account, no PixStash server and no analytics.
 
 ### Back up and share
 
 Export the whole library, or a single category or folder, as a JSON file or as a ZIP file that includes the thumbnails. You can restore it later or give a folder to a friend.
+
+### Sync and share through Google Drive
+
+Sign in with Google to keep your library in your own Google Drive and sync it between computers, with one click or automatically. Publish a category or folder as a link, and anyone with PixStash can subscribe to it and see your later updates. You can also import a backup straight from a public Google Drive link without signing in.
 
 ## Using with PixivBatchDownloader
 
@@ -86,13 +90,23 @@ The library page has a sidebar tree (categories → folders) plus Users, Works a
 - **Whole library** (**Settings → Backup**): Exports every table, including Unsorted. Importing a library file **replaces** the entire current library after a confirmation prompt.
 - **Category or folder** (from a category or folder's `⋯` menu, or **Import category or folder** in the sidebar): Exports one category (with its folders) or one folder. Importing adds a new category or places the folder under **No category**; items already in the library are kept as-is and added to the imported folders. On a name clash, you can rename or cancel.
 - Every export asks whether to save plain `.json` (metadata only) or `.zip` (metadata plus cached thumbnails).
+- **From a link** (**Settings → Backup → Import from link**, or the sidebar import menu): Paste a Google Drive link of a PixStash backup that is shared as "Anyone with the link". It is imported exactly like a picked file. No sign-in is needed.
+
+### Google Drive
+
+Sign-in, sync and publishing are in **Settings → Google Drive sync**. PixStash asks only for the `drive.file` permission, so it can see only the files it created in your Drive.
+
+- **Sync**: Your library is kept as `PixStash/library.json` in your Drive. **Sync now** merges the changes made on this computer and on your other computers. When both sides changed the same field, this computer's value wins. A record deleted on one side and edited on the other is kept. The first sync on a computer that already has a library asks whether to merge both, use the cloud library or use this computer's library. With **Sync automatically** on, PixStash syncs a minute after each change, every 15 minutes, and when the browser starts.
+- **Publish**: **Publish to cloud** in a category or folder's `⋯` menu writes it to `PixStash/Published` and shares it as "Anyone with the link". Anyone with the link can see the content, including R-18 works. Notes are left out unless you tick **Include notes**. **Update cloud copy** keeps the same link, and changed publications are also updated after every sync. **Stop publishing** deletes the file.
+- **Subscribe**: Paste a published link with **+** (**Subscribe to link**) in the sidebar's **Subscriptions** section. No sign-in is needed. Subscriptions are read-only and kept apart from your own library. Drag items into your own folders to keep them, or use **Copy as my own** to import the whole category or folder. PixStash checks for updates when the library opens and every 30 minutes. If the owner stops publishing, you keep the last copy. Unsubscribing never touches your own library.
+- Your list of publications and subscriptions syncs with your library, but each computer downloads the subscribed content itself.
 
 ### Privacy
 
 - All library data and cached thumbnails stay in your browser's IndexedDB; settings are stored in `chrome.storage.local`.
 - PixStash never writes to Pixiv: it does not add Pixiv bookmarks, does not follow or unfollow on Pixiv, and never sends `POST` requests to Pixiv.
 - Metadata is fetched with `GET` requests to Pixiv's `ajax` endpoints using your own login cookies (required for R-18 works), rate-limited by a configurable request gap (default `1000` ms).
-- No cloud sync, no telemetry, and no analytics.
+- Cloud features talk only to Google: your library and publications go to your own Google Drive, and subscriptions are downloaded straight from Google Drive. The sign-in token is kept only until the browser closes.- No telemetry and no analytics.
 
 ### Permissions
 
@@ -101,6 +115,10 @@ The library page has a sidebar tree (categories → folders) plus Users, Works a
 - `declarativeNetRequest`: Adds the `Referer: https://www.pixiv.net/` header to extension requests to `i.pximg.net` and Pixiv's `ajax` endpoints so thumbnails, ugoira frames and metadata can load.
 - `*://www.pixiv.net/*`: Runs the content script on Pixiv pages and fetches work and user metadata from Pixiv's `ajax` endpoints.
 - `*://i.pximg.net/*`: Fetches thumbnails and ugoira frames for the library page and local thumbnail cache.
+- `identity`: Signs in with Google for sync and publishing.
+- `alarms`: Runs auto sync and subscription update checks.
+- `https://drive.usercontent.google.com/*` (optional, asked the first time): Downloads public files for import from a link and subscriptions.
+- `https://www.googleapis.com/*` (optional, asked at sign-in): Reads and writes PixStash's own files in your Google Drive.
 
 ## Development
 
@@ -112,6 +130,8 @@ npm run build
 ```
 
 Then load `.output/chrome-mv3` with **Load unpacked** as described in [Install](#install).
+
+Sign-in, sync and publishing need a Google OAuth client id. Put it in `.env.local` as `WXT_GOOGLE_CLIENT_ID` (see `.env.example` and [docs/google-cloud-setup.md](docs/google-cloud-setup.md)). Without it these features are hidden. Import from a link and subscriptions still work.
 
 | Command | Description |
 |---|---|
