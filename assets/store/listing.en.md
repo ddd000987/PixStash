@@ -6,7 +6,7 @@ PixStash
 
 ## Short description (max 132 characters)
 
-A private, local stash for Pixiv users, works and single images, with folders, a follow list and a library page.
+A private, local stash for Pixiv users, works and single images, with folders and a library page.
 
 ## Category
 
@@ -29,10 +29,6 @@ Library page
 - Multi-select, drag to folders, notes, one-click R-18 blur.
 - Local thumbnail cache, so the library works offline.
 - Ugoira playback in the detail panel.
-
-Following
-- A local follow list, separate from Pixiv follows.
-- Open the Following view to see new works from the authors you follow; mark them seen; stash them straight from the feed.
 
 Import and export
 - Export the whole library, one category or one folder as JSON or zip.
@@ -63,4 +59,4 @@ PixStash does not collect or transmit any user data. Everything is stored locall
 
 - Icon: `src/public/icon/128.png`
 - Small promo tile (440×280): `promo-small.png`
-- Screenshots (1280×800): take them by hand from a real library (library grid, folder picker on Pixiv, Following view, detail panel).
+- Screenshots (1280×800): take them by hand from a real library (library grid, folder picker on Pixiv, detail panel).

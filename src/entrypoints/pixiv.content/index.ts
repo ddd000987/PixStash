@@ -9,7 +9,6 @@ import {
   handleStashUserAction,
   handleStashWithPickerAction,
   handleStashWorkAction,
-  handleToggleFollowAction,
 } from '../../content/actions';
 import { handleFetchJsonInTab } from '../../content/fetchJson';
 import {
@@ -213,10 +212,6 @@ export default defineContentScript({
           ev.preventDefault();
           ev.stopPropagation();
           handleStashUserAction(hovered, window.location);
-        } else if (matchesHotkey(ev, settings.hotkeys.toggleFollow)) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          handleToggleFollowAction(hovered, window.location);
         }
       },
       true,

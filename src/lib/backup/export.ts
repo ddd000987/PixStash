@@ -4,7 +4,6 @@ import {
   type Category,
   type Folder,
   type FolderItem,
-  type Follow,
   type Item,
 } from '../types';
 import {
@@ -52,12 +51,6 @@ function sortFolderItems(folderItems: FolderItem[]): FolderItem[] {
   );
 }
 
-function sortFollows(follows: Follow[]): Follow[] {
-  return [...follows].sort(
-    (a, b) => a.followedAt - b.followedAt || compareStr(a.userId, b.userId),
-  );
-}
-
 /** Read the database and build an export file for the given scope. */
 export async function buildExport(
   database: PixStashDB,
@@ -69,23 +62,20 @@ export async function buildExport(
   let folders: Folder[] = [];
   let items: Item[] = [];
   let folderItems: FolderItem[] = [];
-  let follows: Follow[] = [];
 
   if (request.type === 'all') {
     scope = { type: 'all' };
-    const [allCategories, allFolders, allItems, allFolderItems, allFollows] =
+    const [allCategories, allFolders, allItems, allFolderItems] =
       await Promise.all([
         database.categories.toArray(),
         database.folders.toArray(),
         database.items.toArray(),
         database.folderItems.toArray(),
-        database.follows.toArray(),
       ]);
     categories = sortCategories(allCategories);
     folders = sortFolders(allFolders);
     items = sortItems(allItems);
     folderItems = sortFolderItems(allFolderItems);
-    follows = sortFollows(allFollows);
   } else if (request.type === 'category') {
     const category = await database.categories.get(request.categoryId);
     if (!category) {
@@ -157,7 +147,6 @@ export async function buildExport(
     folders,
     items,
     folderItems,
-    follows,
   };
 }
 

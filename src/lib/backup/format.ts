@@ -4,7 +4,6 @@ import {
   type Category,
   type Folder,
   type FolderItem,
-  type Follow,
   type IllustType,
   type ImageItem,
   type Item,
@@ -24,7 +23,6 @@ import {
 } from './types';
 
 const MAX_NAME_LENGTH = 100;
-const DIGITS_RE = /^\d+$/;
 const USER_KEY_RE = /^user:(\d+)$/;
 const WORK_KEY_RE = /^work:(\d+)$/;
 const IMAGE_KEY_RE = /^image:(\d+):(\d+)$/;
@@ -243,41 +241,6 @@ function parseFolder(raw: unknown): Folder | null {
   };
 }
 
-function parseFollow(raw: unknown): Follow | null {
-  if (!isRecord(raw)) return null;
-  if (typeof raw.userId !== 'string' || !DIGITS_RE.test(raw.userId)) {
-    return null;
-  }
-  if (!isFiniteNumber(raw.followedAt)) return null;
-
-  const snapshot = parseUserSnapshot(raw.snapshot);
-  if (!snapshot) return null;
-
-  if (raw.lastCheckedAt !== undefined && !isFiniteNumber(raw.lastCheckedAt)) {
-    return null;
-  }
-  if (
-    raw.lastSeenWorkId !== undefined &&
-    (typeof raw.lastSeenWorkId !== 'string' ||
-      !DIGITS_RE.test(raw.lastSeenWorkId))
-  ) {
-    return null;
-  }
-
-  const follow: Follow = {
-    userId: raw.userId,
-    snapshot,
-    followedAt: raw.followedAt,
-  };
-  if (raw.lastCheckedAt !== undefined) {
-    follow.lastCheckedAt = raw.lastCheckedAt;
-  }
-  if (raw.lastSeenWorkId !== undefined) {
-    follow.lastSeenWorkId = raw.lastSeenWorkId;
-  }
-  return follow;
-}
-
 /**
  * Validate and migrate a raw parsed JSON value into BackupData.
  * `thumbs` are attached as-is (from a zip), filtered to item keys in the file.
@@ -311,10 +274,6 @@ export function parseExportFile(
     !Array.isArray(migrated.items) ||
     !Array.isArray(migrated.folderItems)
   ) {
-    return { ok: false, error: 'invalidFile' };
-  }
-
-  if (migrated.follows !== undefined && !Array.isArray(migrated.follows)) {
     return { ok: false, error: 'invalidFile' };
   }
 
@@ -425,23 +384,6 @@ export function parseExportFile(
     });
   }
 
-  const follows: Follow[] = [];
-  const rawFollows = migrated.follows ?? [];
-  if (scope.type === 'all') {
-    const followUserIds = new Set<string>();
-    for (const entry of rawFollows) {
-      const parsed = parseFollow(entry);
-      if (!parsed || followUserIds.has(parsed.userId)) {
-        invalid += 1;
-        continue;
-      }
-      followUserIds.add(parsed.userId);
-      follows.push(parsed);
-    }
-  } else {
-    invalid += rawFollows.length;
-  }
-
   const filteredThumbs = new Map<string, ThumbEntry>();
   for (const [key, entry] of thumbs) {
     if (itemKeys.has(key)) {
@@ -458,7 +400,6 @@ export function parseExportFile(
     folders,
     items,
     folderItems,
-    follows,
   };
 
   return {

@@ -86,19 +86,6 @@ beforeEach(async () => {
     { folderId: UNSORTED_FOLDER_ID, itemKey: 'work:10', addedAt: 100 },
   ]);
 
-  await db.follows.bulkAdd([
-    {
-      userId: '2',
-      followedAt: 2000,
-      snapshot: { name: 'U2', avatarUrl: '', fetchedAt: 1 },
-    },
-    {
-      userId: '1',
-      followedAt: 1000,
-      snapshot: { name: 'U1', avatarUrl: '', fetchedAt: 1 },
-    },
-  ]);
-
   await db.thumbs.bulkAdd([
     {
       itemKey: 'work:10',
@@ -150,10 +137,9 @@ describe('buildExport', () => {
       'f-b1/work:20',
       'unsorted/work:10',
     ]);
-    expect(file.follows.map((f) => f.userId)).toEqual(['1', '2']);
   });
 
-  it('exports category scope with its folders, items, memberships, and no follows', async () => {
+  it('exports category scope with its folders, items, and memberships', async () => {
     const file = await buildExport(
       db,
       { type: 'category', categoryId: 'cat-a' },
@@ -166,10 +152,9 @@ describe('buildExport', () => {
     expect(
       file.folderItems.map((fi) => `${fi.folderId}/${fi.itemKey}`),
     ).toEqual(['f-a1/image:10:0', 'f-a1/work:10']);
-    expect(file.follows).toEqual([]);
   });
 
-  it('exports folder scope with categoryId null, no categories, and no follows', async () => {
+  it('exports folder scope with categoryId null and no categories', async () => {
     const file = await buildExport(
       db,
       { type: 'folder', folderId: 'f-a1' },
@@ -184,7 +169,6 @@ describe('buildExport', () => {
     expect(
       file.folderItems.map((fi) => `${fi.folderId}/${fi.itemKey}`),
     ).toEqual(['f-a1/image:10:0', 'f-a1/work:10']);
-    expect(file.follows).toEqual([]);
   });
 
   it('throws on unknown categoryId, unknown folderId, or unsorted folderId', async () => {

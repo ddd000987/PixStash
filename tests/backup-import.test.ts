@@ -20,7 +20,6 @@ import { packZip, readBackupFile } from '../src/lib/backup/zip';
 import { ensureUnsortedFolder, PixStashDB } from '../src/lib/db';
 import {
   UNSORTED_FOLDER_ID,
-  type Follow,
   type ImageItem,
   type Item,
   type UserItem,
@@ -106,7 +105,6 @@ function toBackupData(
       folders: [],
       items: [],
       folderItems: [],
-      follows: [],
       ...file,
     },
     thumbs,
@@ -160,16 +158,6 @@ describe('Library unit (countLibrary, countFile, replaceLibrary)', () => {
       { folderId: 'f3', itemKey: 'image:100:2', addedAt: 200 },
       { folderId: UNSORTED_FOLDER_ID, itemKey: 'user:50', addedAt: 300 },
     ]);
-    const follows: Follow[] = [
-      {
-        userId: '50',
-        followedAt: 400,
-        lastCheckedAt: 500,
-        lastSeenWorkId: '100',
-        snapshot: { name: 'User 50', avatarUrl: 'https://a', fetchedAt: 400 },
-      },
-    ];
-    await db.follows.bulkAdd(follows);
 
     const thumbBytes1 = new Uint8Array([1, 2, 3, 4]);
     const thumbBytes2 = new Uint8Array([9, 8, 7, 6]);
@@ -193,7 +181,6 @@ describe('Library unit (countLibrary, countFile, replaceLibrary)', () => {
       items: 3,
       categories: 2,
       folders: 4, // excludes Unsorted
-      follows: 1,
       thumbs: 2,
     });
 
@@ -228,11 +215,6 @@ describe('Library unit (countLibrary, countFile, replaceLibrary)', () => {
         itemKey: 'work:999',
         addedAt: 1,
       });
-      await targetDb.follows.add({
-        userId: '999',
-        followedAt: 1,
-        snapshot: { name: 'Old', avatarUrl: '', fetchedAt: 1 },
-      });
       await targetDb.thumbs.add({
         itemKey: 'work:999',
         blob: new Blob(['old']),
@@ -254,8 +236,6 @@ describe('Library unit (countLibrary, countFile, replaceLibrary)', () => {
         [...arr].sort((a, b) =>
           `${a.folderId}:${a.itemKey}`.localeCompare(`${b.folderId}:${b.itemKey}`),
         );
-      const byFollow = (arr: Follow[]) =>
-        [...arr].sort((a, b) => a.userId.localeCompare(b.userId));
 
       expect(byId(await targetDb.categories.toArray())).toEqual(
         byId(await db.categories.toArray()),
@@ -268,9 +248,6 @@ describe('Library unit (countLibrary, countFile, replaceLibrary)', () => {
       );
       expect(byFi(await targetDb.folderItems.toArray())).toEqual(
         byFi(await db.folderItems.toArray()),
-      );
-      expect(byFollow(await targetDb.follows.toArray())).toEqual(
-        byFollow(await db.follows.toArray()),
       );
 
       // Compare thumbs by key, mime, and bytes
@@ -357,7 +334,6 @@ describe('Library unit (countLibrary, countFile, replaceLibrary)', () => {
       items: 2,
       categories: 0,
       folders: 1,
-      follows: 0,
       thumbs: 0,
     });
 

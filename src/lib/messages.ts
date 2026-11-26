@@ -3,14 +3,7 @@
 
 import type { WorkPageInfo } from './pixiv/api';
 import type { UgoiraMeta } from './pixiv/ugoira';
-import type {
-  Category,
-  Folder,
-  Follow,
-  Item,
-  UserSnapshot,
-  WorkSnapshot,
-} from './types';
+import type { Category, Folder, Item } from './types';
 
 /** `error` is a stable code; `message` is optional free text (e.g. from Pixiv). */
 export type ErrorResult = { ok: false; error: string; message?: string };
@@ -240,88 +233,6 @@ export interface ImportAppliedRequest {
   replaced?: boolean;
 }
 
-// ---- Following (docs/SPEC.md section 8) ---------------------------------
-
-/** A work from a followed user's work list, not necessarily stashed. */
-export interface FeedWork {
-  illustId: string;
-  /** From /ajax/user/{id}/profile/illusts; thumbUrl is Pixiv's square thumb. */
-  snapshot: WorkSnapshot;
-}
-
-export interface GetFollowStateRequest {
-  type: 'getFollowState';
-  userId: string;
-}
-
-export type GetFollowStateResult =
-  | { ok: true; following: boolean }
-  | ErrorResult;
-
-/**
- * Adds the user to the follow list. Without `snapshot` the background fetches
- * it. When newly created, the background also fetches the newest work id as
- * `lastSeenWorkId` (not awaited). An existing follow is returned unchanged.
- */
-export interface FollowUserRequest {
-  type: 'followUser';
-  userId: string;
-  snapshot?: UserSnapshot;
-}
-
-export type FollowUserResult =
-  | { ok: true; follow: Follow; created: boolean }
-  | ErrorResult;
-
-export interface UnfollowUserRequest {
-  type: 'unfollowUser';
-  userId: string;
-}
-
-/** `removed` is the deleted record (for undo), null when not followed. */
-export type UnfollowUserResult =
-  | { ok: true; removed: Follow | null }
-  | ErrorResult;
-
-/** Puts a removed follow record back as is (undo of unfollow). */
-export interface RestoreFollowRequest {
-  type: 'restoreFollow';
-  follow: Follow;
-}
-
-/**
- * Checks one followed user. Sets lastCheckedAt; sets lastSeenWorkId to the
- * newest id when it was missing (then nothing is new).
- */
-export interface CheckFollowRequest {
-  type: 'checkFollow';
-  userId: string;
-}
-
-export type CheckFollowResult =
-  | {
-      ok: true;
-      follow: Follow;
-      /** All illust + manga ids, newest first. */
-      workIds: string[];
-      /** Ids newer than lastSeenWorkId (before this call), newest first. */
-      newWorkIds: string[];
-      /** Details of the newest new works, at most 48, newest first. */
-      works: FeedWork[];
-    }
-  | ErrorResult;
-
-/** Details of up to 48 works of one user (for the per-user view). */
-export interface FetchFeedWorksRequest {
-  type: 'fetchFeedWorks';
-  userId: string;
-  ids: string[];
-}
-
-export type FetchFeedWorksResult =
-  | { ok: true; works: FeedWork[] }
-  | ErrorResult;
-
 export interface GetUgoiraMetaRequest {
   type: 'getUgoiraMeta';
   illustId: string;
@@ -344,12 +255,6 @@ export type GetWorkPagesResult =
 /** Opens the library page, or focuses it when already open. */
 export interface OpenLibraryRequest {
   type: 'openLibrary';
-}
-
-/** userId -> newest seen work id. lastSeenWorkId never moves backwards. */
-export interface MarkFollowsSeenRequest {
-  type: 'markFollowsSeen';
-  seen: Record<string, string>;
 }
 
 /** All requests the background handles, mapped to their response type. */
@@ -397,24 +302,11 @@ export interface RequestMap {
     response: GetThumbQueueStatusResult;
   };
   importApplied: { request: ImportAppliedRequest; response: OkResult };
-  getFollowState: {
-    request: GetFollowStateRequest;
-    response: GetFollowStateResult;
-  };
-  followUser: { request: FollowUserRequest; response: FollowUserResult };
-  unfollowUser: { request: UnfollowUserRequest; response: UnfollowUserResult };
-  restoreFollow: { request: RestoreFollowRequest; response: OkResult };
-  checkFollow: { request: CheckFollowRequest; response: CheckFollowResult };
-  fetchFeedWorks: {
-    request: FetchFeedWorksRequest;
-    response: FetchFeedWorksResult;
-  };
   getUgoiraMeta: {
     request: GetUgoiraMetaRequest;
     response: GetUgoiraMetaResult;
   };
   getWorkPages: { request: GetWorkPagesRequest; response: GetWorkPagesResult };
-  markFollowsSeen: { request: MarkFollowsSeenRequest; response: OkResult };
   openLibrary: { request: OpenLibraryRequest; response: OkResult };
 }
 
@@ -463,15 +355,8 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   clearThumbCache: true,
   getThumbQueueStatus: true,
   importApplied: true,
-  getFollowState: true,
-  followUser: true,
-  unfollowUser: true,
-  restoreFollow: true,
-  checkFollow: true,
-  fetchFeedWorks: true,
   getUgoiraMeta: true,
   getWorkPages: true,
-  markFollowsSeen: true,
   openLibrary: true,
 };
 
@@ -494,9 +379,9 @@ export interface FetchSnapshotInTabMessage {
 export type FetchSnapshotInTabResult = { ok: true; item: NewItem } | ErrorResult;
 
 /**
- * Fallback for feed requests: GET a Pixiv ajax URL from an open pixiv.net
- * tab. The content script only accepts URLs starting with
- * `https://www.pixiv.net/ajax/` and returns the parsed `body` of the
+ * Fallback for Pixiv ajax requests from the background: GET a Pixiv ajax URL
+ * from an open pixiv.net tab. The content script only accepts URLs starting
+ * with `https://www.pixiv.net/ajax/` and returns the parsed `body` of the
  * response.
  */
 export interface FetchJsonInTabMessage {

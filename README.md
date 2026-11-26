@@ -2,7 +2,7 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-PixStash is a private, local stash for Pixiv users, works, and single images (including ugoira), organised into folders and categories, with a local follow list and a standalone library page. It is a Manifest V3 extension for Chrome and Edge only.
+PixStash is a private, local stash for Pixiv users, works, and single images (including ugoira), organised into folders and categories, with a standalone library page. It is a Manifest V3 extension for Chrome and Edge only.
 
 ## Features
 
@@ -11,7 +11,6 @@ PixStash is a private, local stash for Pixiv users, works, and single images (in
 - **Stashed markers**: Thumbnails of stashed works show a corner icon on Pixiv; works with only some pages stashed as images show a partial count such as `3/10`.
 - **PixivBatchDownloader integration**: Works standalone, and integrates with the hover preview of [PixivBatchDownloader](https://github.com/xuejianxianzun/PixivBatchDownloader) (PBD). While PBD previews page 4 of a work, pressing `S` stashes page 4; a small badge indicates when the previewed page is already stashed.
 - **Library page**: A standalone extension page with a sidebar tree (categories → folders), virtualized grid, filters (type, tags, author, AI, R-18, text search), sorting, multi-select (`Ctrl`/`Cmd`-click, `Shift`-click, marquee, or Select mode), drag-and-drop to folders (`Alt` to move), a detail panel with notes and metadata refresh, an R-18 blur toggle, local thumbnail caching, and ugoira playback.
-- **Following**: A local follow list separate from Pixiv. New works are checked on demand when you open the Following view (no background polling), with per-author and global "Mark seen" actions and direct stashing from the feed.
 - **Import and export**: Export and import either the whole library (which replaces the current library) or a single category or folder, as plain JSON or a ZIP archive including cached thumbnails.
 
 ## Privacy
@@ -62,7 +61,6 @@ All hotkeys can be rebound in **Settings**. Hotkeys are ignored while focus is i
 | `Shift+S` | Stash the target and open the folder picker |
 | `Shift+W` | Stash the whole work of the target (even when the target is a single image) |
 | `Shift+A` | Stash the author of the target and open the folder picker |
-| `Shift+F` | Toggle the author of the target in the local follow list |
 
 ### Unsorted
 
@@ -72,13 +70,9 @@ All hotkeys can be rebound in **Settings**. Hotkeys are ignored while focus is i
 
 Click the PixStash toolbar icon to open the library page. From there you can browse categories and folders, filter and sort items, edit notes, manage the local thumbnail cache, and adjust settings.
 
-### Following
-
-The local follow list is independent from stashed users—the same author can be in both. Right after you follow an author, PixStash records their newest work as a baseline so only works posted after you follow count as new. Opening the **Following** view checks followed authors (results are kept for 10 minutes per page session) and lets you mark individual authors or all authors as seen.
-
 ### Import and export
 
-- **Whole library** (**Settings → Backup**): Exports every table, including Unsorted and follows. Importing a library file **replaces** the entire current library after a confirmation prompt.
+- **Whole library** (**Settings → Backup**): Exports every table, including Unsorted. Importing a library file **replaces** the entire current library after a confirmation prompt.
 - **Category or folder** (from a category or folder's `⋯` menu, or **Import category or folder** in the sidebar): Exports one category (with its folders) or one folder. Importing adds a new category or places the folder under **No category**; items already in the library are kept as-is and added to the imported folders. On a name clash, you can rename or cancel.
 - Every export asks whether to save plain `.json` (metadata only) or `.zip` (metadata plus cached thumbnails).
 

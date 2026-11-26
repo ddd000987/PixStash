@@ -17,7 +17,6 @@ function validBase(overrides: Record<string, unknown> = {}) {
     folders: [],
     items: [],
     folderItems: [],
-    follows: [],
     ...overrides,
   };
 }
@@ -54,7 +53,7 @@ describe('parseExportFile', () => {
     });
   });
 
-  it('validates top-level arrays, scope, exportedAt, and allows missing follows', () => {
+  it('validates top-level arrays, scope, and exportedAt', () => {
     expect(parseExportFile(validBase({ items: 'nope' }))).toEqual({
       ok: false,
       error: 'invalidFile',
@@ -88,14 +87,31 @@ describe('parseExportFile', () => {
     if (extraScope.ok) {
       expect(extraScope.data.file.scope).toEqual({ type: 'all' });
     }
+  });
 
-    const withoutFollows = validBase();
-    delete (withoutFollows as Record<string, unknown>).follows;
-    const res = parseExportFile(withoutFollows);
+  it('ignores legacy follows field in older backup files', () => {
+    const res = parseExportFile(
+      validBase({
+        follows: [
+          {
+            userId: '50',
+            followedAt: 500,
+            snapshot: { name: 'Alice', avatarUrl: '', fetchedAt: 1 },
+          },
+        ],
+      }),
+    );
     expect(res.ok).toBe(true);
     if (res.ok) {
-      expect(res.data.file.follows).toEqual([]);
+      expect('follows' in res.data.file).toBe(false);
       expect(res.data.invalid).toBe(0);
+    }
+
+    const resNonArray = parseExportFile(validBase({ follows: 'legacy' }));
+    expect(resNonArray.ok).toBe(true);
+    if (resNonArray.ok) {
+      expect('follows' in resNonArray.data.file).toBe(false);
+      expect(resNonArray.data.invalid).toBe(0);
     }
   });
 
@@ -140,7 +156,7 @@ describe('parseExportFile', () => {
       expect(emptyCat.data.file.items).toEqual([]);
     }
 
-    // Re-points folders to the single category and drops follows (counting them as invalid)
+    // Re-points folders to the single category
     const repoint = parseExportFile(
       validBase({
         scope: { type: 'category' },
@@ -148,13 +164,6 @@ describe('parseExportFile', () => {
         folders: [
           { id: 'f1', name: 'A', categoryId: 'other-cat', order: 0, createdAt: 2 },
           { id: 'f2', name: 'B', categoryId: null, order: 1, createdAt: 3 },
-        ],
-        follows: [
-          {
-            userId: '50',
-            followedAt: 100,
-            snapshot: { name: 'Alice', avatarUrl: '', fetchedAt: 1 },
-          },
         ],
       }),
     );
@@ -164,8 +173,7 @@ describe('parseExportFile', () => {
         'c1',
         'c1',
       ]);
-      expect(repoint.data.file.follows).toEqual([]);
-      expect(repoint.data.invalid).toBe(1);
+      expect(repoint.data.invalid).toBe(0);
     }
   });
 
@@ -217,7 +225,7 @@ describe('parseExportFile', () => {
       expect(unsorted.message).toBeTruthy();
     }
 
-    // Forces categoryId null, drops categories & follows (counting as invalid); 0 items is valid
+    // Forces categoryId null, drops categories (counting as invalid); 0 items is valid
     const validFolder = parseExportFile(
       validBase({
         scope: { type: 'folder', extra: 'x' },
@@ -225,25 +233,17 @@ describe('parseExportFile', () => {
         folders: [
           { id: 'f1', name: 'Favs', categoryId: 'c1', order: 2, createdAt: 10 },
         ],
-        follows: [
-          {
-            userId: '50',
-            followedAt: 100,
-            snapshot: { name: 'Alice', avatarUrl: '', fetchedAt: 1 },
-          },
-        ],
       }),
     );
     expect(validFolder.ok).toBe(true);
     if (validFolder.ok) {
       expect(validFolder.data.file.scope).toEqual({ type: 'folder' });
       expect(validFolder.data.file.categories).toEqual([]);
-      expect(validFolder.data.file.follows).toEqual([]);
       expect(validFolder.data.file.folders).toEqual([
         { id: 'f1', name: 'Favs', categoryId: null, order: 2, createdAt: 10 },
       ]);
       expect(validFolder.data.file.items).toEqual([]);
-      expect(validFolder.data.invalid).toBe(2);
+      expect(validFolder.data.invalid).toBe(1);
     }
   });
 
@@ -353,28 +353,6 @@ describe('parseExportFile', () => {
         // Dangling item
         { folderId: 'f1', itemKey: 'work:9999', addedAt: 1000 },
       ],
-      follows: [
-        {
-          userId: '50',
-          followedAt: 500,
-          lastCheckedAt: 600,
-          lastSeenWorkId: '9000',
-          snapshot: { name: 'Alice' },
-          extra: true,
-        },
-        // Duplicate follow
-        {
-          userId: '50',
-          followedAt: 700,
-          snapshot: { name: 'Alice 2' },
-        },
-        // Non-digit userId
-        {
-          userId: 'abc',
-          followedAt: 500,
-          snapshot: { name: 'Bad' },
-        },
-      ],
     });
 
     const thumbs = new Map<string, ThumbEntry>([
@@ -387,7 +365,7 @@ describe('parseExportFile', () => {
     if (!res.ok) return;
 
     const { file, invalid } = res.data;
-    expect(invalid).toBe(4 + 2 + 3 + 3 + 2);
+    expect(invalid).toBe(4 + 2 + 3 + 3);
 
     expect(file.categories).toEqual([
       { id: 'c1', name: 'Anime', order: 0, createdAt: 0 },
@@ -473,16 +451,6 @@ describe('parseExportFile', () => {
 
     expect(file.folderItems).toEqual([
       { folderId: 'f1', itemKey: 'work:100', addedAt: 1000 },
-    ]);
-
-    expect(file.follows).toEqual([
-      {
-        userId: '50',
-        followedAt: 500,
-        lastCheckedAt: 600,
-        lastSeenWorkId: '9000',
-        snapshot: { name: 'Alice', avatarUrl: '', fetchedAt: 0 },
-      },
     ]);
 
     // Thumbs filtered to keys present in the file

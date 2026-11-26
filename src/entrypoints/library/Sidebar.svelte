@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { FEED_DRAG_MIME, parseFeedDragData } from '../../lib/library/feed';
   import { UNSORTED_FOLDER_ID, type Category, type Folder } from '../../lib/types';
   import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
@@ -204,16 +203,6 @@
       return;
     }
 
-    if (hasMime(ev, FEED_DRAG_MIME)) {
-      ev.preventDefault();
-      if (ev.dataTransfer) {
-        ev.dataTransfer.dropEffect = 'copy';
-      }
-      itemDropFolderId = folder.id;
-      folderDropTarget = null;
-      return;
-    }
-
     if (allowReorder && hasMime(ev, MIME_FOLDER)) {
       ev.preventDefault();
       if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
@@ -311,29 +300,6 @@
             }),
           );
         }
-      }
-      return;
-    }
-
-    if (hasMime(ev, FEED_DRAG_MIME)) {
-      const items = parseFeedDragData(ev.dataTransfer.getData(FEED_DRAG_MIME));
-      if (items.length === 0) return;
-      let okCount = 0;
-      for (const item of items) {
-        const res = await app.runRequest({
-          type: 'stash',
-          item,
-          folderIds: [targetFolder.id],
-        });
-        if (res) okCount += 1;
-      }
-      if (okCount > 0) {
-        app.pushToast(
-          app.tr('sidebar.toastAddedToFolder', {
-            count: okCount,
-            folder: app.folderDisplayName(targetFolder),
-          }),
-        );
       }
       return;
     }
@@ -639,21 +605,6 @@
         <Icon name="image" class="nav-icon" />
         <span class="nav-label">{app.tr('sidebar.images')}</span>
         <span class="nav-count">{app.typeCounts.image}</span>
-      </button>
-
-      <button
-        type="button"
-        class="nav-item"
-        class:active={!app.settingsOpen && app.view.kind === 'following'}
-        onclick={() => app.setView({ kind: 'following' })}
-      >
-        <Icon name="star" class="nav-icon" />
-        <span class="nav-label">{app.tr('sidebar.following')}</span>
-        {#if app.feed.totalNew > 0}
-          <span class="counter">{app.feed.totalNew}</span>
-        {:else}
-          <span class="nav-count">{app.follows.length}</span>
-        {/if}
       </button>
     </div>
 

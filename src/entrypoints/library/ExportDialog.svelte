@@ -138,7 +138,6 @@
   onclick={onBackdropClick}
 >
   {#if app.exportDialog}
-    {@const req = app.exportDialog.request}
     <div class="dialog-box">
       <h2 class="dialog-title">{app.tr('export.title')}</h2>
       <p class="dialog-scope">{app.exportDialog.label}</p>
@@ -161,12 +160,6 @@
             <dt>{app.tr('export.count.categories')}</dt>
             <dd>{exportFile.categories.length}</dd>
           </div>
-          {#if req.type === 'all'}
-            <div class="count-row">
-              <dt>{app.tr('export.count.follows')}</dt>
-              <dd>{exportFile.follows.length}</dd>
-            </div>
-          {/if}
         </dl>
 
         <fieldset class="choice-group" disabled={exporting}>

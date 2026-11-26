@@ -20,7 +20,6 @@
   let noteTimer: ReturnType<typeof setTimeout> | null = null;
   let savedIndicatorTimer: ReturnType<typeof setTimeout> | null = null;
   let refreshing = $state(false);
-  let followBusy = $state(false);
 
   // Sync note draft whenever focused item changes
   $effect(() => {
@@ -46,17 +45,6 @@
   const href = $derived(pixivUrl(item));
   const memberSet = $derived(
     new Set(app.membershipIndex.byItem.get(item.key) ?? []),
-  );
-  const followUserId = $derived(
-    item.type === 'user' ? item.pixivId : item.snapshot.userId || null,
-  );
-  const followUserName = $derived(
-    item.type === 'user'
-      ? item.snapshot.name || item.pixivId
-      : item.snapshot.userName || item.snapshot.userId || app.tr('unknownUser'),
-  );
-  const isFollowing = $derived(
-    followUserId ? app.followedIds.has(followUserId) : false,
   );
 
   const groupedFolders = $derived.by(() => {
@@ -123,43 +111,6 @@
     });
   }
 
-  async function toggleFollow() {
-    if (!followUserId || followBusy) return;
-    followBusy = true;
-    try {
-      if (isFollowing) {
-        const res = await app.runRequest({
-          type: 'unfollowUser',
-          userId: followUserId,
-        });
-        if (res) {
-          app.pushToast(
-            app.tr('toast.unfollowed', { name: followUserName }),
-          );
-        }
-      } else {
-        const res = await app.runRequest(
-          item.type === 'user'
-            ? {
-                type: 'followUser',
-                userId: followUserId,
-                snapshot: item.snapshot,
-              }
-            : {
-                type: 'followUser',
-                userId: followUserId,
-              },
-        );
-        if (res) {
-          const name = res.follow.snapshot.name || followUserName;
-          app.pushToast(app.tr('toast.followed', { name }));
-        }
-      }
-    } finally {
-      followBusy = false;
-    }
-  }
-
   async function refresh() {
     if (refreshing) return;
     refreshing = true;
@@ -188,23 +139,6 @@
     }
   }
 </script>
-
-{#snippet followButton()}
-  {#if followUserId}
-    <button
-      type="button"
-      class="btn btn-xs follow-btn"
-      class:btn-primary={!isFollowing}
-      disabled={followBusy}
-      onclick={() => void toggleFollow()}
-    >
-      {#if !isFollowing}
-        <Icon name="plus" size={12} />
-      {/if}
-      {isFollowing ? app.tr('detail.following') : app.tr('detail.followAuthor')}
-    </button>
-  {/if}
-{/snippet}
 
 <aside class="detail">
   <div class="detail-header">
@@ -238,7 +172,6 @@
         <a class="title-link" {href} target="_blank" rel="noopener noreferrer">
           {app.itemTitle(item)}
         </a>
-        {@render followButton()}
       </div>
 
       {#if item.snapshot.comment}
@@ -301,7 +234,6 @@
             >
               {item.snapshot.userName || app.tr('unknownUser')}
             </a>
-            {@render followButton()}
           </div>
         {/if}
       </div>
@@ -557,10 +489,6 @@
   .author-link:hover {
     color: var(--text-1);
     text-decoration: underline;
-  }
-
-  .follow-btn {
-    flex-shrink: 0;
   }
 
   .comment {

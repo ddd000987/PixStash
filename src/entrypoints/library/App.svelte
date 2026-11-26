@@ -3,7 +3,6 @@
   import DetailPanel from './DetailPanel.svelte';
   import Dialog from './Dialog.svelte';
   import ExportDialog from './ExportDialog.svelte';
-  import FeedView from './FeedView.svelte';
   import Grid from './Grid.svelte';
   import HoverPreview from './HoverPreview.svelte';
   import LibraryImportDialog from './LibraryImportDialog.svelte';
@@ -32,7 +31,6 @@
   function onKeydown(ev: KeyboardEvent) {
     if (
       app.settingsOpen ||
-      app.view.kind === 'following' ||
       app.confirmDialog ||
       app.exportDialog ||
       app.libraryImportDialog ||
@@ -68,8 +66,6 @@
 
   {#if app.settingsOpen}
     <SettingsView {app} />
-  {:else if app.view.kind === 'following'}
-    <FeedView {app} />
   {:else}
     <main class="main-col">
       <Toolbar bind:this={toolbarRef} {app} />

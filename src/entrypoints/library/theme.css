@@ -791,7 +791,7 @@ button.tag:hover {
   color: var(--text-1);
 }
 
-/* ---------- Artwork thumbnails (library grid and feed) ---------- */
+/* ---------- Artwork thumbnails (library grid) ---------- */
 
 .art-thumb {
   position: relative;

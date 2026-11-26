@@ -5,7 +5,6 @@ export interface HotkeySettings {
   stashWithPicker: string;
   stashWork: string;
   stashUser: string;
-  toggleFollow: string;
 }
 
 export interface Settings {
@@ -34,7 +33,6 @@ export const DEFAULT_SETTINGS: Settings = {
     stashWithPicker: 'Shift+S',
     stashWork: 'Shift+W',
     stashUser: 'Shift+A',
-    toggleFollow: 'Shift+F',
   },
   cacheThumbnails: true,
   requestGapMs: 1000,
@@ -50,6 +48,29 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const STORAGE_KEY = 'settings';
 
+const HOTKEY_KEYS: (keyof HotkeySettings)[] = [
+  'stash',
+  'stashWithPicker',
+  'stashWork',
+  'stashUser',
+];
+
+function mergeHotkeys(
+  base: HotkeySettings,
+  patch: unknown,
+): HotkeySettings {
+  const next: HotkeySettings = { ...base };
+  if (patch && typeof patch === 'object') {
+    const rec = patch as Record<string, unknown>;
+    for (const key of HOTKEY_KEYS) {
+      if (typeof rec[key] === 'string') {
+        next[key] = rec[key];
+      }
+    }
+  }
+  return next;
+}
+
 function mergeSettings(raw: unknown): Settings {
   if (!raw || typeof raw !== 'object') {
     return {
@@ -61,10 +82,7 @@ function mergeSettings(raw: unknown): Settings {
   return {
     ...DEFAULT_SETTINGS,
     ...obj,
-    hotkeys: {
-      ...DEFAULT_SETTINGS.hotkeys,
-      ...(obj.hotkeys ?? {}),
-    },
+    hotkeys: mergeHotkeys(DEFAULT_SETTINGS.hotkeys, obj.hotkeys),
   };
 }
 
@@ -78,10 +96,7 @@ export async function setSettings(patch: SettingsPatch): Promise<Settings> {
   const next: Settings = {
     ...current,
     ...patch,
-    hotkeys: {
-      ...current.hotkeys,
-      ...(patch.hotkeys ?? {}),
-    },
+    hotkeys: mergeHotkeys(current.hotkeys, patch.hotkeys),
   };
   await browser.storage.local.set({ [STORAGE_KEY]: next });
   return next;

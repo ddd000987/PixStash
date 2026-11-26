@@ -91,15 +91,6 @@ export interface FolderItem {
   addedAt: number;
 }
 
-export interface Follow {
-  userId: string;
-  snapshot: UserSnapshot;
-  followedAt: number;
-  lastCheckedAt?: number;
-  /** Highest work id the user has seen in the feed */
-  lastSeenWorkId?: string;
-}
-
 export interface Thumb {
   itemKey: string;
   blob: Blob;

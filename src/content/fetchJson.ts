@@ -2,7 +2,7 @@ import type {
   FetchJsonInTabMessage,
   FetchJsonInTabResult,
 } from '../lib/messages';
-import { pixivAjaxGet } from '../lib/pixiv/feed';
+import { pixivAjaxGet } from '../lib/pixiv/ajax';
 
 /** Only GET Pixiv ajax URLs; parsed so `..` segments cannot leave /ajax/. */
 function isPixivAjaxUrl(raw: unknown): raw is string {

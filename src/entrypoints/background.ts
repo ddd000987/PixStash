@@ -1,16 +1,5 @@
 import { db, ensureUnsortedFolder } from '../lib/db';
 import {
-  checkFollow,
-  fetchFeedWorks,
-  followUser,
-  getFollowState,
-  isValidUserId,
-  markFollowsSeen,
-  restoreFollow,
-  setBaselineIfMissing,
-  unfollowUser,
-} from '../lib/follows';
-import {
   isRequest,
   type AnyRequest,
   type AnyResponse,
@@ -20,17 +9,8 @@ import {
   type FetchSnapshotInTabMessage,
   type FetchSnapshotInTabResult,
 } from '../lib/messages';
-import {
-  fetchUserSnapshot,
-  parseWorkPages,
-  workPagesUrl,
-} from '../lib/pixiv/api';
-import {
-  parseUserWorkIds,
-  pixivAjaxGet,
-  userWorkIdsUrl,
-  type GetJson,
-} from '../lib/pixiv/feed';
+import { parseWorkPages, workPagesUrl } from '../lib/pixiv/api';
+import { pixivAjaxGet, type GetJson } from '../lib/pixiv/ajax';
 import { parseUgoiraMeta, ugoiraMetaUrl } from '../lib/pixiv/ugoira';
 import { refreshItem, refreshItems } from '../lib/refresh';
 import {
@@ -464,76 +444,6 @@ export default defineBackground(() => {
           await settingsReady;
           if (settings.cacheThumbnails) void thumbCache.enqueueMissing();
           return { ok: true };
-        }
-        case 'getFollowState':
-          return await getFollowState(db, msg.userId);
-        case 'followUser': {
-          if (!isValidUserId(msg.userId)) {
-            return { ok: false, error: 'invalidUser' };
-          }
-          let snapshot = msg.snapshot;
-          if (!snapshot) {
-            await settingsReady;
-            try {
-              snapshot = await requestQueue.run(() =>
-                fetchUserSnapshot(msg.userId, fetch),
-              );
-            } catch (err) {
-              try {
-                const tabRes = await fetchSnapshotInTab({
-                  type: 'fetchSnapshotInTab',
-                  kind: 'user',
-                  id: msg.userId,
-                });
-                if (tabRes.ok && tabRes.item.type === 'user') {
-                  snapshot = tabRes.item.snapshot;
-                } else {
-                  throw err;
-                }
-              } catch {
-                return {
-                  ok: false,
-                  error: 'fetchFailed',
-                  message: err instanceof Error ? err.message : String(err),
-                };
-              }
-            }
-          }
-          const result = await followUser(db, msg.userId, snapshot);
-          if (result.ok && result.created) {
-            void settingsReady
-              .then(() =>
-                requestQueue.run(() => getJson(userWorkIdsUrl(msg.userId))),
-              )
-              .then((body) => {
-                const ids = parseUserWorkIds(body);
-                return setBaselineIfMissing(db, msg.userId, ids[0]);
-              })
-              .catch((err) => {
-                console.warn('[PixStash] follow baseline failed:', err);
-              });
-          }
-          return result;
-        }
-        case 'unfollowUser':
-          return await unfollowUser(db, msg.userId);
-        case 'restoreFollow':
-          return await restoreFollow(db, msg.follow);
-        case 'markFollowsSeen':
-          return await markFollowsSeen(db, msg.seen);
-        case 'checkFollow': {
-          await settingsReady;
-          return await checkFollow(db, msg.userId, {
-            getJson,
-            queue: requestQueue,
-          });
-        }
-        case 'fetchFeedWorks': {
-          await settingsReady;
-          return await fetchFeedWorks(msg.userId, msg.ids, {
-            getJson,
-            queue: requestQueue,
-          });
         }
         case 'openLibrary': {
           await openOrFocusLibrary();

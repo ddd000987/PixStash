@@ -1,4 +1,4 @@
-// Import / export contract. Keep in sync with docs/SPEC.md section 9.
+// Import / export contract. Keep in sync with docs/SPEC.md section 8.
 //
 // Two units:
 // - Library: the whole library. Importing it REPLACES the current library.
@@ -17,7 +17,7 @@
 // blobs cannot be passed to the service worker efficiently. The page then
 // sends `importApplied` so the background broadcasts and queues thumbs.
 
-import type { Category, Folder, FolderItem, Follow, Item } from '../types';
+import type { Category, Folder, FolderItem, Item } from '../types';
 
 export const EXPORT_FORMAT = 'pixstash';
 export const EXPORT_VERSION = 1;
@@ -28,7 +28,7 @@ export const ZIP_JSON_NAME = 'pixstash.json';
 export const ZIP_THUMBS_DIR = 'thumbs/';
 
 /**
- * - all: every table. Folders keep their ids; includes Unsorted and follows.
+ * - all: every table. Folders keep their ids; includes Unsorted.
  * - category: exactly one category, its folders, their items and memberships.
  * - folder: exactly one folder (never Unsorted), categoryId null, its items
  *   and memberships. No categories.
@@ -53,7 +53,6 @@ export interface ExportFileV1 {
   folders: Folder[];
   items: Item[];
   folderItems: FolderItem[];
-  follows: Follow[];
 }
 
 export type ExportFile = ExportFileV1;
@@ -98,7 +97,6 @@ export interface LibraryCounts {
   categories: number;
   /** Excluding Unsorted. */
   folders: number;
-  follows: number;
   thumbs: number;
 }
 

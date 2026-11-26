@@ -220,11 +220,6 @@
               <td class="num">{fileCounts.folders}</td>
             </tr>
             <tr>
-              <td>{app.tr('import.library.rowFollows')}</td>
-              <td class="num">{currentCounts.follows}</td>
-              <td class="num">{fileCounts.follows}</td>
-            </tr>
-            <tr>
               <td>{app.tr('import.library.rowThumbs')}</td>
               <td class="num">{currentCounts.thumbs}</td>
               <td class="num">{fileCounts.thumbs}</td>
@@ -294,7 +289,6 @@
             items: summary.counts.items,
             categories: summary.counts.categories,
             folders: summary.counts.folders,
-            follows: summary.counts.follows,
           })}
         </p>
         <div class="dialog-actions">

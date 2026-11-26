@@ -22,7 +22,6 @@
     'stashWithPicker',
     'stashWork',
     'stashUser',
-    'toggleFollow',
   ];
 
   let recordingAction = $state<EditableHotkey | null>(null);

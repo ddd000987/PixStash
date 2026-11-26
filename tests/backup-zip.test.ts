@@ -63,7 +63,6 @@ function sampleFile(): ExportFile {
       },
     ],
     folderItems: [],
-    follows: [],
   };
 }
 

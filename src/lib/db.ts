@@ -4,7 +4,6 @@ import {
   type Category,
   type Folder,
   type FolderItem,
-  type Follow,
   type Item,
   type Thumb,
 } from './types';
@@ -14,7 +13,6 @@ export class PixStashDB extends Dexie {
   categories!: Table<Category, string>;
   folders!: Table<Folder, string>;
   folderItems!: Table<FolderItem, [string, string]>;
-  follows!: Table<Follow, string>;
   thumbs!: Table<Thumb, string>;
 
   constructor(name = 'PixStashDB') {
@@ -26,6 +24,9 @@ export class PixStashDB extends Dexie {
       folderItems: '[folderId+itemKey], folderId, itemKey, addedAt',
       follows: 'userId, followedAt',
       thumbs: 'itemKey',
+    });
+    this.version(2).stores({
+      follows: null,
     });
 
     this.on('populate', () => {

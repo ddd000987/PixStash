@@ -40,14 +40,13 @@ function makeUniqueName(baseName: string, usedNames: Set<string>): string {
 }
 
 async function readLibraryCounts(database: PixStashDB): Promise<LibraryCounts> {
-  const [items, categories, folders, follows, thumbs] = await Promise.all([
+  const [items, categories, folders, thumbs] = await Promise.all([
     database.items.count(),
     database.categories.count(),
     database.folders.filter((f) => f.id !== UNSORTED_FOLDER_ID).count(),
-    database.follows.count(),
     database.thumbs.count(),
   ]);
-  return { items, categories, folders, follows, thumbs };
+  return { items, categories, folders, thumbs };
 }
 
 /** Counts of the current library (for the replace warning). */
@@ -60,7 +59,6 @@ export async function countLibrary(
       database.items,
       database.categories,
       database.folders,
-      database.follows,
       database.thumbs,
     ],
     () => readLibraryCounts(database),
@@ -74,7 +72,6 @@ export function countFile(data: BackupData): LibraryCounts {
     categories: data.file.categories.length,
     folders: data.file.folders.filter((f) => f.id !== UNSORTED_FOLDER_ID)
       .length,
-    follows: data.file.follows.length,
     thumbs: data.thumbs.size,
   };
 }
@@ -103,7 +100,6 @@ export async function replaceLibrary(
   }
   const items = data.file.items.map((i) => ({ ...i }));
   const folderItems = data.file.folderItems.map((fi) => ({ ...fi }));
-  const follows = data.file.follows.map((f) => ({ ...f }));
   const thumbs: Thumb[] = [];
   if (options.writeThumbs) {
     for (const [itemKey, entry] of data.thumbs) {
@@ -123,7 +119,6 @@ export async function replaceLibrary(
       database.categories,
       database.folders,
       database.folderItems,
-      database.follows,
       database.thumbs,
     ],
     async () => {
@@ -132,7 +127,6 @@ export async function replaceLibrary(
         database.categories.clear(),
         database.folders.clear(),
         database.folderItems.clear(),
-        database.follows.clear(),
         database.thumbs.clear(),
       ]);
 
@@ -147,9 +141,6 @@ export async function replaceLibrary(
       }
       if (folderItems.length > 0) {
         await database.folderItems.bulkAdd(folderItems);
-      }
-      if (follows.length > 0) {
-        await database.follows.bulkAdd(follows);
       }
       if (thumbs.length > 0) {
         await database.thumbs.bulkAdd(thumbs);
