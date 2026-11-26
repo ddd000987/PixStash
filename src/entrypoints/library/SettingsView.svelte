@@ -552,6 +552,14 @@
             hidden
             onchange={onPartImportFileChange}
           />
+          <button
+            type="button"
+            class="btn btn-sm"
+            onclick={() => app.openLinkImport()}
+          >
+            <Icon name="link" />
+            {app.tr('settings.backup.importLink')}
+          </button>
         </div>
       </section>
     </div>

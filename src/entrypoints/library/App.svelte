@@ -6,6 +6,7 @@
   import Grid from './Grid.svelte';
   import HoverPreview from './HoverPreview.svelte';
   import LibraryImportDialog from './LibraryImportDialog.svelte';
+  import LinkImportDialog from './LinkImportDialog.svelte';
   import PartImportDialog from './PartImportDialog.svelte';
   import SettingsView from './SettingsView.svelte';
   import Sidebar from './Sidebar.svelte';
@@ -34,7 +35,8 @@
       app.confirmDialog ||
       app.exportDialog ||
       app.libraryImportDialog ||
-      app.partImportDialog
+      app.partImportDialog ||
+      app.linkImportDialog
     ) {
       return;
     }
@@ -81,6 +83,7 @@
 <Dialog {app} />
 <LibraryImportDialog {app} />
 <PartImportDialog {app} />
+<LinkImportDialog {app} />
 <ExportDialog {app} />
 <Toasts {app} />
 <HoverPreview {app} />

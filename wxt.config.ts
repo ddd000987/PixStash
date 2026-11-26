@@ -10,6 +10,7 @@ export default defineConfig({
     default_locale: 'en',
     permissions: ['storage', 'unlimitedStorage', 'declarativeNetRequest'],
     host_permissions: ['*://www.pixiv.net/*', '*://i.pximg.net/*'],
+    optional_host_permissions: ['https://drive.usercontent.google.com/*'],
     action: {},
   },
 });

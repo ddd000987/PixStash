@@ -10,6 +10,7 @@
     | 'folder'
     | 'folderPlus'
     | 'import'
+    | 'link'
     | 'more'
     | 'plus'
     | 'close'
@@ -86,6 +87,9 @@
   {:else if name === 'import'}
     <path d="M8 2.5v7M5 6.8 8 9.8l3-3" />
     <path d="M2.5 10.5v1.8A1.2 1.2 0 0 0 3.7 13.5h8.6a1.2 1.2 0 0 0 1.2-1.2v-1.8" />
+  {:else if name === 'link'}
+    <path d="M6.7 8.7a3.3 3.3 0 0 0 5 .4l2-2a3.3 3.3 0 0 0-4.7-4.7l-1.1 1.1" />
+    <path d="M9.3 7.3a3.3 3.3 0 0 0-5-.4l-2 2a3.3 3.3 0 0 0 4.7 4.7l1.1-1.1" />
   {:else if name === 'more'}
     <circle cx="3.5" cy="8" r="0.9" fill="currentColor" stroke="none" />
     <circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none" />

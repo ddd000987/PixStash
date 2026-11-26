@@ -123,6 +123,7 @@ export class LibraryState {
   exportDialog = $state.raw<ExportDialogState | null>(null);
   libraryImportDialog = $state.raw<ImportDialogState | null>(null);
   partImportDialog = $state.raw<ImportDialogState | null>(null);
+  linkImportDialog = $state.raw<{ open: true } | null>(null);
 
   thumbVersion = $state<number>(0);
   readonly thumbLoader = createThumbLoader(db, { max: 800 });
@@ -508,6 +509,14 @@ export class LibraryState {
 
   closePartImport(): void {
     this.partImportDialog = null;
+  }
+
+  openLinkImport(): void {
+    this.linkImportDialog = { open: true };
+  }
+
+  closeLinkImport(): void {
+    this.linkImportDialog = null;
   }
 
   formatError(err: ErrorResult | null | undefined): string {

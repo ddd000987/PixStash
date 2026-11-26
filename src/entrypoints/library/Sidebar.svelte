@@ -629,15 +629,47 @@
         >
           <Icon name="folderPlus" />
         </button>
-        <button
-          type="button"
-          class="icon-btn icon-btn-sm"
-          title={app.tr('sidebar.importPart')}
-          aria-label={app.tr('sidebar.importPart')}
-          onclick={() => partImportInputEl?.click()}
-        >
-          <Icon name="import" />
-        </button>
+        <div class="menu-wrap">
+          <button
+            type="button"
+            class="icon-btn icon-btn-sm"
+            class:open={openMenu === 'import'}
+            title={app.tr('sidebar.importPart')}
+            aria-label={app.tr('sidebar.importPart')}
+            onclick={(ev) => {
+              ev.stopPropagation();
+              openMenu = openMenu === 'import' ? null : 'import';
+            }}
+          >
+            <Icon name="import" />
+          </button>
+          {#if openMenu === 'import'}
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div class="menu row-menu" onclick={(ev) => ev.stopPropagation()}>
+              <button
+                type="button"
+                class="menu-item"
+                onclick={() => {
+                  openMenu = null;
+                  partImportInputEl?.click();
+                }}
+              >
+                {app.tr('sidebar.importFromFile')}
+              </button>
+              <button
+                type="button"
+                class="menu-item"
+                onclick={() => {
+                  openMenu = null;
+                  app.openLinkImport();
+                }}
+              >
+                {app.tr('sidebar.importFromLink')}
+              </button>
+            </div>
+          {/if}
+        </div>
       </div>
       <input
         bind:this={partImportInputEl}
