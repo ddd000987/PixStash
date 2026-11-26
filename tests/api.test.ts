@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  fetchUserSnapshot,
+  fetchWorkPages,
   fetchWorkSnapshot,
+  mapUserBody,
   mapWorkBody,
+  partialUserSnapshot,
   partialWorkSnapshot,
   type PixivIllustBody,
 } from '../src/lib/pixiv/api';
@@ -145,5 +149,117 @@ describe('fetchWorkSnapshot', () => {
     await expect(fetchWorkSnapshot('12345678', fakeFetch)).rejects.toThrow(
       'Forbidden',
     );
+  });
+});
+
+describe('mapUserBody', () => {
+  it('prefers imageBig and includes non-empty comment', () => {
+    expect(
+      mapUserBody(
+        {
+          name: 'ArtistA',
+          image: 'https://i.pximg.net/user-profile/small.jpg',
+          imageBig: 'https://i.pximg.net/user-profile/big.jpg',
+          comment: 'Hello world',
+        },
+        1700000000000,
+      ),
+    ).toEqual({
+      name: 'ArtistA',
+      avatarUrl: 'https://i.pximg.net/user-profile/big.jpg',
+      comment: 'Hello world',
+      fetchedAt: 1700000000000,
+    });
+  });
+
+  it('falls back to image and omits empty comment', () => {
+    const snap = mapUserBody(
+      {
+        name: 'ArtistB',
+        image: 'https://i.pximg.net/user-profile/small.jpg',
+        imageBig: '',
+        comment: '',
+      },
+      123,
+    );
+    expect(snap).toEqual({
+      name: 'ArtistB',
+      avatarUrl: 'https://i.pximg.net/user-profile/small.jpg',
+      fetchedAt: 123,
+    });
+    expect('comment' in snap).toBe(false);
+  });
+});
+
+describe('partialUserSnapshot', () => {
+  it('returns an empty user snapshot', () => {
+    expect(partialUserSnapshot(55)).toEqual({
+      name: '',
+      avatarUrl: '',
+      fetchedAt: 55,
+    });
+  });
+});
+
+describe('fetchUserSnapshot', () => {
+  it('fetches user ajax endpoint with credentials', async () => {
+    let calledUrl = '';
+    const fakeFetch: typeof fetch = async (input) => {
+      calledUrl = String(input);
+      return new Response(
+        JSON.stringify({
+          error: false,
+          message: '',
+          body: { name: 'U1', image: 'a.jpg', imageBig: 'b.jpg', comment: '' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const snap = await fetchUserSnapshot('42', fakeFetch);
+    expect(calledUrl).toBe('https://www.pixiv.net/ajax/user/42');
+    expect(snap.name).toBe('U1');
+    expect(snap.avatarUrl).toBe('b.jpg');
+  });
+});
+
+describe('fetchWorkPages', () => {
+  it('maps page dimensions and small URLs', async () => {
+    const fakeFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          error: false,
+          message: '',
+          body: [
+            {
+              urls: {
+                thumb_mini: 'm0.jpg',
+                small: 's0.jpg',
+                regular: 'r0.jpg',
+                original: 'o0.jpg',
+              },
+              width: 800,
+              height: 600,
+            },
+            {
+              urls: {
+                thumb_mini: 'm1.jpg',
+                small: 's1.jpg',
+                regular: 'r1.jpg',
+                original: 'o1.jpg',
+              },
+              width: 1000,
+              height: 1200,
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    const pages = await fetchWorkPages('123', fakeFetch);
+    expect(pages).toEqual([
+      { width: 800, height: 600, small: 's0.jpg' },
+      { width: 1000, height: 1200, small: 's1.jpg' },
+    ]);
   });
 });

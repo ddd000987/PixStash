@@ -31,11 +31,13 @@ describe('t', () => {
   });
 
   it('substitutes placeholders', () => {
-    expect(t('toast.saved', { title: 'Sky', folder: 'Unsorted' })).toBe(
+    const enLabel = t('label.work', { title: 'Sky' });
+    expect(t('toast.saved', { label: enLabel, folder: 'Unsorted' })).toBe(
       'Saved Sky to Unsorted',
     );
     setLanguage('zh-TW');
-    expect(t('toast.saved', { title: 'Sky', folder: '未整理' })).toBe(
+    const zhLabel = t('label.work', { title: 'Sky' });
+    expect(t('toast.saved', { label: zhLabel, folder: '未整理' })).toBe(
       '已將「Sky」存到「未整理」',
     );
   });

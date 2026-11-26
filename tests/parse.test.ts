@@ -4,6 +4,8 @@ import {
   parseArtworkIdFromHref,
   parseArtworkIdFromPath,
   parseImageUrl,
+  parseUserIdFromHref,
+  parseUserIdFromPath,
 } from '../src/lib/pixiv/parse';
 
 describe('parseArtworkIdFromHref', () => {
@@ -66,27 +68,102 @@ describe('parseArtworkIdFromPath', () => {
   });
 });
 
+describe('parseUserIdFromPath', () => {
+  it('parses standard, localized, and sub-page user paths', () => {
+    expect(parseUserIdFromPath('/users/1')).toBe('1');
+    expect(parseUserIdFromPath('/users/1/')).toBe('1');
+    expect(parseUserIdFromPath('/users/1/artworks')).toBe('1');
+    expect(parseUserIdFromPath('/en/users/42/illustrations')).toBe('42');
+    expect(parseUserIdFromPath('/zh-tw/users/999/bookmarks/artworks')).toBe(
+      '999',
+    );
+  });
+
+  it('rejects non-user paths', () => {
+    expect(parseUserIdFromPath('/')).toBeNull();
+    expect(parseUserIdFromPath('/artworks/123')).toBeNull();
+    expect(parseUserIdFromPath('/users/abc')).toBeNull();
+    expect(parseUserIdFromPath('/users/123abc')).toBeNull();
+  });
+});
+
+describe('parseUserIdFromHref', () => {
+  it('parses relative and full pixiv user links', () => {
+    expect(parseUserIdFromHref('/users/1')).toBe('1');
+    expect(parseUserIdFromHref('/users/1/artworks')).toBe('1');
+    expect(parseUserIdFromHref('/en/users/25/illustrations?p=2')).toBe('25');
+    expect(parseUserIdFromHref('https://www.pixiv.net/users/333#top')).toBe(
+      '333',
+    );
+    expect(parseUserIdFromHref('https://pixiv.net/users/444/manga')).toBe(
+      '444',
+    );
+  });
+
+  it('rejects non-pixiv and non-user links', () => {
+    expect(parseUserIdFromHref('')).toBeNull();
+    expect(parseUserIdFromHref('/artworks/123')).toBeNull();
+    expect(parseUserIdFromHref('https://example.com/users/123')).toBeNull();
+    expect(parseUserIdFromHref('javascript:void(0)')).toBeNull();
+  });
+});
+
 describe('parseImageUrl', () => {
-  it('parses pximg master and original image URLs', () => {
+  it('parses pximg master, original, and square image URLs', () => {
     expect(
       parseImageUrl(
         'https://i.pximg.net/img-master/img/2026/01/01/00/00/00/123456_p3_master1200.jpg',
       ),
-    ).toEqual({ illustId: '123456', page: 3 });
+    ).toEqual({ illustId: '123456', page: 3, pageless: false });
 
     expect(
       parseImageUrl(
         'https://i.pximg.net/img-original/img/2026/01/01/00/00/00/123456_p0.png',
       ),
-    ).toEqual({ illustId: '123456', page: 0 });
+    ).toEqual({ illustId: '123456', page: 0, pageless: false });
+
+    expect(
+      parseImageUrl(
+        'https://i.pximg.net/c/250x250_80_a2/img-master/img/2026/01/01/00/00/00/123456_p2_square1200.jpg',
+      ),
+    ).toEqual({ illustId: '123456', page: 2, pageless: false });
   });
 
-  it('rejects non-pximg hosts and non-matching paths', () => {
+  it('parses pageless ugoira master and original URLs as page 0', () => {
     expect(
-      parseImageUrl('https://example.com/img/123456_p0_master1200.jpg'),
+      parseImageUrl(
+        'https://i.pximg.net/img-master/img/2026/01/01/00/00/00/987654_master1200.jpg',
+      ),
+    ).toEqual({ illustId: '987654', page: 0, pageless: true });
+
+    expect(
+      parseImageUrl(
+        'https://i.pximg.net/img-original/img/2026/01/01/00/00/00/987654_ugoira0.jpg',
+      ),
+    ).toEqual({ illustId: '987654', page: 0, pageless: true });
+  });
+
+  it('rejects non-pximg hosts, avatars, zips, and non-matching paths', () => {
+    expect(
+      parseImageUrl(
+        'https://example.com/img-master/img/2026/01/01/00/00/00/123456_p0_master1200.jpg',
+      ),
+    ).toBeNull();
+    expect(
+      parseImageUrl(
+        'https://i.pximg.net/user-profile/img/2026/01/01/00/00/00/12345_abcdef_170.jpg',
+      ),
+    ).toBeNull();
+    expect(
+      parseImageUrl(
+        'https://i.pximg.net/img-zip-ugoira/img/2026/01/01/00/00/00/987654_ugoira600x600.zip',
+      ),
     ).toBeNull();
     expect(
       parseImageUrl('https://i.pximg.net/user-profile/img/avatar.png'),
+    ).toBeNull();
+    expect(
+      parseImageUrl('https://i.pximg.net/img-master/123456_p0_master1200.jpg'),
     ).toBeNull();
     expect(parseImageUrl('not a url')).toBeNull();
   });

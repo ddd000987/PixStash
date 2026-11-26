@@ -2,32 +2,86 @@ import {
   parseArtworkIdFromHref,
   parseArtworkIdFromPath,
   parseImageUrl,
+  parseUserIdFromHref,
+  parseUserIdFromPath,
 } from '../lib/pixiv/parse';
+import { isInsidePbdPreview, readPbdPreview } from './pbd';
 
-export type Target = { kind: 'work'; illustId: string };
+export type Target =
+  | { kind: 'image'; illustId: string; page: number; pageless: boolean }
+  | { kind: 'work'; illustId: string }
+  | { kind: 'user'; userId: string };
 
-const PBD_PREVIEW_SELECTOR = '#previewWorkWrap';
+export interface ResolveTargetOptions {
+  forUser?: boolean;
+  doc?: Document;
+}
 
 const MAX_ANCESTOR_DEPTH = 4;
 
 export function resolveTarget(
   hovered: Element | null,
   pathnameOrLocation: string | Pick<Location, 'pathname'>,
+  opts: ResolveTargetOptions = {},
 ): Target | null {
+  const doc = opts.doc ?? hovered?.ownerDocument ?? document;
+
+  // 1. Visible PBD preview always takes priority regardless of hovered element.
+  const pbd = readPbdPreview(doc);
+  if (pbd) {
+    return {
+      kind: 'image',
+      illustId: pbd.illustId,
+      page: pbd.page,
+      pageless: pbd.pageless,
+    };
+  }
+
   // The hovered element may have been removed by Pixiv's SPA navigation.
   if (hovered && !hovered.isConnected) hovered = null;
 
-  if (hovered) {
-    // PBD's preview overlay sits on top of the thumbnail and has no artwork
-    // link; read the work id from its image instead of walking up to <body>.
-    // (Phase 2 replaces this with the full PBD adapter.)
-    const pbdWrap = hovered.closest(PBD_PREVIEW_SELECTOR);
-    if (pbdWrap) {
-      const img = pbdWrap.querySelector('img');
-      const parsed = img ? parseImageUrl(img.src) : null;
-      return parsed ? { kind: 'work', illustId: parsed.illustId } : null;
+  const pathname =
+    typeof pathnameOrLocation === 'string'
+      ? pathnameOrLocation
+      : pathnameOrLocation.pathname;
+  const pageArtworkId = parseArtworkIdFromPath(pathname);
+
+  // 2. If hovered is inside #previewWorkWrap but step 1 failed, skip straight to step 6.
+  if (hovered && !isInsidePbdPreview(hovered)) {
+    // 3. When resolving for a user action, check hovered user link first.
+    if (opts.forUser) {
+      const closestLink = hovered.closest('a[href]');
+      if (closestLink) {
+        const href = closestLink.getAttribute('href');
+        if (href) {
+          const userId = parseUserIdFromHref(href);
+          if (userId) return { kind: 'user', userId };
+        }
+      }
     }
 
+    // 4. Hovered image on an artwork page matching the current page's illustId.
+    if (pageArtworkId) {
+      const candidateImg =
+        hovered.closest('img') ??
+        hovered.closest('a[href*="i.pximg.net"]')?.querySelector('img') ??
+        null;
+      if (candidateImg) {
+        const rawSrc =
+          candidateImg.getAttribute('src') || candidateImg.src || '';
+        const parsed = parseImageUrl(rawSrc);
+        if (parsed && parsed.illustId === pageArtworkId) {
+          return {
+            kind: 'image',
+            illustId: parsed.illustId,
+            page: parsed.page,
+            pageless: parsed.pageless,
+          };
+        }
+      }
+    }
+
+    // 5. Closest artwork link or ancestor walk for a unique artwork link.
     const closestLink = hovered.closest('a[href]');
     if (closestLink) {
       const href = closestLink.getAttribute('href');
@@ -65,12 +119,13 @@ export function resolveTarget(
     }
   }
 
-  const pathname =
-    typeof pathnameOrLocation === 'string'
-      ? pathnameOrLocation
-      : pathnameOrLocation.pathname;
-  const pageId = parseArtworkIdFromPath(pathname);
-  if (pageId) return { kind: 'work', illustId: pageId };
+  // 6. Current page fallback.
+  if (pageArtworkId) return { kind: 'work', illustId: pageArtworkId };
+
+  if (opts.forUser) {
+    const pageUserId = parseUserIdFromPath(pathname);
+    if (pageUserId) return { kind: 'user', userId: pageUserId };
+  }
 
   return null;
 }

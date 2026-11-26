@@ -1,4 +1,9 @@
-import type { IllustType, WorkSnapshot, XRestrict } from '../types';
+import type {
+  IllustType,
+  UserSnapshot,
+  WorkSnapshot,
+  XRestrict,
+} from '../types';
 
 export interface PixivIllustUrls {
   mini?: string | null;
@@ -111,4 +116,103 @@ export async function fetchWorkSnapshot(
   }
 
   return mapWorkBody(data.body, Date.now());
+}
+
+export interface PixivUserBody {
+  name?: string | null;
+  image?: string | null;
+  imageBig?: string | null;
+  comment?: string | null;
+}
+
+export function mapUserBody(
+  body: PixivUserBody,
+  now = Date.now(),
+): UserSnapshot {
+  const comment = body.comment ?? '';
+  return {
+    name: body.name ?? '',
+    avatarUrl: body.imageBig || body.image || '',
+    ...(comment ? { comment } : {}),
+    fetchedAt: now,
+  };
+}
+
+export function partialUserSnapshot(now = Date.now()): UserSnapshot {
+  return {
+    name: '',
+    avatarUrl: '',
+    fetchedAt: now,
+  };
+}
+
+export async function fetchUserSnapshot(
+  userId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<UserSnapshot> {
+  const url = `https://www.pixiv.net/ajax/user/${encodeURIComponent(userId)}`;
+  const res = await fetchFn(url, { credentials: 'include' });
+
+  let data: PixivAjaxResponse<PixivUserBody> | null = null;
+  try {
+    data = (await res.json()) as PixivAjaxResponse<PixivUserBody>;
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok) {
+    throw new Error(data?.message || `HTTP ${res.status}`);
+  }
+
+  if (!data || data.error || !data.body) {
+    throw new Error(data?.message || 'Pixiv API returned an error');
+  }
+
+  return mapUserBody(data.body, Date.now());
+}
+
+export interface PixivWorkPageBody {
+  urls?: {
+    thumb_mini?: string | null;
+    small?: string | null;
+    regular?: string | null;
+    original?: string | null;
+  } | null;
+  width?: number;
+  height?: number;
+}
+
+export interface WorkPageInfo {
+  width: number;
+  height: number;
+  small: string;
+}
+
+export async function fetchWorkPages(
+  illustId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<WorkPageInfo[]> {
+  const url = `https://www.pixiv.net/ajax/illust/${encodeURIComponent(illustId)}/pages`;
+  const res = await fetchFn(url, { credentials: 'include' });
+
+  let data: PixivAjaxResponse<PixivWorkPageBody[]> | null = null;
+  try {
+    data = (await res.json()) as PixivAjaxResponse<PixivWorkPageBody[]>;
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok) {
+    throw new Error(data?.message || `HTTP ${res.status}`);
+  }
+
+  if (!data || data.error || !Array.isArray(data.body)) {
+    throw new Error(data?.message || 'Pixiv API returned an error');
+  }
+
+  return data.body.map((entry) => ({
+    width: Number(entry.width ?? 0),
+    height: Number(entry.height ?? 0),
+    small: entry.urls?.small ?? '',
+  }));
 }

@@ -1,16 +1,38 @@
-import { createHoverTracker, resolveTarget } from '../../content/target';
-import { showToast } from '../../content/toast';
+import {
+  handleStashAction,
+  handleStashUserAction,
+  handleStashWithPickerAction,
+  handleStashWorkAction,
+} from '../../content/actions';
+import {
+  createMarkersController,
+  createStashStateStore,
+} from '../../content/markers';
+import { createPbdBadge } from '../../content/pbdBadge';
+import { isPickerOpen } from '../../content/picker';
+import { createHoverTracker } from '../../content/target';
 import { isTypingTarget, matchesHotkey } from '../../lib/hotkey';
-import { resolveLanguage, setLanguage, t } from '../../lib/i18n';
-import { sendRequest, type NewItem } from '../../lib/messages';
-import { fetchWorkSnapshot, partialWorkSnapshot } from '../../lib/pixiv/api';
+import { resolveLanguage, setLanguage } from '../../lib/i18n';
+import {
+  sendRequest,
+  type DbChangedMessage,
+  type WorkStashState,
+} from '../../lib/messages';
 import {
   DEFAULT_SETTINGS,
   getSettings,
   onSettingsChanged,
   type Settings,
 } from '../../lib/settings';
-import { itemKey, UNSORTED_FOLDER_ID } from '../../lib/types';
+
+function isDbChangedMessage(msg: unknown): msg is DbChangedMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === 'dbChanged' &&
+    Array.isArray((msg as { keys?: unknown }).keys)
+  );
+}
 
 export default defineContentScript({
   matches: ['*://www.pixiv.net/*'],
@@ -21,94 +43,61 @@ export default defineContentScript({
       hotkeys: { ...DEFAULT_SETTINGS.hotkeys },
     };
 
+    const store = createStashStateStore(
+      async (ids): Promise<Record<string, WorkStashState>> => {
+        const res = await sendRequest({ type: 'getStashState', illustIds: ids });
+        return res.ok ? res.states : {};
+      },
+    );
+
+    const markers = createMarkersController(store);
+    const pbdBadge = createPbdBadge(store);
+    const hoverTracker = createHoverTracker();
+
     const applySettings = (next: Settings) => {
       settings = next;
       setLanguage(resolveLanguage(next.language));
+      markers.setEnabled(next.showStashedMarkers);
+      pbdBadge.setEnabled(next.showPbdBadge);
+      pbdBadge.refresh();
     };
 
+    applySettings(settings);
     void getSettings().then(applySettings);
     onSettingsChanged(applySettings);
 
-    const hoverTracker = createHoverTracker();
-    const inFlight = new Set<string>();
-
-    async function stashWork(illustId: string): Promise<void> {
-      const key = itemKey.work(illustId);
-      if (inFlight.has(key)) return;
-      inFlight.add(key);
-
-      try {
-        let partial = false;
-        let snapshot;
-        try {
-          snapshot = await fetchWorkSnapshot(illustId);
-        } catch {
-          partial = true;
-          snapshot = partialWorkSnapshot(illustId);
-        }
-
-        const item: NewItem = {
-          key,
-          type: 'work',
-          pixivId: illustId,
-          snapshot,
-          ...(partial ? { needsRefresh: true } : {}),
-        };
-
-        const res = await sendRequest({
-          type: 'stash',
-          item,
-          folderIds: [UNSORTED_FOLDER_ID],
-        });
-
-        const folderName = t('folder.unsorted');
-        const title = snapshot.title || t('untitled');
-
-        if (!res.ok) {
-          showToast(t('toast.error', { message: res.error }), 'error');
-        } else if (res.status === 'created') {
-          if (partial) {
-            showToast(t('toast.savedPartial', { folder: folderName }), 'info');
-          } else {
-            showToast(
-              t('toast.saved', { title, folder: folderName }),
-              'success',
-            );
-          }
-        } else if (res.addedFolderIds.length === 0) {
-          showToast(t('toast.alreadyIn', { title, folder: folderName }), 'info');
-        } else {
-          showToast(t('toast.saved', { title, folder: folderName }), 'success');
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        showToast(t('toast.error', { message }), 'error');
-      } finally {
-        inFlight.delete(key);
+    browser.runtime.onMessage.addListener((msg) => {
+      if (isDbChangedMessage(msg)) {
+        markers.handleDbChanged(msg);
       }
-    }
+    });
 
     window.addEventListener(
       'keydown',
       (ev) => {
-        if (ev.repeat) return;
+        if (ev.repeat || ev.isComposing) return;
+        if (isPickerOpen()) return;
         if (isTypingTarget(document.activeElement)) return;
 
-        const isStash =
-          matchesHotkey(ev, settings.hotkeys.stash) ||
-          matchesHotkey(ev, settings.hotkeys.stashWork);
-        if (!isStash) return;
+        const hovered = hoverTracker.getHovered();
 
-        ev.preventDefault();
-        ev.stopPropagation();
-
-        const target = resolveTarget(hoverTracker.getHovered(), window.location);
-        if (!target) {
-          showToast(t('toast.noTarget'), 'info');
-          return;
+        if (matchesHotkey(ev, settings.hotkeys.stash)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          handleStashAction(hovered, window.location);
+        } else if (matchesHotkey(ev, settings.hotkeys.stashWithPicker)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          handleStashWithPickerAction(hovered, window.location);
+        } else if (matchesHotkey(ev, settings.hotkeys.stashWork)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          handleStashWorkAction(hovered, window.location);
+        } else if (matchesHotkey(ev, settings.hotkeys.stashUser)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          handleStashUserAction(hovered, window.location);
         }
-
-        void stashWork(target.illustId);
       },
       true,
     );
