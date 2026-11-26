@@ -20,6 +20,7 @@ export interface Settings {
   showAuthorStashButton: boolean;
   blurR18: boolean;
   previewOnHover: boolean;
+  autoSync: boolean;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'hotkeys'>> & {
@@ -44,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showAuthorStashButton: true,
   blurR18: false,
   previewOnHover: true,
+  autoSync: false,
 };
 
 const STORAGE_KEY = 'settings';

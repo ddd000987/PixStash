@@ -14,8 +14,9 @@ Sign-in, library sync and publishing (phases 7–8) need one Google Cloud projec
 1. APIs & Services → OAuth consent screen: user type **External**, app name `PixStash`, support e-mail, developer contact.
 2. Data access / Scopes: add only `https://www.googleapis.com/auth/drive.file` (non-sensitive, no security assessment needed).
 3. Audience: while testing, add your own Google accounts as test users; publish the app to "In production" before release.
-4. Credentials → Create credentials → **OAuth client ID** → type **Web application**. Authorized redirect URI: `https://{extension-id}.chromiumapp.org/`.
-   - The extension id must be stable: during development set a manifest `key`; for release use the store id (Chrome Web Store and Edge Add-ons ids differ, add both redirect URIs).
+4. Credentials → Create credentials → **OAuth client ID** → type **Web application**. Authorized redirect URIs:
+   - Development builds (`npm run dev`, fixed by the manifest `key` in `wxt.config.ts`): `https://faklnlahkkffdplfebfficecilaghgke.chromiumapp.org/`
+   - Release: add `https://{store-id}.chromiumapp.org/` for the Chrome Web Store id and the Edge Add-ons id (they differ).
 5. Put the client id in `.env.local`:
 
    ```

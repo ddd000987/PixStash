@@ -1,3 +1,12 @@
+import { getAuth, hasSignIn } from '../lib/cloud/auth';
+import { createDriveClient } from '../lib/cloud/driveApi';
+import { clearSyncStatus, setSyncStatus } from '../lib/cloud/status';
+import {
+  clearSyncState,
+  syncLibrary,
+  type SyncChoice,
+  type SyncResult,
+} from '../lib/cloud/sync';
 import { db, ensureUnsortedFolder } from '../lib/db';
 import {
   isRequest,
@@ -46,6 +55,10 @@ const PIXIV_REFERER_RULE_ID = 2;
 const MIN_REQUEST_GAP_MS = 0;
 const MAX_REQUEST_GAP_MS = 10_000;
 const TAB_FETCH_TIMEOUT_MS = 15_000;
+const SYNC_SOON_ALARM = 'pixstash-sync-soon';
+const SYNC_PERIODIC_ALARM = 'pixstash-sync-periodic';
+const SYNC_SOON_DELAY_MINUTES = 1;
+const SYNC_PERIODIC_MINUTES = 15;
 
 function clampGapMs(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_SETTINGS.requestGapMs;
@@ -117,7 +130,7 @@ async function openOrFocusLibrary(): Promise<void> {
   await browser.tabs.create({ url: libraryUrl });
 }
 
-async function broadcastDbChanged(
+async function sendDbChanged(
   keys: string[],
   foldersChanged?: boolean,
   all?: boolean,
@@ -248,11 +261,126 @@ export default defineBackground(() => {
     },
   });
 
+  const auth = getAuth();
+  const drive = createDriveClient(auth.getAccessToken);
+
+  async function isAutoSyncEnabled(): Promise<boolean> {
+    if (!hasSignIn()) return false;
+    await settingsReady;
+    if (!settings.autoSync) return false;
+    return (await auth.getAccount()) !== null;
+  }
+
+  async function scheduleSoonSync(): Promise<void> {
+    if (!(await isAutoSyncEnabled())) return;
+    await browser.alarms.create(SYNC_SOON_ALARM, {
+      delayInMinutes: SYNC_SOON_DELAY_MINUTES,
+    });
+  }
+
+  async function clearSyncAlarms(): Promise<void> {
+    await Promise.all([
+      browser.alarms.clear(SYNC_SOON_ALARM),
+      browser.alarms.clear(SYNC_PERIODIC_ALARM),
+    ]);
+  }
+
+  async function updatePeriodicAlarm(): Promise<void> {
+    if (await isAutoSyncEnabled()) {
+      const existing = await browser.alarms.get(SYNC_PERIODIC_ALARM);
+      if (!existing) {
+        await browser.alarms.create(SYNC_PERIODIC_ALARM, {
+          periodInMinutes: SYNC_PERIODIC_MINUTES,
+        });
+      }
+    } else {
+      await clearSyncAlarms();
+    }
+  }
+
+  async function broadcastDbChanged(
+    keys: string[],
+    foldersChanged?: boolean,
+    all?: boolean,
+    opts?: { fromSync?: boolean },
+  ): Promise<void> {
+    if (!opts?.fromSync) {
+      void scheduleSoonSync();
+    }
+    await sendDbChanged(keys, foldersChanged, all);
+  }
+
+  async function runSync(choice?: SyncChoice): Promise<SyncResult> {
+    if (!hasSignIn()) {
+      return { ok: false, error: 'notConfigured' };
+    }
+    const account = await auth.getAccount();
+    if (!account) {
+      return { ok: false, error: 'authRequired' };
+    }
+
+    await setSyncStatus({ running: true });
+    let statusUpdated = false;
+    try {
+      const result = await syncLibrary(
+        { db, drive },
+        choice ? { choice } : undefined,
+      );
+      const now = Date.now();
+      if (result.ok) {
+        await setSyncStatus({
+          running: false,
+          lastAt: now,
+          lastSuccessAt: result.syncedAt,
+          lastError: undefined,
+          lastMessage: undefined,
+        });
+        statusUpdated = true;
+        if (result.localChanged) {
+          void broadcastDbChanged(result.changedKeys, true, true, {
+            fromSync: true,
+          });
+          await settingsReady;
+          if (settings.cacheThumbnails) {
+            void thumbCache.enqueueMissing();
+          }
+        }
+      } else {
+        await setSyncStatus({
+          running: false,
+          lastAt: now,
+          lastError: result.error,
+          lastMessage: result.message,
+        });
+        statusUpdated = true;
+      }
+      return result;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await setSyncStatus({
+        running: false,
+        lastAt: Date.now(),
+        lastError: 'network',
+        lastMessage: message,
+      }).catch(() => {});
+      statusUpdated = true;
+      return { ok: false, error: 'network', message };
+    } finally {
+      if (!statusUpdated) {
+        await setSyncStatus({ running: false }).catch(() => {});
+      }
+    }
+  }
+
   onSettingsChanged((next) => {
     const wasEnabled = settings.cacheThumbnails;
+    const wasAutoSync = settings.autoSync;
     settings = next;
     if (!wasEnabled && next.cacheThumbnails) {
       void thumbCache.enqueueMissing();
+    }
+    if (wasAutoSync !== next.autoSync) {
+      void updatePeriodicAlarm();
     }
   });
 
@@ -267,6 +395,27 @@ export default defineBackground(() => {
       console.warn('[PixStash] startup normalize failed:', err);
     });
   void registerRefererRules();
+  // A sync cut off by a worker restart must not leave the status stuck at running.
+  void setSyncStatus({ running: false }).catch(() => {});
+  void updatePeriodicAlarm();
+
+  browser.alarms.onAlarm.addListener((alarm) => {
+    if (
+      alarm.name !== SYNC_SOON_ALARM &&
+      alarm.name !== SYNC_PERIODIC_ALARM
+    ) {
+      return;
+    }
+    void isAutoSyncEnabled().then((enabled) => {
+      if (enabled) return runSync();
+    });
+  });
+
+  browser.runtime.onStartup.addListener(() => {
+    void isAutoSyncEnabled().then((enabled) => {
+      if (enabled) return runSync();
+    });
+  });
 
   browser.action.onClicked.addListener(() => {
     void openOrFocusLibrary();
@@ -447,6 +596,20 @@ export default defineBackground(() => {
         }
         case 'openLibrary': {
           await openOrFocusLibrary();
+          return { ok: true };
+        }
+        case 'cloudSync': {
+          return await runSync(msg.choice);
+        }
+        case 'cloudSignedIn': {
+          await updatePeriodicAlarm();
+          return { ok: true };
+        }
+        case 'cloudSignOut': {
+          await auth.signOut();
+          await clearSyncState(db);
+          await clearSyncStatus();
+          await clearSyncAlarms();
           return { ok: true };
         }
         case 'getWorkPages': {

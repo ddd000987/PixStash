@@ -10,6 +10,7 @@
   import PartImportDialog from './PartImportDialog.svelte';
   import SettingsView from './SettingsView.svelte';
   import Sidebar from './Sidebar.svelte';
+  import SyncChoiceDialog from './SyncChoiceDialog.svelte';
   import { LibraryState } from './state.svelte';
   import Toasts from './Toasts.svelte';
   import Toolbar from './Toolbar.svelte';
@@ -36,7 +37,8 @@
       app.exportDialog ||
       app.libraryImportDialog ||
       app.partImportDialog ||
-      app.linkImportDialog
+      app.linkImportDialog ||
+      app.syncChoiceDialog
     ) {
       return;
     }
@@ -85,6 +87,7 @@
 <PartImportDialog {app} />
 <LinkImportDialog {app} />
 <ExportDialog {app} />
+<SyncChoiceDialog {app} />
 <Toasts {app} />
 <HoverPreview {app} />
 

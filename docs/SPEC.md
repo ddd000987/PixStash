@@ -366,7 +366,7 @@ Stored in `chrome.storage.local`, edited on the library page.
    - Pasting a public Google Drive link of a PixStash json or zip opens the library import or the category / folder import, exactly as a picked file would. No sign-in.
    - Clear messages for a link that is not a Drive file, not shared publicly, not found, too large or not a PixStash backup.
 7. **Cloud: sign-in and library sync** (13.4)
-   - Sign in with Google in Chrome and Edge; manual "Sync now"; three-way merge; then auto sync.
+   - Sign in with Google in Chrome and Edge; manual "Sync now"; first-sync choice; three-way merge; auto sync.
    - Test: two libraries that changed different things since the last sync both end up with both changes.
 8. **Cloud: publish and subscribe** (13.5, 13.6)
    - Publish a category or folder (with or without notes), update it, stop publishing.
@@ -421,25 +421,37 @@ Google Drive is the only provider. Drive access lives behind one module (`src/li
 
 ### 13.4 Library sync (phase 7)
 
-- **Sign-in**: Settings → Cloud "Sign in with Google". The access token is kept in `chrome.storage.session` and renewed silently (`interactive: false`, `prompt=none`). When silent renewal fails, the status says "Sign in again". The signed-in account is shown from `about.get`. Sign out revokes the token and forgets sync state; local data is kept.
-- **Remote file**: `library.json` in a Drive folder `PixStash`, both created by PixStash, tagged with `appProperties: { pixstash: "library" }`. A new device finds it with `files.list` on that tag (with `drive.file` PixStash sees only its own files, which is all it needs).
-- **Content**: an export of scope `all` without thumbnails, plus the subscription list (13.6) and the publication list (13.5).
-- **Base**: after every successful sync, the synced content and the remote `version` are stored locally as the **base**.
-- **Sync**:
-  1. Read the remote metadata. If the remote `version` equals the base version and nothing changed locally, stop.
-  2. Download the remote file when its version changed. Build the local content from the database.
-  3. Three-way merge (below) of base, local and remote.
-  4. Apply the merged content locally in one transaction (thumbnails kept), enforce the Unsorted rule, broadcast a full refresh.
-  5. Re-read the remote version; if it changed during the sync, start over (at most 3 times). Upload the merged content, store it as the new base.
-- **Three-way merge**, per record: items by `key`, categories and folders by `id`, memberships by `folderId + itemKey`, subscriptions and publications by file id.
+Modules: `src/lib/cloud/auth.ts` (sign-in, tokens), `driveApi.ts` (signed-in Drive client), `merge.ts` (pure three-way merge), `sync.ts` (sync engine). Contracts in `src/lib/cloud/types.ts`. The sync engine runs in the background worker, which stays the only writer.
+
+- **Sign-in**: Settings → Cloud "Sign in with Google". The click first requests the optional host permission `https://www.googleapis.com/*`, then runs `launchWebAuthFlow` (implicit flow, `response_type=token`, scope `drive.file`, `prompt=select_account`).
+  - The access token and its expiry are kept in `chrome.storage.session` (gone when the browser closes). The account (`about.get`: e-mail, name) is kept in `chrome.storage.local`, so PixStash knows it is signed in.
+  - An expired token is renewed silently (`interactive: false`, `prompt=none`, `login_hint` = the account e-mail). When that fails, sync stops with `authRequired` and Settings shows "Sign in again".
+  - Sign out revokes the token (fire-and-forget), forgets the account and the sync state. Local data is kept.
+- **Stable extension id**: development builds (`wxt` dev mode) set a fixed manifest `key`, giving the id `faklnlahkkffdplfebfficecilaghgke`; its redirect URI must be registered on the OAuth client. Store builds use the store ids.
+- **Remote file**: `library.json` in a Drive folder `PixStash`, both created by PixStash; the file is tagged `appProperties: { pixstash: "library" }`. A device finds it with `files.list` on that tag (with `drive.file` PixStash sees only its own files).
+- **Content**: an export file (8.1) of scope `all` without thumbnails. (Phase 8 adds the subscription and publication lists.)
+- **Sync state** (Dexie table `syncState`, one record `library`): `{ fileId, remoteVersion, base, syncedAt }`, where `base` is the content after the last successful sync.
+- **Sync** (one at a time; a second request waits for the running one):
+  1. No sync state yet (**first sync** on this device):
+     - no remote file → upload the local library (create the file);
+     - remote file, and the local library is empty → use the remote library;
+     - remote file and a non-empty local library → stop with `needsChoice`. Settings asks: **Merge both** (recommended), **Use the cloud library** (replaces this device's library) or **Use this device's library** (replaces the cloud copy). "Merge both" merges with an empty base after giving same-named categories, and same-named folders in the same category, the local ids, so they combine instead of duplicating.
+  2. Otherwise read the remote metadata. A missing or trashed remote file is treated as "no remote file": upload and create a new one.
+  3. When the remote `version` equals the stored one and the local content equals the base, stop (up to date).
+  4. Download the remote file when its version changed and validate it (8.2). An invalid file stops with `invalidRemote`, a newer version with `newerVersion`; nothing is overwritten.
+  5. Three-way merge (below) of base, local and remote.
+  6. When the merge differs from the local content: write it locally in one transaction (thumbnails of removed items deleted, the others kept), enforce the Unsorted rule, broadcast a full refresh, queue missing thumbnails.
+  7. When the result differs from the remote content: re-read the remote version; if it changed since step 4, start over from step 2 (at most 3 times). Upload it.
+  8. Store the result as the new base with the new remote version.
+- **Three-way merge** (`mergeContent`), per record: items by `key`, categories and folders by `id`, memberships by `folderId + itemKey`.
   - Changed on one side only: take that side.
-  - Added on both sides: merge as a change on both sides.
-  - Changed on both sides: merge field by field (top-level fields); a field changed on both sides differently takes the **local** value.
+  - Added on both sides, or changed on both sides: merge field by field (top-level fields); a field changed on both sides to different values takes the **local** value.
   - Deleted on one side, unchanged on the other: delete.
   - Deleted on one side, changed on the other: **keep** the changed record.
-  - After the merge, drop memberships that point to a missing folder or item, then enforce the Unsorted rule.
-- **Triggers**: "Sync now" in Settings and on the sidebar cloud status. With "Auto sync" on: 60 s after the last local change, on browser start, and every 15 minutes (`chrome.alarms`).
-- A library replace import (8.3) is an ordinary local change: the next sync uploads it.
+  - After the merge, folders whose category is gone move to "no category", and memberships pointing to a missing folder or item are dropped. The Unsorted rule is enforced when the result is written.
+- **UI**: Settings → Cloud (hidden when the build has no OAuth client id): signed out → a short explanation ("PixStash can only see files it creates in your Drive") and "Sign in with Google"; signed in → the account, "Sync now", the last sync time or the running / error state, the "Auto sync" switch, "Sign out". The first-sync choice is a dialog.
+- **Auto sync** (setting, off by default) uses `chrome.alarms`: a one-shot alarm 1 minute after the last local change (re-created on every change, so it acts as a debounce), a repeating alarm every 15 minutes, and a sync on browser start. Changes written by sync itself do not schedule a sync. Sync errors in auto sync are shown in Settings only, never as toasts on Pixiv.
+- A library replace import (8.3) is an ordinary local change: the next sync uploads it (deleted records count as deleted).
 
 ### 13.5 Publish a category or folder (phase 8)
 

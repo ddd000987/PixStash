@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import type { SyncStateRecord } from './cloud/types';
 import {
   UNSORTED_FOLDER_ID,
   type Category,
@@ -14,6 +15,7 @@ export class PixStashDB extends Dexie {
   folders!: Table<Folder, string>;
   folderItems!: Table<FolderItem, [string, string]>;
   thumbs!: Table<Thumb, string>;
+  syncState!: Table<SyncStateRecord, string>;
 
   constructor(name = 'PixStashDB') {
     super(name);
@@ -27,6 +29,9 @@ export class PixStashDB extends Dexie {
     });
     this.version(2).stores({
       follows: null,
+    });
+    this.version(3).stores({
+      syncState: 'id',
     });
 
     this.on('populate', () => {

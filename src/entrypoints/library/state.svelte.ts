@@ -1,5 +1,6 @@
 import { liveQuery } from 'dexie';
 import type { ExportRequest } from '../../lib/backup/types';
+import type { SyncChoice } from '../../lib/cloud/sync';
 import { db } from '../../lib/db';
 import {
   resolveLanguage,
@@ -74,6 +75,10 @@ export interface ImportDialogState {
   file: File;
 }
 
+export interface SyncChoiceDialogState {
+  resolve: (choice: SyncChoice | null) => void;
+}
+
 const KNOWN_ERROR_CODES = new Set([
   'emptyName',
   'nameTooLong',
@@ -124,6 +129,7 @@ export class LibraryState {
   libraryImportDialog = $state.raw<ImportDialogState | null>(null);
   partImportDialog = $state.raw<ImportDialogState | null>(null);
   linkImportDialog = $state.raw<{ open: true } | null>(null);
+  syncChoiceDialog = $state<SyncChoiceDialogState | null>(null);
 
   thumbVersion = $state<number>(0);
   readonly thumbLoader = createThumbLoader(db, { max: 800 });
@@ -482,6 +488,20 @@ export class LibraryState {
         resolve: (ok) => {
           this.confirmDialog = null;
           resolve(ok);
+        },
+      };
+    });
+  }
+
+  askSyncChoice(): Promise<SyncChoice | null> {
+    if (this.syncChoiceDialog) {
+      this.syncChoiceDialog.resolve(null);
+    }
+    return new Promise<SyncChoice | null>((resolve) => {
+      this.syncChoiceDialog = {
+        resolve: (choice) => {
+          this.syncChoiceDialog = null;
+          resolve(choice);
         },
       };
     });

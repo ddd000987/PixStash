@@ -210,7 +210,8 @@ export class PreviewState {
         this.app.exportDialog ||
         this.app.libraryImportDialog ||
         this.app.partImportDialog ||
-        this.app.linkImportDialog,
+        this.app.linkImportDialog ||
+        this.app.syncChoiceDialog,
     );
   }
 

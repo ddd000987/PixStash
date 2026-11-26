@@ -1,0 +1,505 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createDriveClient } from '../src/lib/cloud/driveApi';
+import { CloudRequestError, type TokenProvider } from '../src/lib/cloud/types';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function googleErrorResponse(
+  status: number,
+  message: string,
+  reason?: string,
+): Response {
+  return jsonResponse(
+    {
+      error: {
+        message,
+        errors: reason ? [{ reason }] : [],
+      },
+    },
+    status,
+  );
+}
+
+describe('createDriveClient', () => {
+  describe('authentication and 401 retry', () => {
+    it('sends Authorization Bearer header on every request', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok-1');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse({
+            user: { emailAddress: 'a@b.com', displayName: 'Alice' },
+          }),
+        );
+
+      const client = createDriveClient(getToken, fakeFetch);
+      await client.getAccount();
+
+      expect(fakeFetch).toHaveBeenCalledTimes(1);
+      const [, init] = fakeFetch.mock.calls[0]!;
+      expect(new Headers(init?.headers).get('Authorization')).toBe(
+        'Bearer tok-1',
+      );
+    });
+
+    it('throws authRequired without calling fetch when token is null', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue(null);
+      const fakeFetch = vi.fn<typeof fetch>();
+      const client = createDriveClient(getToken, fakeFetch);
+
+      await expect(client.getAccount()).rejects.toMatchObject({
+        name: 'CloudRequestError',
+        code: 'authRequired',
+      });
+      expect(fakeFetch).not.toHaveBeenCalled();
+    });
+
+    it('refreshes once on 401 and retries with the new token', async () => {
+      const getToken = vi
+        .fn<TokenProvider>()
+        .mockResolvedValueOnce('stale-tok')
+        .mockResolvedValueOnce('fresh-tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(googleErrorResponse(401, 'Invalid Credentials'))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            user: { emailAddress: 'a@b.com', displayName: 'Alice' },
+          }),
+        );
+
+      const client = createDriveClient(getToken, fakeFetch);
+      const account = await client.getAccount();
+
+      expect(account).toEqual({ email: 'a@b.com', name: 'Alice' });
+      expect(getToken).toHaveBeenNthCalledWith(1);
+      expect(getToken).toHaveBeenNthCalledWith(2, { forceRefresh: true });
+      expect(fakeFetch).toHaveBeenCalledTimes(2);
+      expect(
+        new Headers(fakeFetch.mock.calls[1]![1]?.headers).get('Authorization'),
+      ).toBe('Bearer fresh-tok');
+    });
+
+    it('throws authRequired when 401 happens twice', async () => {
+      const getToken = vi
+        .fn<TokenProvider>()
+        .mockResolvedValueOnce('tok-1')
+        .mockResolvedValueOnce('tok-2');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(googleErrorResponse(401, 'Expired'))
+        .mockResolvedValueOnce(googleErrorResponse(401, 'Still invalid'));
+
+      const client = createDriveClient(getToken, fakeFetch);
+
+      await expect(client.getAccount()).rejects.toMatchObject({
+        name: 'CloudRequestError',
+        code: 'authRequired',
+      });
+      expect(fakeFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('throws authRequired when forceRefresh returns null after 401', async () => {
+      const getToken = vi
+        .fn<TokenProvider>()
+        .mockResolvedValueOnce('tok-1')
+        .mockResolvedValueOnce(null);
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(googleErrorResponse(401, 'Expired'));
+
+      const client = createDriveClient(getToken, fakeFetch);
+
+      await expect(client.getAccount()).rejects.toMatchObject({
+        name: 'CloudRequestError',
+        code: 'authRequired',
+      });
+      expect(fakeFetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('error mapping', () => {
+    it('maps 403 rate limit reasons to rateLimited', async () => {
+      for (const reason of [
+        'userRateLimitExceeded',
+        'rateLimitExceeded',
+        'dailyLimitExceeded',
+        'quotaExceeded',
+      ]) {
+        const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+        const fakeFetch = vi
+          .fn<typeof fetch>()
+          .mockResolvedValueOnce(
+            googleErrorResponse(403, `Rate limited (${reason})`, reason),
+          );
+        const client = createDriveClient(getToken, fakeFetch);
+
+        await expect(client.download('file-1')).rejects.toMatchObject({
+          code: 'rateLimited',
+          status: 403,
+          message: `Rate limited (${reason})`,
+        });
+      }
+    });
+
+    it('maps other 403 responses to forbidden', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          googleErrorResponse(403, 'Insufficient permissions', 'insufficientPermissions'),
+        );
+      const client = createDriveClient(getToken, fakeFetch);
+
+      await expect(client.download('file-1')).rejects.toMatchObject({
+        code: 'forbidden',
+        status: 403,
+        message: 'Insufficient permissions',
+      });
+    });
+
+    it('maps 404 to notFound', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(googleErrorResponse(404, 'File not found'));
+      const client = createDriveClient(getToken, fakeFetch);
+
+      await expect(client.download('missing')).rejects.toMatchObject({
+        code: 'notFound',
+        status: 404,
+        message: 'File not found',
+      });
+    });
+
+    it('maps 429 to rateLimited', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(googleErrorResponse(429, 'Too many requests'));
+      const client = createDriveClient(getToken, fakeFetch);
+
+      await expect(client.download('file-1')).rejects.toMatchObject({
+        code: 'rateLimited',
+        status: 429,
+        message: 'Too many requests',
+      });
+    });
+
+    it('maps 500 to network with status', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(googleErrorResponse(500, 'Backend Error'));
+      const client = createDriveClient(getToken, fakeFetch);
+
+      await expect(client.download('file-1')).rejects.toMatchObject({
+        code: 'network',
+        status: 500,
+        message: 'Backend Error',
+      });
+    });
+
+    it('maps fetch rejection to network', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      const client = createDriveClient(getToken, fakeFetch);
+
+      try {
+        await client.download('file-1');
+        expect.fail('Expected CloudRequestError');
+      } catch (err) {
+        expect(err).toBeInstanceOf(CloudRequestError);
+        expect((err as CloudRequestError).code).toBe('network');
+        expect((err as CloudRequestError).message).toBe('Failed to fetch');
+      }
+    });
+  });
+
+  describe('methods', () => {
+    it('getAccount requests about endpoint and defaults missing displayName to empty string', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse({ user: { emailAddress: 'noname@example.com' } }),
+        );
+      const client = createDriveClient(getToken, fakeFetch);
+
+      const account = await client.getAccount();
+      expect(account).toEqual({ email: 'noname@example.com', name: '' });
+
+      const [rawUrl, init] = fakeFetch.mock.calls[0]!;
+      const url = new URL(String(rawUrl));
+      expect(init?.method).toBe('GET');
+      expect(url.origin + url.pathname).toBe(
+        'https://www.googleapis.com/drive/v3/about',
+      );
+      expect(url.searchParams.get('fields')).toBe(
+        'user(displayName,emailAddress)',
+      );
+    });
+
+    it('findLibraryFile queries by appProperties and returns first file or null', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse({
+            files: [
+              {
+                id: 'lib-1',
+                version: '42',
+                modifiedTime: '2026-11-25T12:00:00Z',
+              },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ files: [] }));
+
+      const client = createDriveClient(getToken, fakeFetch);
+
+      const found = await client.findLibraryFile();
+      expect(found).toEqual({
+        id: 'lib-1',
+        version: '42',
+        modifiedTime: '2026-11-25T12:00:00Z',
+        trashed: false,
+      });
+
+      const [rawUrl, init] = fakeFetch.mock.calls[0]!;
+      const url = new URL(String(rawUrl));
+      expect(init?.method).toBe('GET');
+      expect(url.origin + url.pathname).toBe(
+        'https://www.googleapis.com/drive/v3/files',
+      );
+      expect(url.searchParams.get('q')).toBe(
+        "appProperties has { key='pixstash' and value='library' } and trashed=false",
+      );
+      expect(url.searchParams.get('orderBy')).toBe('modifiedTime desc');
+      expect(url.searchParams.get('pageSize')).toBe('1');
+      expect(url.searchParams.get('spaces')).toBe('drive');
+      expect(url.searchParams.get('fields')).toBe(
+        'files(id,version,modifiedTime,trashed)',
+      );
+
+      expect(await client.findLibraryFile()).toBeNull();
+    });
+
+    it('getFileInfo returns DriveFileInfo on 200 and null on 404', async () => {
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse({
+            id: 'f-1',
+            version: '7',
+            modifiedTime: '2026-11-25T12:00:00Z',
+            trashed: true,
+          }),
+        )
+        .mockResolvedValueOnce(googleErrorResponse(404, 'Not Found'));
+
+      const client = createDriveClient(getToken, fakeFetch);
+
+      const info = await client.getFileInfo('f-1');
+      expect(info).toEqual({
+        id: 'f-1',
+        version: '7',
+        modifiedTime: '2026-11-25T12:00:00Z',
+        trashed: true,
+      });
+
+      const [rawUrl, init] = fakeFetch.mock.calls[0]!;
+      const url = new URL(String(rawUrl));
+      expect(init?.method).toBe('GET');
+      expect(url.origin + url.pathname).toBe(
+        'https://www.googleapis.com/drive/v3/files/f-1',
+      );
+      expect(url.searchParams.get('fields')).toBe(
+        'id,version,modifiedTime,trashed',
+      );
+
+      expect(await client.getFileInfo('missing')).toBeNull();
+    });
+
+    it('download requests alt=media and returns response text', async () => {
+      const payload = '{"format":"pixstash","version":1}';
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(payload, { status: 200 }));
+
+      const client = createDriveClient(getToken, fakeFetch);
+      expect(await client.download('f-99')).toBe(payload);
+
+      const [rawUrl, init] = fakeFetch.mock.calls[0]!;
+      const url = new URL(String(rawUrl));
+      expect(init?.method).toBe('GET');
+      expect(url.origin + url.pathname).toBe(
+        'https://www.googleapis.com/drive/v3/files/f-99',
+      );
+      expect(url.searchParams.get('alt')).toBe('media');
+    });
+
+    it('createLibraryFile reuses existing PixStash folder and uploads multipart', async () => {
+      const payload = '{"format":"pixstash","version":1}';
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ files: [{ id: 'folder-1' }] }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            id: 'lib-new',
+            version: '1',
+            modifiedTime: '2026-11-25T12:00:00Z',
+            trashed: false,
+          }),
+        );
+
+      const client = createDriveClient(getToken, fakeFetch);
+      const info = await client.createLibraryFile(payload);
+
+      expect(info).toEqual({
+        id: 'lib-new',
+        version: '1',
+        modifiedTime: '2026-11-25T12:00:00Z',
+        trashed: false,
+      });
+      expect(fakeFetch).toHaveBeenCalledTimes(2);
+
+      // Call 1: folder lookup
+      const [folderUrlRaw, folderInit] = fakeFetch.mock.calls[0]!;
+      const folderUrl = new URL(String(folderUrlRaw));
+      expect(folderInit?.method).toBe('GET');
+      expect(folderUrl.origin + folderUrl.pathname).toBe(
+        'https://www.googleapis.com/drive/v3/files',
+      );
+      expect(folderUrl.searchParams.get('q')).toBe(
+        "appProperties has { key='pixstash' and value='root' } and mimeType='application/vnd.google-apps.folder' and trashed=false",
+      );
+      expect(folderUrl.searchParams.get('pageSize')).toBe('1');
+      expect(folderUrl.searchParams.get('fields')).toBe('files(id)');
+
+      // Call 2: multipart upload
+      const [uploadUrlRaw, uploadInit] = fakeFetch.mock.calls[1]!;
+      const uploadUrl = new URL(String(uploadUrlRaw));
+      expect(uploadInit?.method).toBe('POST');
+      expect(uploadUrl.origin + uploadUrl.pathname).toBe(
+        'https://www.googleapis.com/upload/drive/v3/files',
+      );
+      expect(uploadUrl.searchParams.get('uploadType')).toBe('multipart');
+      expect(uploadUrl.searchParams.get('fields')).toBe(
+        'id,version,modifiedTime,trashed',
+      );
+
+      const contentType = new Headers(uploadInit?.headers).get('Content-Type');
+      expect(contentType).toMatch(/^multipart\/related; boundary=/);
+      const boundary = contentType!.split('boundary=')[1]!;
+      const body = String(uploadInit?.body);
+      expect(body).toContain(`--${boundary}\r\n`);
+      expect(body).toContain(`--${boundary}--`);
+      expect(body).toContain(
+        JSON.stringify({
+          name: 'library.json',
+          mimeType: 'application/json',
+          parents: ['folder-1'],
+          appProperties: { pixstash: 'library' },
+        }),
+      );
+      expect(body).toContain(payload);
+    });
+
+    it('createLibraryFile creates PixStash folder when missing', async () => {
+      const payload = '{"format":"pixstash","version":1}';
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ files: [] }))
+        .mockResolvedValueOnce(jsonResponse({ id: 'folder-created' }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            id: 'lib-2',
+            version: '1',
+            modifiedTime: '2026-11-25T13:00:00Z',
+          }),
+        );
+
+      const client = createDriveClient(getToken, fakeFetch);
+      const info = await client.createLibraryFile(payload);
+
+      expect(info).toEqual({
+        id: 'lib-2',
+        version: '1',
+        modifiedTime: '2026-11-25T13:00:00Z',
+        trashed: false,
+      });
+      expect(fakeFetch).toHaveBeenCalledTimes(3);
+
+      // Call 2: folder creation
+      const [createFolderUrlRaw, createFolderInit] = fakeFetch.mock.calls[1]!;
+      const createFolderUrl = new URL(String(createFolderUrlRaw));
+      expect(createFolderInit?.method).toBe('POST');
+      expect(createFolderUrl.origin + createFolderUrl.pathname).toBe(
+        'https://www.googleapis.com/drive/v3/files',
+      );
+      expect(createFolderUrl.searchParams.get('fields')).toBe('id');
+      expect(JSON.parse(String(createFolderInit?.body))).toEqual({
+        name: 'PixStash',
+        mimeType: 'application/vnd.google-apps.folder',
+        appProperties: { pixstash: 'root' },
+      });
+
+      // Call 3: multipart upload references the newly created folder
+      const [, uploadInit] = fakeFetch.mock.calls[2]!;
+      expect(String(uploadInit?.body)).toContain('"parents":["folder-created"]');
+    });
+
+    it('updateFile sends PATCH media upload with JSON body', async () => {
+      const payload = '{"format":"pixstash","version":1,"items":[]}';
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse({
+            id: 'lib-1',
+            version: '9',
+            modifiedTime: '2026-11-25T14:00:00Z',
+            trashed: false,
+          }),
+        );
+
+      const client = createDriveClient(getToken, fakeFetch);
+      const info = await client.updateFile('lib-1', payload);
+
+      expect(info).toEqual({
+        id: 'lib-1',
+        version: '9',
+        modifiedTime: '2026-11-25T14:00:00Z',
+        trashed: false,
+      });
+
+      const [rawUrl, init] = fakeFetch.mock.calls[0]!;
+      const url = new URL(String(rawUrl));
+      expect(init?.method).toBe('PATCH');
+      expect(url.origin + url.pathname).toBe(
+        'https://www.googleapis.com/upload/drive/v3/files/lib-1',
+      );
+      expect(url.searchParams.get('uploadType')).toBe('media');
+      expect(url.searchParams.get('fields')).toBe(
+        'id,version,modifiedTime,trashed',
+      );
+      expect(new Headers(init?.headers).get('Content-Type')).toBe(
+        'application/json',
+      );
+      expect(init?.body).toBe(payload);
+    });
+  });
+});

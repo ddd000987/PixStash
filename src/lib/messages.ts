@@ -1,6 +1,7 @@
 // Message API between content scripts / extension pages and the background worker.
 // The background worker is the only writer to the database (docs/SPEC.md section 4).
 
+import type { SyncChoice, SyncResult } from './cloud/sync';
 import type { WorkPageInfo } from './pixiv/api';
 import type { UgoiraMeta } from './pixiv/ugoira';
 import type { Category, Folder, Item } from './types';
@@ -257,6 +258,21 @@ export interface OpenLibraryRequest {
   type: 'openLibrary';
 }
 
+// ---- Cloud sync ---------------------------------------------------------
+
+export interface CloudSyncRequest {
+  type: 'cloudSync';
+  choice?: SyncChoice;
+}
+
+export interface CloudSignedInRequest {
+  type: 'cloudSignedIn';
+}
+
+export interface CloudSignOutRequest {
+  type: 'cloudSignOut';
+}
+
 /** All requests the background handles, mapped to their response type. */
 export interface RequestMap {
   stash: { request: StashRequest; response: StashResult };
@@ -308,6 +324,9 @@ export interface RequestMap {
   };
   getWorkPages: { request: GetWorkPagesRequest; response: GetWorkPagesResult };
   openLibrary: { request: OpenLibraryRequest; response: OkResult };
+  cloudSync: { request: CloudSyncRequest; response: SyncResult };
+  cloudSignedIn: { request: CloudSignedInRequest; response: OkResult };
+  cloudSignOut: { request: CloudSignOutRequest; response: OkResult };
 }
 
 export type RequestType = keyof RequestMap;
@@ -358,6 +377,9 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   getUgoiraMeta: true,
   getWorkPages: true,
   openLibrary: true,
+  cloudSync: true,
+  cloudSignedIn: true,
+  cloudSignOut: true,
 };
 
 // ---- Background -> pixiv.net content script ------------------------------
