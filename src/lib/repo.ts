@@ -73,20 +73,67 @@ export async function dropUnsortedIfFiled(
   return dropped;
 }
 
+/**
+ * Puts items that are in no folder at all back into Unsorted.
+ * Only keys of existing items are filed. Must run inside a transaction that
+ * includes `items` and `folderItems`. Returns the keys that were filed.
+ */
+export async function fileOrphansIntoUnsorted(
+  database: PixStashDB,
+  keys: Iterable<string>,
+  now = Date.now(),
+): Promise<string[]> {
+  const uniqueKeys = [...new Set(keys)];
+  if (uniqueKeys.length === 0) return [];
+
+  const rows = await database.folderItems
+    .where('itemKey')
+    .anyOf(uniqueKeys)
+    .toArray();
+  const filed = new Set(rows.map((row) => row.itemKey));
+  const candidates = uniqueKeys.filter((key) => !filed.has(key));
+  if (candidates.length === 0) return [];
+
+  const existing = await database.items.bulkGet(candidates);
+  const orphans = candidates.filter((_, i) => existing[i] !== undefined);
+  if (orphans.length > 0) {
+    await database.folderItems.bulkAdd(
+      orphans.map((key) => ({
+        folderId: UNSORTED_FOLDER_ID,
+        itemKey: key,
+        addedAt: now,
+      })),
+    );
+  }
+  return orphans;
+}
+
+/**
+ * Enforces the Unsorted rule for the whole library: Unsorted holds exactly
+ * the items that are in no other folder. Returns the affected keys.
+ */
 export async function normalizeAllUnsorted(
   database: PixStashDB,
+  now = Date.now(),
 ): Promise<string[]> {
-  return database.transaction('rw', database.folderItems, async () => {
-    const unsortedRows = await database.folderItems
-      .where('folderId')
-      .equals(UNSORTED_FOLDER_ID)
-      .toArray();
-    if (unsortedRows.length === 0) return [];
-    return dropUnsortedIfFiled(
-      database,
-      unsortedRows.map((row) => row.itemKey),
-    );
-  });
+  return database.transaction(
+    'rw',
+    database.items,
+    database.folderItems,
+    async () => {
+      const unsortedRows = await database.folderItems
+        .where('folderId')
+        .equals(UNSORTED_FOLDER_ID)
+        .toArray();
+      const dropped = await dropUnsortedIfFiled(
+        database,
+        unsortedRows.map((row) => row.itemKey),
+      );
+      const allKeys = (await database.items.toCollection().primaryKeys()) as string[];
+      const filed = await fileOrphansIntoUnsorted(database, allKeys, now);
+      return [...dropped, ...filed];
+    },
+  );
 }
 
 export async function getStashState(
@@ -275,6 +322,17 @@ export async function updateMemberships(
           if (idx !== -1) {
             added.splice(idx, 1);
           }
+        }
+      }
+
+      const refiled = await fileOrphansIntoUnsorted(database, [key], now);
+      if (refiled.length > 0) {
+        const idx = removed.indexOf(UNSORTED_FOLDER_ID);
+        if (idx !== -1) {
+          // It was only in Unsorted and is back there: no net change.
+          removed.splice(idx, 1);
+        } else if (!added.includes(UNSORTED_FOLDER_ID)) {
+          added.push(UNSORTED_FOLDER_ID);
         }
       }
 
@@ -519,6 +577,7 @@ export async function deleteFolder(
 
   return database.transaction(
     'rw',
+    database.items,
     database.folders,
     database.folderItems,
     async () => {
@@ -526,8 +585,12 @@ export async function deleteFolder(
       if (!folder) {
         return { ok: false, error: 'unknownFolder' };
       }
+      const memberKeys = (
+        await database.folderItems.where('folderId').equals(id).toArray()
+      ).map((row) => row.itemKey);
       await database.folderItems.where('folderId').equals(id).delete();
       await database.folders.delete(id);
+      await fileOrphansIntoUnsorted(database, memberKeys);
       return { ok: true };
     },
   );
@@ -698,6 +761,20 @@ export async function batchMemberships(
           removedCount += 1;
         } else {
           addedCount -= 1;
+        }
+      }
+
+      const refiledKeys = await fileOrphansIntoUnsorted(
+        database,
+        validKeys,
+        now,
+      );
+      for (const key of refiledKeys) {
+        if (byKey.get(key)?.has(UNSORTED_FOLDER_ID)) {
+          // Removed from Unsorted, then put straight back: no net change.
+          removedCount -= 1;
+        } else {
+          addedCount += 1;
         }
       }
 

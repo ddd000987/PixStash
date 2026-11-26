@@ -66,7 +66,7 @@ All hotkeys can be rebound in **Settings**. Hotkeys are ignored while focus is i
 
 ### Unsorted
 
-**Unsorted** is the built-in folder used by direct stashing. It cannot be deleted and does not belong to any category, though it can be renamed. It only holds items that are in no other folder: adding an item to any other folder removes it from Unsorted, and in the folder picker Unsorted is exclusive.
+**Unsorted** is the built-in folder used by direct stashing. It cannot be deleted and does not belong to any category, though it can be renamed. It holds exactly the items that are in no other folder: adding an item to any other folder removes it from Unsorted, and an item that leaves its last folder (removed, moved, or its folder deleted) goes back to Unsorted. In the folder picker Unsorted is exclusive.
 
 ### Library
 

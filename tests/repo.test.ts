@@ -9,6 +9,7 @@ import {
   createFolder,
   deleteCategory,
   deleteFolder,
+  fileOrphansIntoUnsorted,
   getItemState,
   getStashState,
   listFolders,
@@ -300,7 +301,7 @@ describe('updateMemberships', () => {
       folderIds: [UNSORTED_FOLDER_ID],
     });
 
-    // Adding both Unsorted and f1 to an unfiled item keeps only f1 and omits Unsorted from added.
+    // Adding both Unsorted and f1 to an item stashed with [] (now in Unsorted) keeps only f1 and drops Unsorted.
     await stashItem(db, makeWork('12'), []);
     const both = await updateMemberships(
       db,
@@ -311,12 +312,51 @@ describe('updateMemberships', () => {
     expect(both).toEqual({
       ok: true,
       added: [f1.folder.id],
-      removed: [],
+      // Unsorted rule: item returns to Unsorted
+      removed: [UNSORTED_FOLDER_ID],
     });
     expect(await getItemState(db, 'work:12')).toEqual({
       ok: true,
       exists: true,
       folderIds: [f1.folder.id],
+    });
+  });
+
+  it('returns item to Unsorted when removed from its last folder', async () => {
+    const f1 = await createFolder(db, 'F1', null);
+    if (!f1.ok) throw new Error('expected folder');
+
+    await stashItem(db, makeWork('13'), [f1.folder.id]);
+    const res = await updateMemberships(db, 'work:13', [], [f1.folder.id]);
+    expect(res).toEqual({
+      ok: true,
+      added: [UNSORTED_FOLDER_ID],
+      removed: [f1.folder.id],
+    });
+    expect(await getItemState(db, 'work:13')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+  });
+
+  it('keeps Unsorted-only item in Unsorted with no net change when removing Unsorted', async () => {
+    await stashItem(db, makeWork('14'), [UNSORTED_FOLDER_ID]);
+    const res = await updateMemberships(
+      db,
+      'work:14',
+      [],
+      [UNSORTED_FOLDER_ID],
+    );
+    expect(res).toEqual({
+      ok: true,
+      added: [],
+      removed: [],
+    });
+    expect(await getItemState(db, 'work:14')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
     });
   });
 });
@@ -546,7 +586,29 @@ describe('deleteFolder', () => {
     expect(await getItemState(db, 'work:42')).toEqual({
       ok: true,
       exists: true,
-      folderIds: [],
+      // Unsorted rule: item returns to Unsorted
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+  });
+
+  it('returns orphaned members to Unsorted while leaving items in other folders untouched', async () => {
+    const f1 = await createFolder(db, 'F1', null);
+    const f2 = await createFolder(db, 'F2', null);
+    if (!f1.ok || !f2.ok) throw new Error('expected folders');
+
+    await stashItem(db, makeWork('1'), [f1.folder.id]);
+    await stashItem(db, makeWork('2'), [f1.folder.id, f2.folder.id]);
+
+    expect(await deleteFolder(db, f1.folder.id)).toEqual({ ok: true });
+    expect(await getItemState(db, 'work:1')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+    expect(await getItemState(db, 'work:2')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [f2.folder.id],
     });
   });
 });
@@ -626,7 +688,8 @@ describe('batchMemberships', () => {
       [f1.folder.id],
       false,
     );
-    expect(res).toEqual({ ok: true, added: 1, removed: 0 });
+    // Unsorted rule: item returns to Unsorted
+    expect(res).toEqual({ ok: true, added: 1, removed: 1 });
     expect(await getItemState(db, 'work:1')).toMatchObject({
       folderIds: [f1.folder.id],
     });
@@ -704,7 +767,8 @@ describe('batchMemberships', () => {
       [],
       false,
     );
-    expect(res).toEqual({ ok: true, added: 3, removed: 2 });
+    // Unsorted rule: item returns to Unsorted
+    expect(res).toEqual({ ok: true, added: 3, removed: 3 });
 
     for (const key of ['work:1', 'work:2', 'work:3']) {
       expect(await getItemState(db, key)).toEqual({
@@ -713,6 +777,52 @@ describe('batchMemberships', () => {
         folderIds: [f1.folder.id],
       });
     }
+  });
+
+  it('returns items removed from their last folder to Unsorted and adjusts counts', async () => {
+    const f1 = await createFolder(db, 'F1', null);
+    const f2 = await createFolder(db, 'F2', null);
+    if (!f1.ok || !f2.ok) throw new Error('expected folders');
+
+    await stashItem(db, makeWork('1'), [f1.folder.id]);
+    await stashItem(db, makeWork('2'), [f1.folder.id, f2.folder.id]);
+
+    const res = await batchMemberships(
+      db,
+      ['work:1', 'work:2'],
+      [],
+      [f1.folder.id],
+      false,
+    );
+    expect(res).toEqual({ ok: true, added: 1, removed: 2 });
+    expect(await getItemState(db, 'work:1')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+    expect(await getItemState(db, 'work:2')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [f2.folder.id],
+    });
+  });
+
+  it('keeps Unsorted-only item in Unsorted with zero counts when removing Unsorted', async () => {
+    await stashItem(db, makeWork('1'), [UNSORTED_FOLDER_ID]);
+
+    const res = await batchMemberships(
+      db,
+      ['work:1'],
+      [],
+      [UNSORTED_FOLDER_ID],
+      false,
+    );
+    expect(res).toEqual({ ok: true, added: 0, removed: 0 });
+    expect(await getItemState(db, 'work:1')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
   });
 });
 
@@ -758,6 +868,58 @@ describe('normalizeAllUnsorted', () => {
 
     // Running again is a no-op.
     expect(await normalizeAllUnsorted(db)).toEqual([]);
+  });
+
+  it('files orphan items with no memberships into Unsorted and is idempotent', async () => {
+    const orphan = makeWork('99');
+    await db.items.add({ ...orphan, addedAt: 1000 });
+
+    const affected = await normalizeAllUnsorted(db, 2000);
+    expect(affected).toEqual(['work:99']);
+    expect(await getItemState(db, 'work:99')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+
+    expect(await normalizeAllUnsorted(db, 3000)).toEqual([]);
+  });
+});
+
+describe('fileOrphansIntoUnsorted', () => {
+  it('ignores keys with no item and keys already in some folder', async () => {
+    const f1 = await createFolder(db, 'F1', null);
+    if (!f1.ok) throw new Error('expected folder');
+
+    await stashItem(db, makeWork('1'), [f1.folder.id]);
+    await stashItem(db, makeWork('2'), [UNSORTED_FOLDER_ID]);
+    const orphan = makeWork('3');
+    await db.items.add({ ...orphan, addedAt: 1000 });
+
+    const filed = await fileOrphansIntoUnsorted(
+      db,
+      ['work:missing', 'work:1', 'work:2', 'work:3'],
+      5000,
+    );
+    expect(filed).toEqual(['work:3']);
+    expect(await getItemState(db, 'work:1')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [f1.folder.id],
+    });
+    expect(await getItemState(db, 'work:2')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+    expect(await getItemState(db, 'work:3')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+    expect(
+      await db.folderItems.where('itemKey').equals('work:missing').count(),
+    ).toBe(0);
   });
 });
 

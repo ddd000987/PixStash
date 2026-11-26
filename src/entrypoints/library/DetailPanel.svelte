@@ -375,6 +375,7 @@
               <input
                 type="checkbox"
                 checked={memberSet.has(folder.id)}
+                disabled={folder.id === UNSORTED_FOLDER_ID}
                 onchange={(ev) =>
                   void toggleFolder(
                     folder.id,

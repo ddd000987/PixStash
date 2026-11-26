@@ -262,4 +262,20 @@ describe('stashItem', () => {
     expect(stored?.needsRefresh).toBeUndefined();
     expect(stored?.type === 'work' && stored.snapshot.title).toBe('Full Title');
   });
+
+  it('files a new item into Unsorted when stashed with an empty folder list', async () => {
+    const res = await stashItem(db, makeWorkItem('500'), [], 5000);
+
+    expect(res).toEqual({
+      ok: true,
+      status: 'created',
+      key: 'work:500',
+      addedFolderIds: [UNSORTED_FOLDER_ID],
+      removedFolderIds: [],
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+    expect(
+      await db.folderItems.get([UNSORTED_FOLDER_ID, 'work:500']),
+    ).toBeDefined();
+  });
 });

@@ -366,6 +366,22 @@ describe('Library unit (countLibrary, countFile, replaceLibrary)', () => {
     const w2 = await db.folderItems.where('itemKey').equals('work:2').toArray();
     expect(w2.map((m) => m.folderId)).toEqual([UNSORTED_FOLDER_ID]);
   });
+
+  it('files orphan items with no memberships into Unsorted on replace import', async () => {
+    const data = toBackupData({
+      scope: { type: 'all' },
+      folders: [
+        { id: UNSORTED_FOLDER_ID, name: '', categoryId: null, order: 0, createdAt: 1 },
+      ],
+      items: [makeWork('1')],
+      folderItems: [],
+    });
+
+    await replaceLibrary(db, data, { writeThumbs: false });
+
+    const w1 = await db.folderItems.where('itemKey').equals('work:1').toArray();
+    expect(w1.map((m) => m.folderId)).toEqual([UNSORTED_FOLDER_ID]);
+  });
 });
 
 describe('Part unit (previewPartImport, importPart)', () => {

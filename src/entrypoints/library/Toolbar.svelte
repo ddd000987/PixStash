@@ -494,7 +494,7 @@
         {/if}
       </div>
 
-      {#if app.view.kind === 'folder'}
+      {#if app.view.kind === 'folder' && app.view.id !== UNSORTED_FOLDER_ID}
         <button
           type="button"
           class="sel-btn"

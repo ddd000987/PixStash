@@ -1,5 +1,5 @@
 import type { PixStashDB } from '../db';
-import { dropUnsortedIfFiled } from '../repo';
+import { dropUnsortedIfFiled, fileOrphansIntoUnsorted } from '../repo';
 import {
   UNSORTED_FOLDER_ID,
   type Category,
@@ -156,6 +156,10 @@ export async function replaceLibrary(
       }
 
       await dropUnsortedIfFiled(
+        database,
+        items.map((i) => i.key),
+      );
+      await fileOrphansIntoUnsorted(
         database,
         items.map((i) => i.key),
       );

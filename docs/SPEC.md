@@ -28,7 +28,7 @@ PixStash works on its own, and also integrates with the hover preview of [PixivB
 | Item | One stashed user, work, or image |
 | Folder | Named container of items. An item can be in many folders |
 | Category | Named group of folders. A folder is in at most one category |
-| Unsorted | Built-in folder used by direct stashing. Cannot be deleted, has no category, can be renamed. Holds only items that are in no other folder: adding an item to any other folder removes it from Unsorted. In the folder picker, Unsorted is exclusive |
+| Unsorted | Built-in folder used by direct stashing. Cannot be deleted, has no category, can be renamed. Holds exactly the items that are in no other folder: adding an item to any other folder removes it from Unsorted, and an item that leaves its last folder (removed, moved, or its folder deleted) goes back to Unsorted. Unsorted membership is automatic, so items cannot be removed from Unsorted directly. In the folder picker, Unsorted is exclusive |
 | Follow | Entry in the local follow list. Independent from stashing a user |
 | Snapshot | Metadata copied from Pixiv at stash time, so the library works offline and survives deleted works |
 
@@ -141,9 +141,10 @@ thumbs:      itemKey
 Rules:
 
 - Items are unique by `key`. Stashing an existing item only adds missing folder memberships.
-- An item with no folder membership still exists and appears under **All**. Deleting from the library removes the item, its memberships, and its thumb.
+- Every item is in at least one folder; an item with no other folder is in Unsorted. Deleting from the library removes the item, its memberships, and its thumb.
 - A work and an image of the same work are separate items.
-- Deleting a category moves its folders to "no category". Deleting a folder removes its memberships, not the items.
+- Deleting a category moves its folders to "no category". Deleting a folder removes its memberships, not the items; items left in no folder go to Unsorted.
+- The background enforces the Unsorted rule on startup and after every membership change and import.
 - Schema changes bump the Dexie version with a migration.
 
 ## 6. Pixiv page features (content script)

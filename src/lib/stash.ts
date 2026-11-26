@@ -1,6 +1,6 @@
 import type { PixStashDB } from './db';
 import type { NewItem, StashResult } from './messages';
-import { dropUnsortedIfFiled } from './repo';
+import { dropUnsortedIfFiled, fileOrphansIntoUnsorted } from './repo';
 import { itemKey, UNSORTED_FOLDER_ID, type Item } from './types';
 
 function expectedKeyForItem(item: NewItem): string | null {
@@ -93,6 +93,11 @@ export async function stashItem(
             addedFolderIds.splice(idx, 1);
           }
         }
+      }
+
+      const refiled = await fileOrphansIntoUnsorted(database, [item.key], now);
+      if (refiled.length > 0 && !addedFolderIds.includes(UNSORTED_FOLDER_ID)) {
+        addedFolderIds.push(UNSORTED_FOLDER_ID);
       }
 
       const afterRows = await database.folderItems
