@@ -125,3 +125,7 @@ Then load `.output/chrome-mv3` with **Load unpacked** as described in [Install](
 **Stack**: [WXT](https://wxt.dev), Svelte 5, Dexie (IndexedDB), `fflate` (ZIP), Vitest.
 
 For the full product specification and architecture details, see [docs/SPEC.md](docs/SPEC.md).
+
+## License
+
+[MIT](LICENSE)

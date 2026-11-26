@@ -125,3 +125,7 @@ npm run build
 **使用技術**：[WXT](https://wxt.dev)、Svelte 5、Dexie（IndexedDB）、`fflate`（ZIP）、Vitest。
 
 完整的產品規格與架構說明請參閱 [docs/SPEC.md](docs/SPEC.md)。
+
+## 授權
+
+[MIT](LICENSE)
