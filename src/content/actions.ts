@@ -182,7 +182,7 @@ async function runDirectStash(target: StashTarget): Promise<void> {
     const changeFolderAction: ToastAction = {
       label: t('toast.action.changeFolder'),
       onClick: () => {
-        void runPickerFlow(target, null);
+        void runPickerFlow([target], null);
       },
     };
 
@@ -234,42 +234,97 @@ async function runDirectStash(target: StashTarget): Promise<void> {
   }
 }
 
+/** Short name of a target in the picker's target switch. */
+function targetName(target: StashTarget, previewing: boolean): string {
+  switch (target.kind) {
+    case 'image':
+      return t(previewing ? 'picker.target.preview' : 'picker.target.image', {
+        page: target.page + 1,
+      });
+    case 'work':
+      return t('picker.target.work');
+    case 'user':
+      return t('picker.target.user');
+  }
+}
+
+function unstashedMessage(target: StashTarget): string {
+  switch (target.kind) {
+    case 'image':
+      return t('toast.unstashedImage', { page: target.page + 1 });
+    case 'work':
+      return t('toast.unstashedWork');
+    case 'user':
+      return t('toast.unstashedUser');
+  }
+}
+
+interface PickerFlowOptions {
+  /** Index of the target chosen when the picker opens. */
+  initialTarget?: number;
+  /** The image target is the page PBD is previewing. */
+  previewing?: boolean;
+}
+
+/**
+ * Opens the folder picker for one or more targets (the user picks one of
+ * them), then stashes, moves or removes the chosen target.
+ */
 async function runPickerFlow(
-  target: StashTarget,
+  targets: StashTarget[],
   anchor: DOMRect | null,
+  flow: PickerFlowOptions = {},
 ): Promise<void> {
-  const key = targetKey(target);
-  if (inFlight.has(key)) return;
-  inFlight.add(key);
+  const keys = targets.map(targetKey);
+  if (keys.some((k) => inFlight.has(k))) return;
+  for (const k of keys) inFlight.add(k);
 
   try {
-    const preparedPromise = prepareItem(target);
-    const statePromise = sendRequest({ type: 'getItemState', key });
+    const loaded = await Promise.all(
+      targets.map(async (target, index) => {
+        const [prepared, stateRes] = await Promise.all([
+          prepareItem(target),
+          sendRequest({ type: 'getItemState', key: keys[index]! }),
+        ]);
+        return { prepared, stateRes };
+      }),
+    );
 
-    const [prepared, stateRes] = await Promise.all([
-      preparedPromise,
-      statePromise,
-    ]);
-
-    if (!stateRes.ok) {
-      showErrorToast(stateRes.error);
+    const failed = loaded.find((l) => !l.stateRes.ok);
+    if (failed && !failed.stateRes.ok) {
+      showErrorToast(failed.stateRes.error);
       return;
     }
 
-    const exists = stateRes.exists;
-    const initialFolderIds = stateRes.folderIds;
-
     const picked = await openPicker({
-      label: prepared.label,
       anchor,
-      initialFolderIds,
+      initialTarget: flow.initialTarget,
+      targets: loaded.map(({ prepared, stateRes }, index) => ({
+        name: targetName(targets[index]!, Boolean(flow.previewing)),
+        label: prepared.label,
+        initialFolderIds: stateRes.ok ? stateRes.folderIds : [],
+        exists: stateRes.ok && stateRes.exists,
+      })),
     });
     if (!picked) return;
+
+    const target = targets[picked.targetIndex]!;
+    const key = keys[picked.targetIndex]!;
+    const { prepared, stateRes } = loaded[picked.targetIndex]!;
+    if (!stateRes.ok) return;
+    if (picked.unstash) {
+      // runUnstash takes the lock itself.
+      inFlight.delete(key);
+      await runUnstash(target, unstashedMessage(target));
+      return;
+    }
+    const exists = stateRes.exists;
+    const initialFolderIds = stateRes.folderIds;
 
     const changeFolderAction: ToastAction = {
       label: t('toast.action.changeFolder'),
       onClick: () => {
-        void runPickerFlow(target, null);
+        void runPickerFlow([target], null);
       },
     };
 
@@ -354,7 +409,7 @@ async function runPickerFlow(
   } catch (err) {
     showErrorToast(err);
   } finally {
-    inFlight.delete(key);
+    for (const k of keys) inFlight.delete(k);
   }
 }
 
@@ -383,7 +438,7 @@ export function handleStashWithPickerAction(
     return;
   }
   const anchor = getAnchorRect(hovered, pbd !== null, pbd?.wrap ?? null);
-  void runPickerFlow(target, anchor);
+  void runPickerFlow([target], anchor);
 }
 
 export function handleStashWorkAction(
@@ -398,6 +453,160 @@ export function handleStashWorkAction(
   }
   const workTarget: StashTarget = { kind: 'work', illustId: target.illustId };
   void runDirectStash(workTarget);
+}
+
+/** Removes a stashed item, with Undo that stashes it back into the same folders. */
+async function runUnstash(
+  target: StashTarget,
+  removedMessage: string,
+): Promise<void> {
+  const key = targetKey(target);
+  if (inFlight.has(key)) return;
+  inFlight.add(key);
+
+  try {
+    const state = await sendRequest({ type: 'getItemState', key });
+    if (!state.ok) {
+      showErrorToast(state.error);
+      return;
+    }
+    if (!state.exists) return;
+    const folderIds = state.folderIds;
+
+    const res = await sendRequest({ type: 'removeItems', keys: [key] });
+    if (!res.ok) {
+      showErrorToast(res.error);
+      return;
+    }
+
+    showToast(removedMessage, 'info', {
+      actions: [
+        {
+          label: t('toast.action.undo'),
+          onClick: () => {
+            void restoreUnstashed(target, folderIds);
+          },
+        },
+      ],
+    });
+  } catch (err) {
+    showErrorToast(err);
+  } finally {
+    inFlight.delete(key);
+  }
+}
+
+async function restoreUnstashed(
+  target: StashTarget,
+  folderIds: string[],
+): Promise<void> {
+  try {
+    const { item } = await prepareItem(target);
+    const res = await sendRequest({
+      type: 'stash',
+      item,
+      folderIds: folderIds.length > 0 ? folderIds : [UNSORTED_FOLDER_ID],
+    });
+    if (!res.ok) {
+      showErrorToast(res.error);
+      return;
+    }
+    showToast(t('toast.undone'), 'info');
+  } catch (err) {
+    showErrorToast(err);
+  }
+}
+
+/**
+ * The button beside an image on an artwork page: stash the page, or remove
+ * it when it is already stashed. Shift opens the folder picker either way.
+ */
+export function handleImageButtonClick(
+  image: { illustId: string; page: number; pageless: boolean },
+  click: { stashed: boolean; withPicker: boolean; anchor: DOMRect | null },
+): void {
+  const target = { kind: 'image' as const, ...image };
+  if (click.withPicker) void runPickerFlow([target], click.anchor);
+  else if (click.stashed) {
+    void runUnstash(
+      target,
+      t('toast.unstashedImage', { page: target.page + 1 }),
+    );
+  } else void runDirectStash(target);
+}
+
+/**
+ * The button on a hovered work thumbnail: stash the whole work, or remove
+ * the work item when it is already stashed. Shift opens the folder picker.
+ */
+export function handleThumbButtonClick(
+  illustId: string,
+  click: { stashed: boolean; withPicker: boolean; anchor: DOMRect | null },
+): void {
+  const target: StashTarget = { kind: 'work', illustId };
+  if (click.withPicker) void runPickerFlow([target], click.anchor);
+  else if (click.stashed) void runUnstash(target, t('toast.unstashedWork'));
+  else void runDirectStash(target);
+}
+
+/** Right-click on an image button: choose this page or the whole work, and folders. */
+export function handleImageButtonMenu(
+  image: { illustId: string; page: number; pageless: boolean },
+  anchor: DOMRect | null,
+): void {
+  void runPickerFlow(
+    [
+      { kind: 'image', ...image },
+      { kind: 'work', illustId: image.illustId },
+    ],
+    anchor,
+  );
+}
+
+/**
+ * Right-click on a thumbnail button. While PBD previews a page of this work,
+ * the menu offers that page as well as the whole work, and starts on the page.
+ */
+export function handleThumbButtonMenu(
+  illustId: string,
+  anchor: DOMRect | null,
+  doc: Document = document,
+): void {
+  const work: StashTarget = { kind: 'work', illustId };
+  const pbd = readPbdPreview(doc);
+  if (pbd && pbd.illustId === illustId) {
+    const image: StashTarget = {
+      kind: 'image',
+      illustId,
+      page: pbd.page,
+      pageless: pbd.pageless,
+    };
+    void runPickerFlow([image, work], anchor, { previewing: true });
+    return;
+  }
+  void runPickerFlow([work], anchor);
+}
+
+/**
+ * The button next to an author's follow button: stash the author, or
+ * remove them when already stashed. Shift opens the folder picker.
+ */
+export function handleAuthorButtonClick(
+  userId: string,
+  click: { stashed: boolean; withPicker: boolean; anchor: DOMRect | null },
+): void {
+  const target: StashTarget = { kind: 'user', userId };
+  if (click.withPicker) void runPickerFlow([target], click.anchor);
+  else if (click.stashed) void runUnstash(target, t('toast.unstashedUser'));
+  else void runDirectStash(target);
+}
+
+/** Right-click on the author button: choose folders or remove the author. */
+export function handleAuthorButtonMenu(
+  userId: string,
+  anchor: DOMRect | null,
+): void {
+  void runPickerFlow([{ kind: 'user', userId }], anchor);
 }
 
 export function handleStashUserAction(
@@ -418,7 +627,7 @@ export function handleStashUserAction(
   const anchor = getAnchorRect(hovered, pbd !== null, pbd?.wrap ?? null);
 
   if (target.kind === 'user') {
-    void runPickerFlow(target, anchor);
+    void runPickerFlow([target], anchor);
     return;
   }
 
@@ -429,7 +638,7 @@ export function handleStashUserAction(
         showToast(t('toast.noAuthor'), 'error');
         return;
       }
-      await runPickerFlow({ kind: 'user', userId: snapshot.userId }, anchor);
+      await runPickerFlow([{ kind: 'user', userId: snapshot.userId }], anchor);
     } catch (err) {
       showErrorToast(err);
     }

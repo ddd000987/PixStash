@@ -430,6 +430,54 @@
                 })}
             />
           </label>
+          <label class="row toggle-row">
+            <span>{app.tr('settings.showLibraryButton')}</span>
+            <input
+              type="checkbox"
+              class="switch"
+              checked={app.settings.showLibraryButton}
+              onchange={(ev) =>
+                void app.updateSettings({
+                  showLibraryButton: (ev.currentTarget as HTMLInputElement).checked,
+                })}
+            />
+          </label>
+          <label class="row toggle-row">
+            <span>{app.tr('settings.showImageStashButtons')}</span>
+            <input
+              type="checkbox"
+              class="switch"
+              checked={app.settings.showImageStashButtons}
+              onchange={(ev) =>
+                void app.updateSettings({
+                  showImageStashButtons: (ev.currentTarget as HTMLInputElement).checked,
+                })}
+            />
+          </label>
+          <label class="row toggle-row">
+            <span>{app.tr('settings.showThumbStashButton')}</span>
+            <input
+              type="checkbox"
+              class="switch"
+              checked={app.settings.showThumbStashButton}
+              onchange={(ev) =>
+                void app.updateSettings({
+                  showThumbStashButton: (ev.currentTarget as HTMLInputElement).checked,
+                })}
+            />
+          </label>
+          <label class="row toggle-row">
+            <span>{app.tr('settings.showAuthorStashButton')}</span>
+            <input
+              type="checkbox"
+              class="switch"
+              checked={app.settings.showAuthorStashButton}
+              onchange={(ev) =>
+                void app.updateSettings({
+                  showAuthorStashButton: (ev.currentTarget as HTMLInputElement).checked,
+                })}
+            />
+          </label>
         </div>
       </section>
 

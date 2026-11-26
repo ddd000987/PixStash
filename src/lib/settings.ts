@@ -15,6 +15,10 @@ export interface Settings {
   requestGapMs: number;
   showStashedMarkers: boolean;
   showPbdBadge: boolean;
+  showLibraryButton: boolean;
+  showImageStashButtons: boolean;
+  showThumbStashButton: boolean;
+  showAuthorStashButton: boolean;
   blurR18: boolean;
   previewOnHover: boolean;
 }
@@ -36,6 +40,10 @@ export const DEFAULT_SETTINGS: Settings = {
   requestGapMs: 1000,
   showStashedMarkers: true,
   showPbdBadge: true,
+  showLibraryButton: true,
+  showImageStashButtons: true,
+  showThumbStashButton: true,
+  showAuthorStashButton: true,
   blurR18: false,
   previewOnHover: true,
 };

@@ -186,6 +186,27 @@ export interface MarkersController {
   dispose: () => void;
 }
 
+/**
+ * Whether the link can be made `position: relative` to hold the marker
+ * without changing the page. It cannot when an absolutely positioned
+ * descendant (often the cover image) is laid out against an ancestor above
+ * the link: the link would become its containing block, and an inline link
+ * wrapping blocks has a zero-size box, so the image would collapse. In that
+ * case the marker anchors to that same ancestor, which is the thumbnail box.
+ */
+export function canPositionLink(link: HTMLElement, view: Window): boolean {
+  const style = view.getComputedStyle(link);
+  if (style.position !== 'static' || style.display === 'contents') {
+    return false;
+  }
+  for (const el of link.querySelectorAll<HTMLElement>('*')) {
+    if (view.getComputedStyle(el).position !== 'absolute') continue;
+    const container = el.offsetParent;
+    if (!container || !link.contains(container)) return false;
+  }
+  return true;
+}
+
 export function createMarkersController(
   store: StashStateStore,
   doc: Document = document,
@@ -197,6 +218,8 @@ export function createMarkersController(
   let unsubscribeStore: (() => void) | null = null;
   /** Work id each marked link was last marked for. */
   const markedIds = new WeakMap<Element, string>();
+  /** Links that must stay static; their marker anchors to an ancestor. */
+  const unpositionable = new WeakSet<Element>();
 
   const view = doc.defaultView ?? window;
 
@@ -274,9 +297,13 @@ export function createMarkersController(
         markedIds.set(link, illustId);
         if (
           !link.hasAttribute(POS_ATTR) &&
-          view.getComputedStyle(link).position === 'static'
+          !unpositionable.has(link)
         ) {
-          link.setAttribute(POS_ATTR, '');
+          if (canPositionLink(link, view)) {
+            link.setAttribute(POS_ATTR, '');
+          } else {
+            unpositionable.add(link);
+          }
         }
       }
     }

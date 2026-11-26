@@ -1,4 +1,10 @@
 import {
+  handleAuthorButtonClick,
+  handleAuthorButtonMenu,
+  handleImageButtonClick,
+  handleImageButtonMenu,
+  handleThumbButtonClick,
+  handleThumbButtonMenu,
   handleStashAction,
   handleStashUserAction,
   handleStashWithPickerAction,
@@ -10,6 +16,10 @@ import {
   createMarkersController,
   createStashStateStore,
 } from '../../content/markers';
+import { createAuthorStashButton } from '../../content/authorStashButton';
+import { createImageStashButtons } from '../../content/imageStashButtons';
+import { createLibraryButton } from '../../content/libraryButton';
+import { createThumbStashButton } from '../../content/thumbStashButton';
 import { createPbdBadge } from '../../content/pbdBadge';
 import { isPickerOpen } from '../../content/picker';
 import {
@@ -31,6 +41,7 @@ import {
   type FetchSnapshotInTabResult,
   type WorkStashState,
 } from '../../lib/messages';
+import { itemKey } from '../../lib/types';
 import {
   DEFAULT_SETTINGS,
   getSettings,
@@ -116,6 +127,28 @@ export default defineContentScript({
 
     const markers = createMarkersController(store);
     const pbdBadge = createPbdBadge(store);
+    const libraryButton = createLibraryButton();
+    const imageButtons = createImageStashButtons({
+      store,
+      onClick: handleImageButtonClick,
+      onMenu: (target, anchor) => handleImageButtonMenu(target, anchor),
+    });
+    const thumbButton = createThumbStashButton({
+      store,
+      onClick: handleThumbButtonClick,
+      onMenu: (illustId, anchor) => handleThumbButtonMenu(illustId, anchor),
+    });
+    const authorButton = createAuthorStashButton({
+      isStashed: async (userId) => {
+        const res = await sendRequest({
+          type: 'getItemState',
+          key: itemKey.user(userId),
+        });
+        return res.ok && res.exists;
+      },
+      onClick: handleAuthorButtonClick,
+      onMenu: (userId, anchor) => handleAuthorButtonMenu(userId, anchor),
+    });
     const hoverTracker = createHoverTracker();
 
     const applySettings = (next: Settings) => {
@@ -124,6 +157,14 @@ export default defineContentScript({
       markers.setEnabled(next.showStashedMarkers);
       pbdBadge.setEnabled(next.showPbdBadge);
       pbdBadge.refresh();
+      libraryButton.setEnabled(next.showLibraryButton);
+      libraryButton.refresh();
+      imageButtons.setEnabled(next.showImageStashButtons);
+      imageButtons.refresh();
+      thumbButton.setEnabled(next.showThumbStashButton);
+      thumbButton.refresh();
+      authorButton.setEnabled(next.showAuthorStashButton);
+      authorButton.refresh();
     };
 
     applySettings(settings);
@@ -133,6 +174,7 @@ export default defineContentScript({
     browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (isDbChangedMessage(msg)) {
         markers.handleDbChanged(msg);
+        authorButton.handleDbChanged(msg);
         return undefined;
       }
       if (isFetchSnapshotInTabMessage(msg)) {

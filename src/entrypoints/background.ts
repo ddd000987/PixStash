@@ -535,8 +535,12 @@ export default defineBackground(() => {
             queue: requestQueue,
           });
         }
+        case 'openLibrary': {
+          await openOrFocusLibrary();
+          return { ok: true };
+        }
         case 'getWorkPages': {
-          if (!/^d+$/.test(msg.illustId)) {
+          if (!/^\d+$/.test(msg.illustId)) {
             return {
               ok: false,
               error: 'fetchFailed',

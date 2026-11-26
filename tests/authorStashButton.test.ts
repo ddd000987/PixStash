@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  createAuthorStashButton,
+  followButtonUserId,
+} from '../src/content/authorStashButton';
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+const USER_HEADER = `
+  <div id="row">
+    <button id="follow" data-click-label="follow"
+      class="charcoal-button gtm-profile-follow-button-follow">Follow</button>
+    <div id="share"></div>
+  </div>`;
+
+const ARTWORK_AUTHOR = `
+  <main>
+    <div id="author">
+      <h2><a href="/users/7"><img /></a><a href="/users/7">Name</a></h2>
+      <button id="follow" data-click-label="follow" class="charcoal-button">Follow</button>
+      <a href="/users/7/artworks">See all</a>
+    </div>
+    <ul id="recommended">
+      <li><a href="/users/8">A</a><button id="f8" data-click-label="follow">Follow</button></li>
+      <li><a href="/users/9">B</a><button id="f9" data-click-label="follow">Follow</button></li>
+    </ul>
+  </main>`;
+
+function flush() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function setup(html: string, pathname: string, stashed = false) {
+  document.body.innerHTML = html;
+  const clicks: { userId: string; stashed: boolean; withPicker: boolean }[] = [];
+  const menus: string[] = [];
+  const asked: string[] = [];
+  const ctrl = createAuthorStashButton({
+    isStashed: async (userId) => {
+      asked.push(userId);
+      return stashed;
+    },
+    onClick: (userId, click) =>
+      clicks.push({ userId, stashed: click.stashed, withPicker: click.withPicker }),
+    onMenu: (userId) => menus.push(userId),
+    getPathname: () => pathname,
+  });
+  ctrl.setEnabled(true);
+  const hosts = () =>
+    Array.from(document.querySelectorAll('[data-pixstash-author-button]'));
+  return { ctrl, clicks, menus, asked, hosts };
+}
+
+describe('followButtonUserId', () => {
+  it('uses the page for the user page header', () => {
+    document.body.innerHTML = USER_HEADER;
+    const follow = document.getElementById('follow')!;
+    expect(followButtonUserId(follow, '/users/11/illustrations')).toBe('11');
+  });
+
+  it('uses the only user linked from the row on artwork pages', () => {
+    document.body.innerHTML = ARTWORK_AUTHOR;
+    const follow = document.getElementById('follow')!;
+    expect(followButtonUserId(follow, '/artworks/5')).toBe('7');
+  });
+
+  it('gives up when several users are linked around the button', () => {
+    document.body.innerHTML = `
+      <div><div><a href="/users/1">A</a><a href="/users/2">B</a>
+        <span><button id="b" data-click-label="follow"></button></span></div></div>`;
+    expect(followButtonUserId(document.getElementById('b')!, '/artworks/5')).toBeNull();
+  });
+});
+
+describe('createAuthorStashButton', () => {
+  it('sits right after the follow button on a user page', () => {
+    const { ctrl, hosts } = setup(USER_HEADER, '/users/11/artworks');
+    expect(hosts()).toHaveLength(1);
+    expect(document.getElementById('follow')!.nextElementSibling).toBe(hosts()[0]);
+    ctrl.dispose();
+    expect(hosts()).toHaveLength(0);
+  });
+
+  it('sits after the author follow button on an artwork page', async () => {
+    const { ctrl, asked, hosts } = setup(ARTWORK_AUTHOR, '/artworks/5');
+    await flush();
+    expect(hosts()).toHaveLength(1);
+    expect(document.getElementById('follow')!.nextElementSibling).toBe(hosts()[0]);
+    expect(asked).toEqual(['7']);
+    ctrl.dispose();
+  });
+
+  it('is not shown on other pages', () => {
+    const { ctrl, hosts } = setup(ARTWORK_AUTHOR, '/discovery');
+    expect(hosts()).toHaveLength(0);
+    ctrl.dispose();
+  });
+
+  it('is not shown without a follow button', () => {
+    const { ctrl, hosts } = setup('<div id="row"></div>', '/users/11');
+    expect(hosts()).toHaveLength(0);
+    ctrl.dispose();
+  });
+
+  it('reports the stashed state on click and opens the menu on right-click', async () => {
+    const { ctrl, clicks, menus, asked, hosts } = setup(USER_HEADER, '/en/users/42', true);
+    await flush();
+    expect(asked).toEqual(['42']);
+    hosts()[0]!.dispatchEvent(new MouseEvent('click', { shiftKey: true }));
+    expect(clicks).toEqual([{ userId: '42', stashed: true, withPicker: true }]);
+    const contextmenu = new MouseEvent('contextmenu', { cancelable: true });
+    hosts()[0]!.dispatchEvent(contextmenu);
+    expect(menus).toEqual(['42']);
+    expect(contextmenu.defaultPrevented).toBe(true);
+    ctrl.dispose();
+  });
+
+  it('reloads the state when its author changes in the library', async () => {
+    const { ctrl, asked } = setup(USER_HEADER, '/users/42');
+    await flush();
+    ctrl.handleDbChanged({ type: 'dbChanged', keys: ['work:1'] });
+    ctrl.handleDbChanged({ type: 'dbChanged', keys: ['user:42'] });
+    await flush();
+    expect(asked).toEqual(['42', '42']);
+    ctrl.dispose();
+  });
+});

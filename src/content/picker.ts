@@ -6,14 +6,30 @@ import {
   type Folder,
 } from '../lib/types';
 
-export interface PickerOptions {
+/** One thing the picker can stash, e.g. a page or the whole work. */
+export interface PickerTarget {
+  /** Short name shown in the target switch. */
+  name: string;
+  /** Header text while this target is chosen. */
   label: string;
-  anchor: DOMRect | null;
   initialFolderIds: string[];
+  /** Already stashed: the picker offers to remove it. */
+  exists: boolean;
+}
+
+export interface PickerOptions {
+  anchor: DOMRect | null;
+  /** With more than one, a switch at the top chooses between them. */
+  targets: PickerTarget[];
+  initialTarget?: number;
 }
 
 export interface PickerResult {
+  /** Index into `targets`. */
+  targetIndex: number;
   folderIds: string[];
+  /** The user chose to remove the target instead. */
+  unstash?: boolean;
 }
 
 export interface PickerFolderItem {
@@ -150,6 +166,35 @@ const PICKER_STYLES = `
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.targets {
+  display: flex;
+  gap: 4px;
+  padding: 8px 10px 0;
+}
+
+.target {
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: pointer;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111827;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.target[aria-checked='true'] {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
 }
 
 .search-wrap {
@@ -297,6 +342,11 @@ const PICKER_STYLES = `
   text-decoration: underline;
 }
 
+.btn-danger {
+  margin-right: auto;
+  color: #dc2626;
+}
+
 @media (prefers-color-scheme: dark) {
   .panel {
     background: #1f2937;
@@ -363,6 +413,22 @@ const PICKER_STYLES = `
     color: #93c5fd;
   }
 
+  .target {
+    background: #374151;
+    border-color: #4b5563;
+    color: #f3f4f6;
+  }
+
+  .target[aria-checked='true'] {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
+  }
+
+  .btn-danger {
+    color: #f87171;
+  }
+
   .error-msg {
     color: #f87171;
   }
@@ -422,7 +488,12 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
     let visibleFolderIds: string[] = [];
     let newFolderOpen = false;
     let creating = false;
-    const checked = new Set<string>(opts.initialFolderIds);
+    const targets = opts.targets;
+    let targetIndex = Math.min(
+      Math.max(opts.initialTarget ?? 0, 0),
+      targets.length - 1,
+    );
+    const checked = new Set<string>(targets[targetIndex]?.initialFolderIds);
 
     const host = document.createElement('div');
     host.setAttribute('data-pixstash-host', '');
@@ -436,13 +507,29 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
     const panel = document.createElement('div');
     panel.className = 'panel';
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', opts.label);
 
     const header = document.createElement('div');
     header.className = 'header';
-    header.textContent = opts.label;
-    header.title = opts.label;
     panel.appendChild(header);
+
+    const targetButtons: HTMLButtonElement[] = [];
+    if (targets.length > 1) {
+      const targetBar = document.createElement('div');
+      targetBar.className = 'targets';
+      targetBar.setAttribute('role', 'radiogroup');
+      targets.forEach((target, index) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'target';
+        btn.setAttribute('role', 'radio');
+        btn.textContent = target.name;
+        btn.title = target.label;
+        btn.addEventListener('click', () => selectTarget(index));
+        targetBar.appendChild(btn);
+        targetButtons.push(btn);
+      });
+      panel.appendChild(targetBar);
+    }
 
     const searchWrap = document.createElement('div');
     searchWrap.className = 'search-wrap';
@@ -503,6 +590,11 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
     const footer = document.createElement('div');
     footer.className = 'footer';
 
+    const unstashBtn = document.createElement('button');
+    unstashBtn.type = 'button';
+    unstashBtn.className = 'btn btn-link btn-danger';
+    unstashBtn.textContent = t('picker.unstash');
+
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'btn';
@@ -513,7 +605,7 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
     saveBtn.className = 'btn btn-primary';
     saveBtn.textContent = t('picker.save');
 
-    footer.append(cancelBtn, saveBtn);
+    footer.append(unstashBtn, cancelBtn, saveBtn);
     panel.appendChild(footer);
     shadow.appendChild(panel);
 
@@ -631,6 +723,29 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
       }
     };
 
+    /** Shows the chosen target and resets the folders to where it is stashed. */
+    function renderTarget() {
+      const target = targets[targetIndex];
+      const label = target?.label ?? '';
+      header.textContent = label;
+      header.title = label;
+      panel.setAttribute('aria-label', label);
+      targetButtons.forEach((btn, index) => {
+        btn.setAttribute('aria-checked', String(index === targetIndex));
+      });
+      unstashBtn.style.display = target?.exists ? '' : 'none';
+    }
+
+    function selectTarget(index: number) {
+      if (index === targetIndex) return;
+      targetIndex = index;
+      checked.clear();
+      for (const id of targets[index]?.initialFolderIds ?? []) checked.add(id);
+      renderTarget();
+      syncCheckboxes();
+      searchInput.focus();
+    }
+
     const toggleFolder = (folderId: string) => {
       toggleFolderSelection(checked, folderId);
       syncCheckboxes();
@@ -713,7 +828,9 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
     };
 
     const cancel = () => finish(null);
-    const save = () => finish({ folderIds: [...checked] });
+    const save = () => finish({ targetIndex, folderIds: [...checked] });
+    const unstash = () =>
+      finish({ targetIndex, folderIds: [], unstash: true });
 
     activeCancel = cancel;
 
@@ -751,6 +868,10 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
           }
         } else if (activeEl === cancelBtn) {
           cancel();
+        } else if (activeEl === unstashBtn) {
+          unstash();
+        } else if (activeEl && targetButtons.includes(activeEl as HTMLButtonElement)) {
+          selectTarget(targetButtons.indexOf(activeEl as HTMLButtonElement));
         } else if (activeEl === newFolderTrigger) {
           openNewFolderForm();
         } else {
@@ -813,10 +934,12 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
     newCreateBtn.addEventListener('click', () => {
       void submitNewFolder();
     });
+    unstashBtn.addEventListener('click', unstash);
     cancelBtn.addEventListener('click', cancel);
     saveBtn.addEventListener('click', save);
 
     document.documentElement.appendChild(host);
+    renderTarget();
     renderList();
     positionHost(host, panel, opts.anchor);
 

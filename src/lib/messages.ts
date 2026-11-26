@@ -341,6 +341,11 @@ export type GetWorkPagesResult =
   | { ok: true; pages: WorkPageInfo[] }
   | ErrorResult;
 
+/** Opens the library page, or focuses it when already open. */
+export interface OpenLibraryRequest {
+  type: 'openLibrary';
+}
+
 /** userId -> newest seen work id. lastSeenWorkId never moves backwards. */
 export interface MarkFollowsSeenRequest {
   type: 'markFollowsSeen';
@@ -410,6 +415,7 @@ export interface RequestMap {
   };
   getWorkPages: { request: GetWorkPagesRequest; response: GetWorkPagesResult };
   markFollowsSeen: { request: MarkFollowsSeenRequest; response: OkResult };
+  openLibrary: { request: OpenLibraryRequest; response: OkResult };
 }
 
 export type RequestType = keyof RequestMap;
@@ -466,6 +472,7 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   getUgoiraMeta: true,
   getWorkPages: true,
   markFollowsSeen: true,
+  openLibrary: true,
 };
 
 // ---- Background -> pixiv.net content script ------------------------------

@@ -181,6 +181,7 @@ Small floating panel near the target:
 - Search box (focused), list of folders grouped by category, checkboxes for multi-folder selection.
 - Already-member folders are pre-checked; unchecking removes the membership.
 - "New folder" inline, with category selector.
+- When opened from a button's menu, a switch at the top chooses what to stash (e.g. *Page 4* or *Whole work*); switching re-checks the folders that target is in. When the chosen target is already stashed, **Remove from library** removes it, with Undo as in 6.7.
 - `Enter` confirms, `Esc` closes. While the picker is open, PBD's preview must not close (PixStash stops propagation of `Esc` and keys typed in the picker).
 
 ### 6.4 Feedback
@@ -192,8 +193,45 @@ Small floating panel near the target:
 ### 6.5 Stashed markers
 
 - Thumbnails of stashed works get a small corner icon. When only some pages are stashed as images, it shows `3/10`.
+- The marker is a pseudo-element on the thumbnail link. The link is made `position: relative` only when that cannot move its content: not when an absolutely positioned descendant (often the cover image) is laid out against an ancestor above the link. Then the marker anchors to that ancestor instead.
 - When PBD previews a page that is stashed as an image, a small badge is shown next to the preview.
 - Markers update on `dbChanged` broadcasts. Thumbnails are found with a `MutationObserver` (Pixiv is an SPA).
+
+### 6.6 Library button
+
+- A button on the right edge of every pixiv.net page opens the library page, or focuses it when it is already open.
+- With PBD installed, it sits at the bottom of PBD's column of floating buttons; without PBD it floats alone at the same spot (15 % from the top).
+- Can be turned off in settings.
+
+### 6.7 Image stash buttons
+
+- On artwork pages, each full-size image (`a.gtm-expand-full-size-illust`, present for single-page works and after "Show all" on multi-page works) gets a stash button outside its top corner.
+- The button is filled when that page is already stashed as an image item.
+- Click on an empty button stashes that page into Unsorted, like `S`. Click on a filled button removes that image item from the library; the toast offers Undo, which stashes it again into the same folders (with a fresh snapshot; its note is not restored).
+- Right-click (or Shift+click) opens the folder picker in both states. From the right-click menu, it can stash this page or the whole work.
+- With PBD installed, it sits below PBD's buttons for that image, on the same side; without PBD it sits at the top on the right.
+- Can be turned off in settings.
+
+### 6.8 Thumbnail stash button
+
+- While the pointer is on a work thumbnail (a link to `/artworks/{id}` containing an image), a stash button appears at its top-right corner. It hides 100 ms after the pointer leaves both the thumbnail and the button.
+- It acts on the whole work: click on an empty button stashes the work into Unsorted, like `Shift+W`; click on a filled button (the work item is stashed) removes the work item, with Undo as in 6.7. Image items of the same work are not touched. Shift+click opens the folder picker.
+- Right-click opens the folder picker as a menu. While PBD previews a page of this work, the menu can stash that page or the whole work, and starts on the page; otherwise it offers the whole work.
+- With PBD installed, it sits below PBD's buttons shown for that thumbnail, at the same left edge.
+- The button never modifies Pixiv's DOM: it lives under `<html>`, positioned by page coordinates. It does not move while the pointer is on it.
+- Moving onto the button does not count as leaving the thumbnail, so PBD keeps its preview and buttons. PixStash withholds the `mouseleave` events caused by that move (and the `mouseenter` events when the pointer returns) and replays the `mouseleave` events once the pointer goes elsewhere, or after the menu closes. Wheel events on the button are forwarded to the element PBD listens on, so the wheel still switches preview pages. `mouseover` / `mouseout` are never touched.
+- Hovering PBD's buttons or other parts of the element PBD listens on (marked `data-mouseover`) keeps it shown.
+- Can be turned off in settings.
+
+### 6.9 Author stash button
+
+- A "Stash author" button sits right after Pixiv's follow button, in the same row:
+  - On user pages (`/users/{id}` and its tabs), after the header's follow button (`button[class*="gtm-profile-follow-button"]`); the author is the page's user.
+  - On artwork pages, after the follow button in the author's row (`button[data-click-label="follow"]`; the label stays `follow` while following). The author is the only user linked from the button's row or up to 3 ancestors. Only the author of the first such row in `<main>` gets the button, so follow buttons of other users (recommendations) are left alone; other follow buttons for the same author get one too.
+  - It is not shown where there is no follow button (your own profile and works).
+- Click on the outlined button stashes the author into Unsorted, like `Shift+A` with no folder choice; the button then fills and reads "Author stashed". Click on the filled button removes the author, with Undo. Shift+click or right-click opens the folder picker for the author.
+- The state is read with `getItemState` and refreshed on `dbChanged` for that author's key. A `MutationObserver` puts the button back when Pixiv re-renders the header or navigates to another user.
+- Can be turned off in settings.
 
 ## 7. Library page
 
@@ -314,6 +352,10 @@ Stored in `chrome.storage.local`, edited on the library page.
 | Request gap (ms) | 1000 |
 | Show stashed markers on Pixiv | On |
 | Show PBD preview badge | On |
+| Show library button on Pixiv | On |
+| Show stash buttons beside artwork images | On |
+| Show a stash button on hovered thumbnails | On |
+| Show a stash author button next to the follow button | On |
 | Blur R-18 in library | Off |
 | Preview works on hover | On |
 
