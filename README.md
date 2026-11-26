@@ -14,7 +14,7 @@ Pixiv bookmarks are a single flat list tied to your account, and a bookmark alwa
 
 ### Stash without leaving the page
 
-Hover a thumbnail and press `S`. You can also click the stash button on a thumbnail, beside a full-size image, or next to an author's follow button. Right-click any of these buttons for a menu where you pick folders, choose between the single page and the whole work, or remove what you already stashed. Thumbnails you have stashed get a small marker, and a partially stashed work shows a count such as `3/10`.
+Hover a thumbnail and press `S`. You can also click the stash button on a thumbnail, beside a full-size image, or next to an author's follow button. Press and hold one of these buttons (or press and drag) to open a radial menu: categories sit in the inner ring, and moving onto one fans out its folders, so you pick a folder by letting go on it. The menu also switches between the single page and the whole work (with the mouse wheel), removes what you already stashed, and opens the full folder picker. Thumbnails you have stashed get a small marker, and a partially stashed work shows a count such as `3/10`.
 
 <!-- ![Folder picker on Pixiv](assets/screenshots/picker.png) -->
 
@@ -106,7 +106,8 @@ Sign-in, sync and publishing are in **Settings → Google Drive sync**. PixStash
 - All library data and cached thumbnails stay in your browser's IndexedDB; settings are stored in `chrome.storage.local`.
 - PixStash never writes to Pixiv: it does not add Pixiv bookmarks, does not follow or unfollow on Pixiv, and never sends `POST` requests to Pixiv.
 - Metadata is fetched with `GET` requests to Pixiv's `ajax` endpoints using your own login cookies (required for R-18 works), rate-limited by a configurable request gap (default `1000` ms).
-- Cloud features talk only to Google: your library and publications go to your own Google Drive, and subscriptions are downloaded straight from Google Drive. The sign-in token is kept only until the browser closes.- No telemetry and no analytics.
+- Cloud features talk only to Google: your library and publications go to your own Google Drive, and subscriptions are downloaded straight from Google Drive. The sign-in token is kept only until the browser closes.
+- No telemetry and no analytics.
 
 ### Permissions
 
