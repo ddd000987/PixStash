@@ -3,6 +3,7 @@
   import { isTypingTarget } from '../../lib/hotkey';
   import { isPickerOpen } from '../../lib/radial/picker';
   import { isRadialMenuOpen } from '../../lib/radial/radialMenu';
+  import { setOverlayTheme } from '../../lib/radial/theme';
   import DetailPanel from './DetailPanel.svelte';
   import Dialog from './Dialog.svelte';
   import ExportDialog from './ExportDialog.svelte';
@@ -35,6 +36,7 @@
 
   $effect(() => {
     const theme = app.settings.theme;
+    setOverlayTheme(theme);
     if (theme === 'auto') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
   });

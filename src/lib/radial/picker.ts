@@ -1,10 +1,7 @@
 import { t } from '../i18n';
 import { sendRequest } from '../messages';
-import {
-  UNSORTED_FOLDER_ID,
-  type Category,
-  type Folder,
-} from '../types';
+import { UNSORTED_FOLDER_ID, type Category, type Folder } from '../types';
+import { applyOverlayTheme, OVERLAY_THEME_CSS } from './theme';
 
 /** One thing the picker can stash, e.g. a page or the whole work. */
 export interface PickerTarget {
@@ -111,8 +108,10 @@ export function groupFolders(
     const uncategorized = folders
       .filter((f) => f.categoryId === null || !categoryIds.has(f.categoryId))
       .sort((a, b) => {
-        if (a.id === UNSORTED_FOLDER_ID && b.id !== UNSORTED_FOLDER_ID) return -1;
-        if (b.id === UNSORTED_FOLDER_ID && a.id !== UNSORTED_FOLDER_ID) return 1;
+        if (a.id === UNSORTED_FOLDER_ID && b.id !== UNSORTED_FOLDER_ID)
+          return -1;
+        if (b.id === UNSORTED_FOLDER_ID && a.id !== UNSORTED_FOLDER_ID)
+          return 1;
         return a.order - b.order;
       })
       .map((f) => ({
@@ -134,17 +133,20 @@ export function groupFolders(
   return groups;
 }
 
-const PICKER_WIDTH = 300;
+const PICKER_WIDTH = 320;
 const VIEWPORT_MARGIN = 8;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const PICKER_STYLES = `
 :host {
   all: initial;
   position: fixed;
   z-index: 2147483647;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  color-scheme: light dark;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 }
+
+${OVERLAY_THEME_CSS}
 
 * {
   box-sizing: border-box;
@@ -153,24 +155,25 @@ const PICKER_STYLES = `
 .panel {
   width: ${PICKER_WIDTH}px;
   max-width: calc(100vw - ${VIEWPORT_MARGIN * 2}px);
-  max-height: 60vh;
+  max-height: min(70vh, 560px);
   display: flex;
   flex-direction: column;
-  background: #ffffff;
-  color: #111827;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--panel-shadow);
   overflow: hidden;
   font-size: 13px;
   line-height: 1.4;
+  transform-origin: top left;
+  animation: panel-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .header {
-  padding: 10px 12px 8px;
+  padding: 14px 16px 4px;
   font-weight: 600;
-  font-size: 13px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -178,19 +181,22 @@ const PICKER_STYLES = `
 
 .targets {
   display: flex;
-  gap: 4px;
-  padding: 8px 10px 0;
+  gap: 2px;
+  margin: 8px 12px 0;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--fill);
 }
 
 .target {
   flex: 1 1 0;
   min-width: 0;
   cursor: pointer;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid #d1d5db;
-  background: #ffffff;
-  color: #111827;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -199,77 +205,153 @@ const PICKER_STYLES = `
   text-overflow: ellipsis;
 }
 
+.target:hover {
+  color: var(--text);
+}
+
 .target[aria-checked='true'] {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
 .search-wrap {
-  padding: 8px 10px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  position: relative;
+  padding: 10px 12px 6px;
+}
+
+.search-icon {
+  position: absolute;
+  left: 24px;
+  top: 50%;
+  margin-top: 2px;
+  width: 15px;
+  height: 15px;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
 }
 
 .input,
 .select {
   width: 100%;
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid #d1d5db;
-  background: #f9fafb;
-  color: #111827;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--fill);
+  color: var(--text);
   font: inherit;
   font-size: 13px;
   outline: none;
+  transition:
+    border-color 120ms,
+    box-shadow 120ms,
+    background 120ms;
+}
+
+.search-wrap .input {
+  padding-left: 34px;
+  border-radius: 999px;
+}
+
+.input::placeholder {
+  color: var(--text-3);
 }
 
 .input:focus,
 .select:focus {
-  border-color: #2563eb;
-  background: #ffffff;
+  border-color: var(--brand);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--brand-tint);
+}
+
+.select option {
+  background: var(--surface);
+  color: var(--text);
 }
 
 .list {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 6px 0;
+  padding: 2px 6px 8px;
   min-height: 80px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .status {
-  padding: 16px 12px;
+  padding: 20px 12px;
   text-align: center;
-  color: #6b7280;
+  color: var(--text-3);
   font-size: 12px;
 }
 
 .group-heading {
-  padding: 6px 12px 2px;
+  padding: 10px 10px 4px;
   font-size: 11px;
   font-weight: 600;
-  color: #6b7280;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+  color: var(--text-3);
+  letter-spacing: 0.04em;
 }
 
 .row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
   cursor: pointer;
   user-select: none;
 }
 
-.row:hover,
-.row.highlighted {
-  background: rgba(37, 99, 235, 0.1);
+.row:hover {
+  background: var(--fill);
 }
 
-.row input[type="checkbox"] {
+.row.highlighted {
+  background: var(--fill-hover);
+}
+
+.row input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 16px;
+  height: 16px;
   margin: 0;
-  accent-color: #2563eb;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
   pointer-events: none;
+  transition:
+    background 120ms,
+    border-color 120ms;
+}
+
+.row input[type='checkbox']:checked {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+
+.row input[type='checkbox']:checked::after {
+  content: '';
+  position: absolute;
+  left: 4.5px;
+  top: 1.5px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--on-brand);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.row:has(input:checked) .row-name {
+  color: var(--brand-ink);
+  font-weight: 600;
 }
 
 .row-name {
@@ -281,14 +363,14 @@ const PICKER_STYLES = `
 }
 
 .new-folder-bar {
-  padding: 6px 10px;
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
 }
 
 .new-folder-form {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .new-folder-actions {
@@ -298,147 +380,89 @@ const PICKER_STYLES = `
 }
 
 .error-msg {
-  color: #dc2626;
+  color: var(--danger);
   font-size: 12px;
 }
 
 .footer {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 8px 10px;
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
-  background: #f9fafb;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
 }
 
 .btn {
   cursor: pointer;
-  padding: 5px 12px;
-  border-radius: 6px;
-  border: 1px solid #d1d5db;
-  background: #ffffff;
-  color: #111827;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
+  transition:
+    background 120ms,
+    color 120ms;
 }
 
 .btn:hover {
-  background: #f3f4f6;
+  background: var(--fill-hover);
+}
+
+.btn:focus-visible,
+.target:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
 }
 
 .btn-primary:hover {
-  background: #1d4ed8;
+  background: var(--brand-press);
+  border-color: var(--brand-press);
 }
 
 .btn-link {
-  border: none;
+  border-color: transparent;
   background: transparent;
-  color: #2563eb;
-  padding: 4px 2px;
+  color: var(--brand-ink);
+  padding: 6px 10px;
+  margin-left: -10px;
   font-weight: 600;
 }
 
 .btn-link:hover {
-  background: transparent;
-  text-decoration: underline;
+  background: var(--brand-tint);
 }
 
 .btn-danger {
   margin-right: auto;
-  color: #dc2626;
+  margin-left: -6px;
+  color: var(--danger);
 }
 
-@media (prefers-color-scheme: dark) {
+.btn-danger:hover {
+  background: var(--danger-tint);
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
   .panel {
-    background: #1f2937;
-    color: #f3f4f6;
-    border-color: rgba(255, 255, 255, 0.14);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  }
-
-  .header,
-  .search-wrap,
-  .new-folder-bar,
-  .footer {
-    border-color: rgba(255, 255, 255, 0.1);
-  }
-
-  .input,
-  .select {
-    background: #111827;
-    color: #f3f4f6;
-    border-color: #374151;
-  }
-
-  .input:focus,
-  .select:focus {
-    border-color: #60a5fa;
-    background: #111827;
-  }
-
-  .status,
-  .group-heading {
-    color: #9ca3af;
-  }
-
-  .row:hover,
-  .row.highlighted {
-    background: rgba(96, 165, 250, 0.18);
-  }
-
-  .footer {
-    background: #111827;
-  }
-
-  .btn {
-    background: #374151;
-    border-color: #4b5563;
-    color: #f3f4f6;
-  }
-
-  .btn:hover {
-    background: #4b5563;
-  }
-
-  .btn-primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #ffffff;
-  }
-
-  .btn-primary:hover {
-    background: #3b82f6;
-  }
-
-  .btn-link {
-    color: #93c5fd;
-  }
-
-  .target {
-    background: #374151;
-    border-color: #4b5563;
-    color: #f3f4f6;
-  }
-
-  .target[aria-checked='true'] {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #ffffff;
-  }
-
-  .btn-danger {
-    color: #f87171;
-  }
-
-  .error-msg {
-    color: #f87171;
+    animation: none;
   }
 }
 `;
@@ -466,7 +490,11 @@ export function holdPickerOpen(): () => void {
   };
 }
 
-function positionHost(host: HTMLDivElement, panel: HTMLDivElement, anchor: DOMRect | null): void {
+function positionHost(
+  host: HTMLDivElement,
+  panel: HTMLDivElement,
+  anchor: DOMRect | null,
+): void {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const rect = panel.getBoundingClientRect();
@@ -487,7 +515,10 @@ function positionHost(host: HTMLDivElement, panel: HTMLDivElement, anchor: DOMRe
   } else {
     left = vw - width - VIEWPORT_MARGIN;
   }
-  left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - width - VIEWPORT_MARGIN));
+  left = Math.max(
+    VIEWPORT_MARGIN,
+    Math.min(left, vw - width - VIEWPORT_MARGIN),
+  );
 
   const top = Math.max(
     VIEWPORT_MARGIN,
@@ -523,6 +554,7 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
     const host = document.createElement('div');
     host.setAttribute('data-pixstash-host', '');
     host.setAttribute('data-pixstash-picker-host', '');
+    applyOverlayTheme(host);
     const shadow = host.attachShadow({ mode: 'closed' });
 
     const style = document.createElement('style');
@@ -562,7 +594,17 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
     searchInput.type = 'text';
     searchInput.className = 'input';
     searchInput.placeholder = t('picker.search');
-    searchWrap.appendChild(searchInput);
+    const searchIcon = document.createElementNS(SVG_NS, 'svg');
+    searchIcon.setAttribute('class', 'search-icon');
+    searchIcon.setAttribute('viewBox', '0 0 24 24');
+    searchIcon.setAttribute('aria-hidden', 'true');
+    const searchPath = document.createElementNS(SVG_NS, 'path');
+    searchPath.setAttribute(
+      'd',
+      'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3',
+    );
+    searchIcon.appendChild(searchPath);
+    searchWrap.append(searchIcon, searchInput);
     panel.appendChild(searchWrap);
 
     const listEl = document.createElement('div');
@@ -608,7 +650,12 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
     newCreateBtn.textContent = t('picker.create');
 
     newFolderActions.append(newCancelBtn, newCreateBtn);
-    newFolderForm.append(newNameInput, newCatSelect, newErrorEl, newFolderActions);
+    newFolderForm.append(
+      newNameInput,
+      newCatSelect,
+      newErrorEl,
+      newFolderActions,
+    );
     newFolderBar.append(newFolderTrigger, newFolderForm);
     panel.appendChild(newFolderBar);
 
@@ -742,7 +789,9 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
       const rows = listEl.querySelectorAll<HTMLDivElement>('.row');
       for (const row of rows) {
         const id = row.dataset.folderId;
-        const cb = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
+        const cb = row.querySelector<HTMLInputElement>(
+          'input[type="checkbox"]',
+        );
         if (cb && id !== undefined) {
           cb.checked = checked.has(id);
         }
@@ -858,8 +907,7 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
 
     const cancel = () => finish(null);
     const save = () => finish({ targetIndex, folderIds: [...checked] });
-    const unstash = () =>
-      finish({ targetIndex, folderIds: [], unstash: true });
+    const unstash = () => finish({ targetIndex, folderIds: [], unstash: true });
 
     activeCancel = cancel;
 
@@ -899,7 +947,10 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
           cancel();
         } else if (activeEl === unstashBtn) {
           unstash();
-        } else if (activeEl && targetButtons.includes(activeEl as HTMLButtonElement)) {
+        } else if (
+          activeEl &&
+          targetButtons.includes(activeEl as HTMLButtonElement)
+        ) {
           selectTarget(targetButtons.indexOf(activeEl as HTMLButtonElement));
         } else if (activeEl === newFolderTrigger) {
           openNewFolderForm();
@@ -938,7 +989,10 @@ export function openPicker(opts: PickerOptions): Promise<PickerResult | null> {
       }
 
       if (ev.key === ' ' || ev.code === 'Space') {
-        if (highlightedIndex >= 0 && highlightedIndex < visibleFolderIds.length) {
+        if (
+          highlightedIndex >= 0 &&
+          highlightedIndex < visibleFolderIds.length
+        ) {
           ev.preventDefault();
           const id = visibleFolderIds[highlightedIndex];
           if (id) toggleFolder(id);

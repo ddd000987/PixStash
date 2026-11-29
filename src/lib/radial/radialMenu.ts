@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { applyOverlayTheme, OVERLAY_THEME_CSS } from './theme';
 import {
   UNSORTED_FOLDER_ID,
   type Category,
@@ -71,6 +72,21 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const SVG_PAD = 12;
 const SVG_HALF = RATING_OUTER + SVG_PAD;
 const SVG_SIZE = SVG_HALF * 2;
+// Each slice is drawn this far inside its hit area and then stroked with its
+// own color at twice this width, which rounds the corners and leaves a gap.
+const SLICE_ROUND = 3;
+const SLICE_INSET = SLICE_ROUND + 1.5;
+// How far the highlighted slice moves outward.
+const SLICE_POP = 3;
+
+const ICON_PATHS = {
+  trash:
+    'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
+  plus: 'M12 5v14M5 12h14',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  close: 'M17 7 7 17M7 7l10 10',
+} as const;
+type IconName = keyof typeof ICON_PATHS;
 
 const RADIAL_STYLES = `
 :host {
@@ -79,9 +95,11 @@ const RADIAL_STYLES = `
   inset: 0;
   z-index: 2147483647;
   pointer-events: none;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  color-scheme: light dark;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 }
+
+${OVERLAY_THEME_CSS}
 
 * {
   box-sizing: border-box;
@@ -103,119 +121,142 @@ const RADIAL_STYLES = `
   height: ${SVG_SIZE}px;
   pointer-events: none;
   user-select: none;
-  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.22));
+  overflow: visible;
+  filter: var(--wheel-shadow);
+  transform-origin: 50% 50%;
+  animation: wheel-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.seg {
+  --f: var(--surface);
+  --ink: var(--text);
+}
+
+.seg.expanded,
+.seg.rated {
+  --f: var(--brand-tint);
+  --ink: var(--brand-ink);
+}
+
+.seg.member,
+.seg.action {
+  --ink: var(--brand-ink);
+}
+
+.seg.remove {
+  --ink: var(--text-2);
+}
+
+.seg.disabled {
+  --f: var(--surface-muted);
+  --ink: var(--text-disabled);
+}
+
+.seg.enter {
+  animation: seg-in 160ms ease-out both;
+}
+
+.seg.active {
+  --f: var(--brand);
+  --ink: var(--on-brand);
+  transform: translate(var(--dx), var(--dy));
+  animation: seg-pop 140ms ease-out;
+}
+
+.seg.active.soft {
+  --f: var(--brand-tint-strong);
+  --ink: var(--brand-ink);
+}
+
+.seg.remove.active {
+  --f: var(--danger);
+  --ink: #ffffff;
 }
 
 .slice {
-  fill: rgba(255, 255, 255, 0.96);
-  stroke: rgba(0, 0, 0, 0.14);
-  stroke-width: 1;
+  fill: var(--f);
+  stroke: var(--f);
+  stroke-width: ${SLICE_ROUND * 2};
+  stroke-linejoin: round;
 }
 
-.slice.expanded {
-  fill: #eff6ff;
-}
-
-.slice.rated {
-  fill: #dbeafe;
-  stroke: #93c5fd;
-}
-
-.slice.active {
-  fill: #2563eb;
-  stroke: #1d4ed8;
-}
-
-.slice.remove.active {
-  fill: #dc2626;
-  stroke: #b91c1c;
-}
-
-.slice.disabled {
-  fill: rgba(243, 244, 246, 0.88);
-}
-
-.center-circle {
-  fill: rgba(255, 255, 255, 0.94);
-  stroke: rgba(0, 0, 0, 0.14);
-  stroke-width: 1;
+.seg.active .slice {
+  animation: slice-fill 140ms ease-out;
 }
 
 .label {
-  fill: #111827;
-  font-size: 11px;
+  fill: var(--ink);
+  font-size: 12px;
   font-weight: 500;
   text-anchor: middle;
   dominant-baseline: central;
   pointer-events: none;
 }
 
-.label.active {
-  fill: #ffffff;
+.seg.active .label,
+.seg.member .label,
+.seg.action .label,
+.seg.expanded .label {
   font-weight: 600;
 }
 
-.label.disabled {
-  fill: #9ca3af;
-}
-
-.label.remove {
-  fill: #dc2626;
-}
-
-.label.remove.active {
-  fill: #ffffff;
-}
-
-.label.remove.disabled {
-  fill: #9ca3af;
-}
-
-.label.action {
-  fill: #2563eb;
-  font-weight: 600;
-}
-
-.label.action.active {
-  fill: #ffffff;
-}
-
-.dot {
-  fill: #2563eb;
+.icon {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   pointer-events: none;
 }
 
-.dot.active {
-  fill: #ffffff;
+.icon.dots {
+  stroke-width: 4.2;
+}
+
+.dot,
+.check {
+  fill: var(--brand);
+  pointer-events: none;
+}
+
+.seg.active:not(.soft) .dot,
+.seg.active .check {
+  fill: var(--on-brand);
 }
 
 .check {
-  fill: #2563eb;
   font-size: 11px;
   font-weight: 700;
   text-anchor: middle;
   dominant-baseline: central;
-  pointer-events: none;
 }
 
-.check.active {
-  fill: #ffffff;
+.center-circle {
+  fill: var(--surface);
+}
+
+.center-icon {
+  fill: none;
+  stroke: var(--text-disabled);
+  stroke-width: 2.4;
+  stroke-linecap: round;
 }
 
 .caption {
   position: fixed;
   max-width: 280px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.96);
-  color: #111827;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  padding: 7px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: var(--panel-shadow);
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.45;
   pointer-events: none;
   user-select: none;
   text-align: center;
+  animation: fade-in 160ms ease-out;
 }
 
 .caption-target {
@@ -226,56 +267,57 @@ const RADIAL_STYLES = `
 }
 
 .caption-entry {
-  color: #2563eb;
-  font-weight: 500;
+  color: var(--brand-ink);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .caption-hint {
-  color: #6b7280;
+  color: var(--text-2);
   font-size: 11px;
   margin-top: 2px;
 }
 
 .new-folder-box {
   position: fixed;
-  width: 220px;
-  padding: 10px;
-  border-radius: 10px;
-  background: #ffffff;
-  color: #111827;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  width: 240px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: var(--panel-shadow);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   pointer-events: auto;
   font-size: 13px;
+  animation: fade-in 160ms ease-out;
 }
 
 .new-folder-title {
   font-weight: 600;
   font-size: 12px;
-  color: #374151;
+  color: var(--text-2);
 }
 
 .new-folder-input {
   width: 100%;
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid #d1d5db;
-  background: #f9fafb;
-  color: #111827;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
   font: inherit;
   font-size: 13px;
   outline: none;
 }
 
 .new-folder-input:focus {
-  border-color: #2563eb;
-  background: #ffffff;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-tint);
 }
 
 .new-folder-actions {
@@ -286,151 +328,75 @@ const RADIAL_STYLES = `
 
 .btn {
   cursor: pointer;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid #d1d5db;
-  background: #ffffff;
-  color: #111827;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
 }
 
 .btn:hover {
-  background: #f3f4f6;
+  filter: brightness(0.96);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
 }
 
 .btn-primary:hover {
-  background: #1d4ed8;
+  background: var(--brand-press);
+  filter: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  .wheel {
-    filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.55));
+@keyframes wheel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
   }
+}
 
-  .slice {
-    fill: rgba(31, 41, 55, 0.96);
-    stroke: rgba(255, 255, 255, 0.14);
+@keyframes seg-in {
+  from {
+    opacity: 0;
   }
+}
 
-  .slice.expanded {
-    fill: #1e3a5f;
+@keyframes seg-pop {
+  from {
+    transform: none;
   }
+}
 
-  .slice.rated {
-    fill: #1e3a5f;
-    stroke: #3b82f6;
+@keyframes slice-fill {
+  from {
+    fill: var(--surface);
+    stroke: var(--surface);
   }
+}
 
-  .slice.active {
-    fill: #2563eb;
-    stroke: #3b82f6;
+@keyframes fade-in {
+  from {
+    opacity: 0;
   }
+}
 
-  .slice.remove.active {
-    fill: #dc2626;
-    stroke: #ef4444;
-  }
-
-  .slice.disabled {
-    fill: rgba(17, 24, 39, 0.88);
-  }
-
-  .center-circle {
-    fill: rgba(31, 41, 55, 0.95);
-    stroke: rgba(255, 255, 255, 0.14);
-  }
-
-  .label {
-    fill: #f3f4f6;
-  }
-
-  .label.disabled {
-    fill: #6b7280;
-  }
-
-  .label.remove {
-    fill: #f87171;
-  }
-
-  .label.remove.disabled {
-    fill: #6b7280;
-  }
-
-  .label.action {
-    fill: #93c5fd;
-  }
-
-  .dot {
-    fill: #60a5fa;
-  }
-
-  .check {
-    fill: #60a5fa;
-  }
-
-  .caption {
-    background: rgba(31, 41, 55, 0.96);
-    color: #f3f4f6;
-    border-color: rgba(255, 255, 255, 0.14);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  }
-
-  .caption-entry {
-    color: #93c5fd;
-  }
-
-  .caption-hint {
-    color: #9ca3af;
-  }
-
+@media (prefers-reduced-motion: reduce) {
+  .wheel,
+  .seg,
+  .seg .slice,
+  .caption,
   .new-folder-box {
-    background: #1f2937;
-    color: #f3f4f6;
-    border-color: rgba(255, 255, 255, 0.14);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  }
-
-  .new-folder-title {
-    color: #d1d5db;
-  }
-
-  .new-folder-input {
-    background: #111827;
-    color: #f3f4f6;
-    border-color: #374151;
-  }
-
-  .new-folder-input:focus {
-    border-color: #60a5fa;
-    background: #111827;
-  }
-
-  .btn {
-    background: #374151;
-    border-color: #4b5563;
-    color: #f3f4f6;
-  }
-
-  .btn:hover {
-    background: #4b5563;
-  }
-
-  .btn-primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #ffffff;
-  }
-
-  .btn-primary:hover {
-    background: #3b82f6;
+    animation: none !important;
   }
 }
 `;
@@ -464,19 +430,57 @@ function sectorPath(
   rOut: number,
   startDeg: number,
   endDeg: number,
+  inset = 0,
 ): string {
-  const p1 = polar(cx, cy, rOut, startDeg);
-  const p2 = polar(cx, cy, rOut, endDeg);
-  const p3 = polar(cx, cy, rIn, endDeg);
-  const p4 = polar(cx, cy, rIn, startDeg);
-  const sweep = endDeg - startDeg;
-  const largeArc = sweep > 180 ? 1 : 0;
+  // Shrink by a fixed pixel distance on every side, so neighbouring slices
+  // keep an even gap at both radii.
+  const r1 = rIn + inset;
+  const r2 = rOut - inset;
+  const mid = (startDeg + endDeg) / 2;
+  const outerPad = ((inset / r2) * 180) / Math.PI;
+  const innerPad = ((inset / r1) * 180) / Math.PI;
+  const s2 = Math.min(startDeg + outerPad, mid);
+  const e2 = Math.max(endDeg - outerPad, mid);
+  const s1 = Math.min(startDeg + innerPad, mid);
+  const e1 = Math.max(endDeg - innerPad, mid);
+  const p1 = polar(cx, cy, r2, s2);
+  const p2 = polar(cx, cy, r2, e2);
+  const p3 = polar(cx, cy, r1, e1);
+  const p4 = polar(cx, cy, r1, s1);
+  const outerLarge = e2 - s2 > 180 ? 1 : 0;
+  const innerLarge = e1 - s1 > 180 ? 1 : 0;
   return (
     `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} ` +
-    `A ${rOut} ${rOut} 0 ${largeArc} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)} ` +
+    `A ${r2} ${r2} 0 ${outerLarge} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)} ` +
     `L ${p3.x.toFixed(2)} ${p3.y.toFixed(2)} ` +
-    `A ${rIn} ${rIn} 0 ${largeArc} 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)} Z`
+    `A ${r1} ${r1} 0 ${innerLarge} 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)} Z`
   );
+}
+
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | number> = {},
+): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    el.setAttribute(key, typeof value === 'number' ? value.toFixed(2) : value);
+  }
+  return el;
+}
+
+function iconEl(
+  name: IconName,
+  x: number,
+  y: number,
+  size: number,
+  className = 'icon',
+): SVGPathElement {
+  const scale = size / 24;
+  return svgEl('path', {
+    d: ICON_PATHS[name],
+    class: name === 'dots' ? `${className} dots` : className,
+    transform: `translate(${(x - size / 2).toFixed(2)} ${(y - size / 2).toFixed(2)}) scale(${scale.toFixed(4)})`,
+  });
 }
 
 function truncateLabel(text: string, maxChars: number): string {
@@ -581,6 +585,7 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
   const host = document.createElement('div');
   host.setAttribute('data-pixstash-host', '');
   host.setAttribute('data-pixstash-radial-host', '');
+  applyOverlayTheme(host);
   const shadow = host.attachShadow({ mode: 'closed' });
 
   const style = document.createElement('style');
@@ -697,6 +702,11 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
     positionCaption();
   };
 
+  // What the previous render showed, so newly revealed rings fade in once
+  // instead of on every highlight change.
+  let renderedExpanded: number | null = null;
+  let renderedRatingHost: string | null = null;
+
   const render = () => {
     svg.textContent = '';
     drawnRadius = INNER_OUTER;
@@ -704,6 +714,38 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
     const memberSet = new Set(target.folderIds);
     const cx = SVG_HALF;
     const cy = SVG_HALF;
+
+    // One group per slice: state classes set the colors through CSS
+    // variables, and --dx/--dy push the highlighted slice outward.
+    const segment = (classes: string[], angle: number): SVGGElement => {
+      const pop = polar(0, 0, SLICE_POP, angle);
+      const g = svgEl('g', { class: ['seg', ...classes].join(' ') });
+      g.style.setProperty('--dx', `${pop.x.toFixed(2)}px`);
+      g.style.setProperty('--dy', `${pop.y.toFixed(2)}px`);
+      svg.appendChild(g);
+      return g;
+    };
+
+    const labelEl = (x: number, y: number, text: string): SVGTextElement => {
+      const el = svgEl('text', { x, y, class: 'label' });
+      el.textContent = text;
+      return el;
+    };
+
+    // Label alone, or an icon above a label.
+    const fillSegment = (
+      g: SVGGElement,
+      pos: Point,
+      text: string,
+      icon?: IconName,
+    ) => {
+      if (icon) {
+        g.appendChild(iconEl(icon, pos.x, pos.y - 8, 14));
+        g.appendChild(labelEl(pos.x, pos.y + 8, text));
+      } else {
+        g.appendChild(labelEl(pos.x, pos.y, text));
+      }
+    };
 
     // Inner ring slices
     for (const slice of innerSlices) {
@@ -715,48 +757,61 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
       const isExpanded =
         slice.kind === 'category' && expandedSliceIndex === slice.index;
 
-      const path = document.createElementNS(SVG_NS, 'path');
-      path.setAttribute(
-        'd',
-        sectorPath(cx, cy, DEAD_ZONE, INNER_OUTER, startDeg, endDeg),
-      );
-      const classes = ['slice'];
+      const classes: string[] = [];
       if (slice.kind === 'remove') classes.push('remove');
+      if (slice.kind === 'more') classes.push('action');
       if (isDisabled) classes.push('disabled');
-      else if (isActive) classes.push('active');
-      else if (isExpanded) classes.push('expanded');
-      path.setAttribute('class', classes.join(' '));
-      svg.appendChild(path);
+      else if (isActive) {
+        classes.push('active');
+        // Pointing at a category only opens its folders; keep it light.
+        if (slice.kind === 'category') classes.push('soft');
+      } else if (isExpanded) classes.push('expanded');
 
-      const labelPos = polar(cx, cy, (DEAD_ZONE + INNER_OUTER) / 2, slice.angle);
-      const text = document.createElementNS(SVG_NS, 'text');
-      text.setAttribute('x', labelPos.x.toFixed(1));
-      text.setAttribute('y', labelPos.y.toFixed(1));
-      const labelClasses = ['label'];
-      if (slice.kind === 'remove') labelClasses.push('remove');
-      if (slice.kind === 'more') labelClasses.push('action');
-      if (isDisabled) labelClasses.push('disabled');
-      else if (isActive) labelClasses.push('active');
-      text.setAttribute('class', labelClasses.join(' '));
-      text.textContent = truncateLabel(sliceLabel(slice), 8);
-      svg.appendChild(text);
+      const g = segment(classes, slice.angle);
+      g.appendChild(
+        svgEl('path', {
+          class: 'slice',
+          d: sectorPath(
+            cx,
+            cy,
+            DEAD_ZONE,
+            INNER_OUTER,
+            startDeg,
+            endDeg,
+            SLICE_INSET,
+          ),
+        }),
+      );
+
+      const labelPos = polar(
+        cx,
+        cy,
+        (DEAD_ZONE + INNER_OUTER) / 2,
+        slice.angle,
+      );
+      const icon: IconName | undefined =
+        slice.kind === 'remove'
+          ? 'trash'
+          : slice.kind === 'more'
+            ? 'dots'
+            : undefined;
+      fillSegment(g, labelPos, truncateLabel(sliceLabel(slice), 8), icon);
 
       // Category membership indicator dot
       if (
         slice.kind === 'category' &&
         slice.folders.some((f) => memberSet.has(f.id))
       ) {
-        const dotPos = polar(cx, cy, INNER_OUTER - 9, slice.angle);
-        const dot = document.createElementNS(SVG_NS, 'circle');
-        dot.setAttribute('cx', dotPos.x.toFixed(1));
-        dot.setAttribute('cy', dotPos.y.toFixed(1));
-        dot.setAttribute('r', '3.2');
-        dot.setAttribute('class', isActive ? 'dot active' : 'dot');
-        svg.appendChild(dot);
+        const dotPos = polar(cx, cy, INNER_OUTER - 12, slice.angle);
+        g.appendChild(
+          svgEl('circle', { class: 'dot', cx: dotPos.x, cy: dotPos.y, r: 3 }),
+        );
       }
     }
 
     // Outer arc for the expanded category
+    let ratingHostKey: string | null = null;
+    const outerEnter = expandedSliceIndex !== renderedExpanded;
     if (expandedSliceIndex !== null) {
       const expanded = innerSlices[expandedSliceIndex];
       if (expanded && expanded.kind === 'category') {
@@ -776,46 +831,57 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
             lockedCell !== null &&
             lockedCell.sliceIndex === expanded.index &&
             lockedCell.cellIndex === cellIndex;
-
-          const path = document.createElementNS(SVG_NS, 'path');
-          path.setAttribute(
-            'd',
-            sectorPath(cx, cy, OUTER_INNER, OUTER_OUTER, startDeg, endDeg),
-          );
-          const cellClasses = ['slice'];
-          if (isActive) cellClasses.push('active');
-          else if (isLocked) cellClasses.push('expanded');
-          path.setAttribute('class', cellClasses.join(' '));
-          svg.appendChild(path);
-
           const isMember =
             cell.kind === 'folder' && memberSet.has(cell.folderId);
+
+          const classes: string[] = [];
+          if (cell.kind === 'new' || cell.kind === 'more') {
+            classes.push('action');
+          }
+          if (isMember) classes.push('member');
+          if (isActive) classes.push('active');
+          else if (isLocked) classes.push('expanded');
+          if (outerEnter) classes.push('enter');
+
+          const g = segment(classes, cellAngle);
+          g.appendChild(
+            svgEl('path', {
+              class: 'slice',
+              d: sectorPath(
+                cx,
+                cy,
+                OUTER_INNER,
+                OUTER_OUTER,
+                startDeg,
+                endDeg,
+                SLICE_INSET,
+              ),
+            }),
+          );
+
           const labelPos = polar(
             cx,
             cy,
             (OUTER_INNER + OUTER_OUTER) / 2,
             cellAngle,
           );
-          const text = document.createElementNS(SVG_NS, 'text');
-          text.setAttribute('x', labelPos.x.toFixed(1));
-          text.setAttribute('y', labelPos.y.toFixed(1));
-          const labelClasses = ['label'];
-          if (cell.kind === 'new' || cell.kind === 'more') {
-            labelClasses.push('action');
-          }
-          if (isActive) labelClasses.push('active');
-          text.setAttribute('class', labelClasses.join(' '));
-          text.textContent = truncateLabel(cellLabel(cell), 9);
-          svg.appendChild(text);
+          const icon: IconName | undefined =
+            cell.kind === 'new'
+              ? 'plus'
+              : cell.kind === 'more'
+                ? 'dots'
+                : undefined;
+          fillSegment(g, labelPos, truncateLabel(cellLabel(cell), 9), icon);
 
           if (isMember) {
-            const checkPos = polar(cx, cy, OUTER_OUTER - 10, cellAngle);
-            const check = document.createElementNS(SVG_NS, 'text');
-            check.setAttribute('x', checkPos.x.toFixed(1));
-            check.setAttribute('y', checkPos.y.toFixed(1));
-            check.setAttribute('class', isActive ? 'check active' : 'check');
+            const checkPos = polar(cx, cy, OUTER_OUTER - 13, cellAngle);
+            const check = svgEl('text', {
+              class: 'check',
+              x: checkPos.x,
+              y: checkPos.y,
+            });
             check.textContent = '✓';
-            svg.appendChild(check);
+            g.appendChild(check);
           }
         });
 
@@ -844,6 +910,8 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
             hostAngle !== undefined
           ) {
             drawnRadius = RATING_OUTER;
+            ratingHostKey = `${ratingHost.sliceIndex}:${ratingHost.cellIndex}`;
+            const ratingEnter = ratingHostKey !== renderedRatingHost;
             const ratingAngles = ratingCellAngles(hostAngle);
             const currentRating = target.rating ?? 0;
 
@@ -858,23 +926,26 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
                 highlight.rating === value;
               const isFilled = value <= currentRating;
 
-              const path = document.createElementNS(SVG_NS, 'path');
-              path.setAttribute(
-                'd',
-                sectorPath(
-                  cx,
-                  cy,
-                  RATING_INNER,
-                  RATING_OUTER,
-                  startDeg,
-                  endDeg,
-                ),
-              );
-              const classes = ['slice'];
+              const classes: string[] = [];
               if (isRatingActive) classes.push('active');
               else if (isFilled) classes.push('rated');
-              path.setAttribute('class', classes.join(' '));
-              svg.appendChild(path);
+              if (ratingEnter) classes.push('enter');
+
+              const g = segment(classes, ratingAngle);
+              g.appendChild(
+                svgEl('path', {
+                  class: 'slice',
+                  d: sectorPath(
+                    cx,
+                    cy,
+                    RATING_INNER,
+                    RATING_OUTER,
+                    startDeg,
+                    endDeg,
+                    SLICE_INSET,
+                  ),
+                }),
+              );
 
               const labelPos = polar(
                 cx,
@@ -882,28 +953,31 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
                 (RATING_INNER + RATING_OUTER) / 2,
                 ratingAngle,
               );
-              const text = document.createElementNS(SVG_NS, 'text');
-              text.setAttribute('x', labelPos.x.toFixed(1));
-              text.setAttribute('y', labelPos.y.toFixed(1));
-              const labelClasses = ['label'];
-              if (isRatingActive) labelClasses.push('active');
-              else if (isFilled) labelClasses.push('action');
-              text.setAttribute('class', labelClasses.join(' '));
-              text.textContent = t('rating.short', { count: value });
-              svg.appendChild(text);
+              g.appendChild(
+                labelEl(
+                  labelPos.x,
+                  labelPos.y,
+                  t('rating.short', { count: value }),
+                ),
+              );
             });
           }
         }
       }
     }
+    renderedExpanded = expandedSliceIndex;
+    renderedRatingHost = ratingHostKey;
 
-    // Center dead-zone circle
-    const centerCircle = document.createElementNS(SVG_NS, 'circle');
-    centerCircle.setAttribute('cx', String(cx));
-    centerCircle.setAttribute('cy', String(cy));
-    centerCircle.setAttribute('r', String(DEAD_ZONE));
-    centerCircle.setAttribute('class', 'center-circle');
-    svg.appendChild(centerCircle);
+    // Center dead zone: releasing here cancels.
+    svg.appendChild(
+      svgEl('circle', {
+        class: 'center-circle',
+        cx,
+        cy,
+        r: DEAD_ZONE - SLICE_INSET,
+      }),
+    );
+    svg.appendChild(iconEl('close', cx, cy, 16, 'center-icon'));
 
     renderCaption();
   };
@@ -1134,7 +1208,9 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
     if (highlight.kind !== 'outer') return false;
     const slice = innerSlices[highlight.sliceIndex];
     if (!slice || slice.kind !== 'category') return false;
-    return buildOuterCells(slice.folders)[highlight.cellIndex]?.kind === 'folder';
+    return (
+      buildOuterCells(slice.folders)[highlight.cellIndex]?.kind === 'folder'
+    );
   };
 
   const onBackdropClick = (ev: MouseEvent) => {
@@ -1265,7 +1341,8 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
         ) {
           moved = true;
         } else {
-          enterSticky();
+          // Releasing without moving cancels the menu.
+          close();
           return;
         }
       }
