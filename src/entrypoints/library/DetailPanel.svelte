@@ -1,7 +1,12 @@
 <script lang="ts">
   import { itemKind } from '../../lib/library/query';
   import { sendRequest } from '../../lib/messages';
-  import { UNSORTED_FOLDER_ID, type Folder, type Item } from '../../lib/types';
+  import {
+    UNSORTED_FOLDER_ID,
+    type Folder,
+    type Item,
+    type Rating,
+  } from '../../lib/types';
   import {
     formatDate,
     isItemR18,
@@ -15,6 +20,8 @@
 
   let { app, item }: { app: LibraryState; item: Item } = $props();
 
+  const STARS: readonly Rating[] = [1, 2, 3, 4, 5];
+
   let noteDraft = $state('');
   let lastSavedNote = $state('');
   let noteSavedVisible = $state(false);
@@ -22,6 +29,7 @@
   let savedIndicatorTimer: ReturnType<typeof setTimeout> | null = null;
   let refreshing = $state(false);
   let addFolderMenuOpen = $state(false);
+  let hoverRating = $state<Rating | null>(null);
 
   const isOwn = $derived(app.isOwnItem(item.key));
   const subscriptionName = $derived(
@@ -45,6 +53,7 @@
     lastSavedNote = serverNote;
     noteSavedVisible = false;
     addFolderMenuOpen = false;
+    hoverRating = null;
     if (noteTimer) {
       clearTimeout(noteTimer);
       noteTimer = null;
@@ -65,6 +74,15 @@
   const blurred = $derived(app.settings.blurR18 && isItemR18(item));
   const kind = $derived(itemKind(item));
   const href = $derived(pixivUrl(item));
+  const currentRating = $derived(item.rating ?? null);
+  const displayedRating = $derived(hoverRating ?? currentRating ?? 0);
+  const ratingGroupLabel = $derived(
+    app.tr('rating.current', {
+      rating: currentRating
+        ? app.tr(`rating.n${currentRating}`)
+        : app.tr('rating.notRated'),
+    }),
+  );
   const memberSet = $derived(
     new Set(app.membershipIndex.byItem.get(item.key) ?? []),
   );
@@ -122,6 +140,16 @@
     noteTimer = setTimeout(() => {
       void saveNoteNow(key, val);
     }, 600);
+  }
+
+  async function setStar(star: Rating) {
+    const next = item.rating === star ? null : star;
+    hoverRating = null;
+    await app.runRequest({
+      type: 'setRating',
+      keys: [item.key],
+      rating: next,
+    });
   }
 
   async function toggleFolder(folderId: string, checked: boolean) {
@@ -215,6 +243,32 @@
 
 <svelte:window onclick={() => (addFolderMenuOpen = false)} />
 
+{#snippet ownRatingRow()}
+  <div
+    class="rating-row"
+    role="group"
+    aria-label={ratingGroupLabel}
+    onmouseleave={() => (hoverRating = null)}
+  >
+    {#each STARS as star (star)}
+      {@const filled = star <= displayedRating}
+      <button
+        type="button"
+        class="rating-star"
+        class:filled
+        aria-label={app.tr(`rating.n${star}`)}
+        aria-pressed={currentRating === star}
+        onmouseenter={() => (hoverRating = star)}
+        onfocus={() => (hoverRating = star)}
+        onblur={() => (hoverRating = null)}
+        onclick={() => void setStar(star)}
+      >
+        <Icon name={filled ? 'starFilled' : 'star'} size={18} />
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
 <aside class="detail">
   <div class="detail-header">
     <span class="caption kind-label">{app.tr(`type.${kind}`)}</span>
@@ -259,6 +313,9 @@
         <a class="title-link" {href} target="_blank" rel="noopener noreferrer">
           {app.itemTitle(item)}
         </a>
+        {#if isOwn}
+          {@render ownRatingRow()}
+        {/if}
       </div>
 
       {#if item.snapshot.comment}
@@ -329,6 +386,9 @@
               {item.snapshot.userName || app.tr('unknownUser')}
             </a>
           </div>
+        {/if}
+        {#if isOwn}
+          {@render ownRatingRow()}
         {/if}
       </div>
 
@@ -457,11 +517,31 @@
           {/each}
         </div>
       </section>
-    {:else if item.note}
-      <section class="section">
-        <h3 class="section-title">{app.tr('detail.publisherNote')}</h3>
-        <p class="readonly-note">{item.note}</p>
-      </section>
+    {:else}
+      {#if item.rating !== undefined}
+        <section class="section">
+          <h3 class="section-title">{app.tr('rating.publisher')}</h3>
+          <div
+            class="rating-readonly"
+            role="img"
+            aria-label={app.tr(`rating.n${item.rating}`)}
+          >
+            {#each STARS as star (star)}
+              {@const filled = star <= item.rating}
+              <span class="rating-star-static" class:filled aria-hidden="true">
+                <Icon name={filled ? 'starFilled' : 'star'} size={18} />
+              </span>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      {#if item.note}
+        <section class="section">
+          <h3 class="section-title">{app.tr('detail.publisherNote')}</h3>
+          <p class="readonly-note">{item.note}</p>
+        </section>
+      {/if}
     {/if}
 
     <div class="actions">
@@ -820,6 +900,53 @@
     line-height: 20px;
     white-space: pre-wrap;
     word-break: break-word;
+  }
+
+  .rating-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-top: 2px;
+  }
+
+  .rating-star {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+    transition:
+      color var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .rating-star:hover {
+    background: var(--fill-hover);
+  }
+
+  .rating-star.filled {
+    color: var(--color-brand);
+  }
+
+  .rating-readonly {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .rating-star-static {
+    display: inline-flex;
+    color: var(--text-3);
+  }
+
+  .rating-star-static.filled {
+    color: var(--color-brand);
   }
 
   .add-folder-wrap {

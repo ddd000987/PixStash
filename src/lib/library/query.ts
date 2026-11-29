@@ -21,10 +21,14 @@ export type View =
 
 export type TriFilter = 'any' | 'only' | 'exclude';
 export type DeletedFilter = 'any' | 'only' | 'hide';
+/** 0 = not rated, 1–5 = star rating. */
+export type RatingFilter = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface Filters {
   /** Empty means all kinds. */
   kinds: ItemKind[];
+  /** Empty means all ratings. 0 = not rated. */
+  ratings: RatingFilter[];
   /** All selected tags must match. */
   tags: string[];
   authorId: string | null;
@@ -36,6 +40,7 @@ export interface Filters {
 
 export const DEFAULT_FILTERS: Filters = {
   kinds: [],
+  ratings: [],
   tags: [],
   authorId: null,
   ai: 'any',
@@ -152,6 +157,15 @@ export function queryItems(
     else if (k === 'ugoira') kindMask |= 8;
   }
 
+  // Bitmask for ratings: bit r for rating r (0 = not rated, 1..5 = stars)
+  let ratingMask = 0;
+  const reqRatings = filters.ratings;
+  if (reqRatings) {
+    for (let i = 0; i < reqRatings.length; i++) {
+      ratingMask |= 1 << reqRatings[i]!;
+    }
+  }
+
   const reqTags = filters.tags;
   const reqTagCount = reqTags.length;
   const authorId = filters.authorId;
@@ -229,6 +243,12 @@ export function queryItems(
         const isGone = item.goneAt !== undefined;
         if (deletedFilter === 'only' ? !isGone : isGone) continue;
       }
+    }
+
+    // Rating filter
+    if (ratingMask !== 0) {
+      const r = item.rating ?? 0;
+      if ((ratingMask & (1 << r)) === 0) continue;
     }
 
     // Tag filter (all must match)
@@ -372,6 +392,7 @@ export function collectAuthors(items: readonly Item[]): AuthorCount[] {
 export function hasActiveFilters(filters: Filters): boolean {
   return (
     filters.kinds.length > 0 ||
+    (filters.ratings?.length ?? 0) > 0 ||
     filters.tags.length > 0 ||
     filters.authorId !== null ||
     filters.ai !== 'any' ||

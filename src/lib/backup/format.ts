@@ -1,4 +1,5 @@
 import {
+  isRating,
   itemKey,
   UNSORTED_FOLDER_ID,
   type Category,
@@ -45,7 +46,8 @@ function isIllustType(value: unknown): value is IllustType {
 
 /**
  * Migrate a raw export object from an older version to EXPORT_VERSION.
- * Identity for v1; later versions plug in migration steps here.
+ * Identity for v1 -> v2 (v1 files simply have no `rating` field on items);
+ * later versions plug in migration steps here.
  */
 function migrate(raw: Record<string, unknown>): Record<string, unknown> {
   return raw;
@@ -123,6 +125,7 @@ function parseItem(raw: unknown): Item | null {
   const optionalNeedsRefresh =
     typeof raw.needsRefresh === 'boolean' ? raw.needsRefresh : undefined;
   const optionalGoneAt = isFiniteNumber(raw.goneAt) ? raw.goneAt : undefined;
+  const optionalRating = isRating(raw.rating) ? raw.rating : undefined;
 
   if (raw.type === 'user') {
     const match = USER_KEY_RE.exec(raw.key);
@@ -141,6 +144,7 @@ function parseItem(raw: unknown): Item | null {
     if (optionalNeedsRefresh !== undefined) {
       item.needsRefresh = optionalNeedsRefresh;
     }
+    if (optionalRating !== undefined) item.rating = optionalRating;
     return item;
   }
 
@@ -164,6 +168,7 @@ function parseItem(raw: unknown): Item | null {
     if (optionalGoneAt !== undefined) {
       item.goneAt = optionalGoneAt;
     }
+    if (optionalRating !== undefined) item.rating = optionalRating;
     return item;
   }
 
@@ -198,6 +203,7 @@ function parseItem(raw: unknown): Item | null {
     if (optionalGoneAt !== undefined) {
       item.goneAt = optionalGoneAt;
     }
+    if (optionalRating !== undefined) item.rating = optionalRating;
     return item;
   }
 

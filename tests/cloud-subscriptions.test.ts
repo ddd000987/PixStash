@@ -8,7 +8,7 @@ import {
   SALT_BYTES,
   toBufferSource,
 } from '../src/lib/backup/crypto';
-import { EXPORT_FORMAT, EXPORT_VERSION, type ExportFileV1 } from '../src/lib/backup/types';
+import { EXPORT_FORMAT, EXPORT_VERSION, type ExportFile } from '../src/lib/backup/types';
 import type { DriveFileRef, FetchPublicFileResult } from '../src/lib/cloud/drive';
 import {
   addFromSubscriptions,
@@ -44,7 +44,7 @@ function makeWork(id: string, note?: string): WorkItem {
   };
 }
 
-function makeFolderExport(name: string, items: WorkItem[]): ExportFileV1 {
+function makeFolderExport(name: string, items: WorkItem[]): ExportFile {
   const folder: Folder = {
     id: 'remote-f1',
     name,
@@ -68,7 +68,7 @@ function makeFolderExport(name: string, items: WorkItem[]): ExportFileV1 {
   };
 }
 
-function makeCategoryExport(name: string, items: WorkItem[]): ExportFileV1 {
+function makeCategoryExport(name: string, items: WorkItem[]): ExportFile {
   return {
     format: EXPORT_FORMAT,
     version: EXPORT_VERSION,
@@ -278,7 +278,7 @@ describe('addFromSubscriptions', () => {
       createdAt: 1000,
     });
     // Own item in Unsorted
-    await db.items.add(makeWork('1', 'my own note'));
+    await db.items.add({ ...makeWork('1', 'my own note'), rating: 4 });
     await db.folderItems.add({
       folderId: UNSORTED_FOLDER_ID,
       itemKey: 'work:1',
@@ -294,6 +294,7 @@ describe('addFromSubscriptions', () => {
         data: makeFolderExport('First', [
           {
             ...makeWork('2', 'publisher note'),
+            rating: 5,
             snapshot: { ...makeWork('2').snapshot, title: 'From First' },
           },
         ]),
@@ -341,9 +342,10 @@ describe('addFromSubscriptions', () => {
       addedKeys: ['work:2', 'work:3'],
     });
 
-    // Own item kept its note and was dropped from Unsorted.
+    // Own item kept its note and rating and was dropped from Unsorted.
     const own1 = await db.items.get('work:1');
     expect(own1?.note).toBe('my own note');
+    expect(own1?.rating).toBe(4);
     expect(await db.folderItems.get([UNSORTED_FOLDER_ID, 'work:1'])).toBeUndefined();
     expect(await db.folderItems.get(['my-folder', 'work:1'])).toEqual({
       folderId: 'my-folder',
@@ -351,11 +353,13 @@ describe('addFromSubscriptions', () => {
       addedAt: 5000,
     });
 
-    // work:2 came from sub-a (order 0), without note, with addedAt = 5000.
+    // work:2 came from sub-a (order 0), without note or rating, with addedAt = 5000.
     const copied2 = await db.items.get('work:2');
     expect(copied2?.type === 'work' && copied2.snapshot.title).toBe('From First');
     expect(copied2?.note).toBeUndefined();
     expect('note' in copied2!).toBe(false);
+    expect(copied2?.rating).toBeUndefined();
+    expect('rating' in copied2!).toBe(false);
     expect(copied2?.addedAt).toBe(5000);
 
     // work:3 came from sub-b, without note.

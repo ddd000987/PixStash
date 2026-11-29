@@ -6,7 +6,7 @@ import {
   isEncrypted,
   toBufferSource,
 } from '../backup/crypto';
-import type { ExportFileV1 } from '../backup/types';
+import type { ExportFile } from '../backup/types';
 import { readBackupFile } from '../backup/zip';
 import type { PixStashDB } from '../db';
 import type { OkResult, SubscribeResult } from '../messages';
@@ -39,7 +39,7 @@ async function sha256HexBytes(buffer: ArrayBuffer): Promise<string> {
   ).join('');
 }
 
-function partNameFromFile(kind: PartKind, file: ExportFileV1): string {
+function partNameFromFile(kind: PartKind, file: ExportFile): string {
   if (kind === 'category') {
     return file.categories[0]?.name ?? '';
   }
@@ -273,6 +273,7 @@ export async function addFromSubscriptions(
             if (missingSet.has(item.key) && !found.has(item.key)) {
               const copy: Item = { ...item, addedAt: now };
               delete copy.note;
+              delete copy.rating;
               found.set(item.key, copy);
             }
           }

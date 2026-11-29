@@ -1179,4 +1179,105 @@ describe('syncLibrary', () => {
     expect(syncedSub?.status).toBe('pending');
     expect(syncedSub?.encryption).toEqual({ salt: 'c2FsdA==', key: 'a2V5' });
   });
+
+  it('accepts publications with or without boolean includeRatings and rejects non-boolean includeRatings', () => {
+    const raw = JSON.stringify({
+      format: EXPORT_FORMAT,
+      version: EXPORT_VERSION,
+      exportedAt: '2026-11-26T00:00:00.000Z',
+      scope: { type: 'all' },
+      categories: [],
+      folders: [],
+      items: [],
+      folderItems: [],
+      cloud: {
+        publications: [
+          {
+            id: 'p-without',
+            kind: 'folder',
+            sourceId: 'f1',
+            name: 'Legacy',
+            includeNotes: false,
+            publishedAt: 100,
+            updatedAt: 200,
+            contentHash: 'h1',
+          },
+          {
+            id: 'p-true',
+            kind: 'folder',
+            sourceId: 'f2',
+            name: 'WithRatings',
+            includeNotes: true,
+            includeRatings: true,
+            publishedAt: 100,
+            updatedAt: 200,
+            contentHash: 'h2',
+          },
+          {
+            id: 'p-false',
+            kind: 'folder',
+            sourceId: 'f3',
+            name: 'NoRatings',
+            includeNotes: false,
+            includeRatings: false,
+            publishedAt: 100,
+            updatedAt: 200,
+            contentHash: 'h3',
+          },
+          {
+            id: 'p-bad',
+            kind: 'folder',
+            sourceId: 'f4',
+            name: 'BadRatings',
+            includeNotes: false,
+            includeRatings: 'yes',
+            publishedAt: 100,
+            updatedAt: 200,
+            contentHash: 'h4',
+          },
+        ],
+        subscriptions: [],
+      },
+    });
+
+    const parsed = parseRemote(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.content.publications).toEqual([
+      {
+        id: 'p-without',
+        kind: 'folder',
+        sourceId: 'f1',
+        name: 'Legacy',
+        includeNotes: false,
+        publishedAt: 100,
+        updatedAt: 200,
+        contentHash: 'h1',
+      },
+      {
+        id: 'p-true',
+        kind: 'folder',
+        sourceId: 'f2',
+        name: 'WithRatings',
+        includeNotes: true,
+        includeRatings: true,
+        publishedAt: 100,
+        updatedAt: 200,
+        contentHash: 'h2',
+      },
+      {
+        id: 'p-false',
+        kind: 'folder',
+        sourceId: 'f3',
+        name: 'NoRatings',
+        includeNotes: false,
+        includeRatings: false,
+        publishedAt: 100,
+        updatedAt: 200,
+        contentHash: 'h3',
+      },
+    ]);
+    expect('includeRatings' in parsed.content.publications[0]!).toBe(false);
+  });
 });

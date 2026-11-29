@@ -16,6 +16,8 @@ import {
   type Category,
   type Folder,
   type FolderItem,
+  type Item,
+  type Rating,
 } from './types';
 
 const MAX_STASH_STATE_IDS = 500;
@@ -194,6 +196,7 @@ export async function getItemState(
     ok: true,
     exists: true,
     folderIds: memberships.map((m) => m.folderId),
+    ...(existing.rating !== undefined ? { rating: existing.rating } : {}),
   };
 }
 
@@ -810,5 +813,40 @@ export async function updateNote(
     }
 
     return { ok: true };
+  });
+}
+
+export async function setRating(
+  database: PixStashDB,
+  keys: string[],
+  rating: Rating | null,
+): Promise<{ changed: number }> {
+  const uniqueKeys = [...new Set(keys)];
+  if (uniqueKeys.length === 0) {
+    return { changed: 0 };
+  }
+
+  return database.transaction('rw', database.items, async () => {
+    const existing = await database.items.bulkGet(uniqueKeys);
+    const toPut: Item[] = [];
+
+    for (const item of existing) {
+      if (!item) continue;
+      if (rating === null) {
+        if (item.rating !== undefined) {
+          const next = { ...item };
+          delete next.rating;
+          toPut.push(next);
+        }
+      } else if (item.rating !== rating) {
+        toPut.push({ ...item, rating });
+      }
+    }
+
+    if (toPut.length > 0) {
+      await database.items.bulkPut(toPut);
+    }
+
+    return { changed: toPut.length };
   });
 }

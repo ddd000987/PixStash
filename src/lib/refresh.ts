@@ -156,7 +156,10 @@ export async function refreshItem(
       return { ok: false, error: 'notFound' };
     }
 
-    const noteProp = current.note !== undefined ? { note: current.note } : {};
+    const noteProp = {
+      ...(current.note !== undefined ? { note: current.note } : {}),
+      ...(current.rating !== undefined ? { rating: current.rating } : {}),
+    };
     let updated: Item;
 
     if (current.type === 'user') {

@@ -61,6 +61,7 @@ export async function stashItem(
             ...item,
             addedAt: existing.addedAt,
             ...(existing.note !== undefined ? { note: existing.note } : {}),
+            ...(existing.rating !== undefined ? { rating: existing.rating } : {}),
           } as Item;
           delete updated.needsRefresh;
           delete updated.goneAt;

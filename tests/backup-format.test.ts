@@ -508,4 +508,110 @@ describe('parseExportFile', () => {
     expect(byKey.get('user:1')?.goneAt).toBeUndefined();
     expect('goneAt' in (byKey.get('user:1') ?? {})).toBe(false);
   });
+
+  it('keeps valid ratings 1-5 on all item types and drops invalid ratings while keeping records valid', () => {
+    const raw = validBase({
+      items: [
+        {
+          key: 'user:1',
+          type: 'user',
+          pixivId: '1',
+          addedAt: 1000,
+          rating: 1,
+          snapshot: { name: 'U1' },
+        },
+        {
+          key: 'work:2',
+          type: 'work',
+          pixivId: '2',
+          addedAt: 1001,
+          rating: 5,
+          snapshot: { title: 'W2', userId: '1', userName: 'U1', tags: [] },
+        },
+        {
+          key: 'image:2:0',
+          type: 'image',
+          pixivId: '2',
+          page: 0,
+          addedAt: 1002,
+          rating: 3,
+          snapshot: { title: 'W2', userId: '1', userName: 'U1', tags: [] },
+        },
+        {
+          key: 'work:3',
+          type: 'work',
+          pixivId: '3',
+          addedAt: 1003,
+          rating: 0,
+          snapshot: { title: 'Zero', userId: '1', userName: 'U1', tags: [] },
+        },
+        {
+          key: 'work:4',
+          type: 'work',
+          pixivId: '4',
+          addedAt: 1004,
+          rating: 6,
+          snapshot: { title: 'Six', userId: '1', userName: 'U1', tags: [] },
+        },
+        {
+          key: 'work:5',
+          type: 'work',
+          pixivId: '5',
+          addedAt: 1005,
+          rating: 2.5,
+          snapshot: { title: 'Float', userId: '1', userName: 'U1', tags: [] },
+        },
+        {
+          key: 'work:6',
+          type: 'work',
+          pixivId: '6',
+          addedAt: 1006,
+          rating: '3',
+          snapshot: { title: 'String', userId: '1', userName: 'U1', tags: [] },
+        },
+      ],
+    });
+
+    const res = parseExportFile(raw);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.data.invalid).toBe(0);
+    expect(res.data.file.items).toHaveLength(7);
+    const byKey = new Map(res.data.file.items.map((i) => [i.key, i]));
+    expect(byKey.get('user:1')?.rating).toBe(1);
+    expect(byKey.get('work:2')?.rating).toBe(5);
+    expect(byKey.get('image:2:0')?.rating).toBe(3);
+
+    for (const key of ['work:3', 'work:4', 'work:5', 'work:6']) {
+      const item = byKey.get(key);
+      expect(item).toBeDefined();
+      expect(item?.rating).toBeUndefined();
+      expect('rating' in item!).toBe(false);
+    }
+  });
+
+  it('still parses version 1 export files and outputs current EXPORT_VERSION (2)', () => {
+    expect(EXPORT_VERSION).toBe(2);
+    const raw = validBase({
+      version: 1,
+      items: [
+        {
+          key: 'work:10',
+          type: 'work',
+          pixivId: '10',
+          addedAt: 1000,
+          snapshot: { title: 'Legacy', userId: '1', userName: 'A', tags: [] },
+        },
+      ],
+    });
+
+    const res = parseExportFile(raw);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.data.file.version).toBe(2);
+    expect(res.data.file.items).toHaveLength(1);
+    expect('rating' in res.data.file.items[0]!).toBe(false);
+  });
 });

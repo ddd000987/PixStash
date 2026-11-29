@@ -68,6 +68,7 @@ import {
   renameCategory,
   renameFolder,
   reorderCategories,
+  setRating,
   updateMemberships,
   updateNote,
 } from '../lib/repo';
@@ -80,6 +81,7 @@ import {
 } from '../lib/settings';
 import { stashItem } from '../lib/stash';
 import { createThumbCache } from '../lib/thumbCache';
+import { isRating } from '../lib/types';
 
 const PXIMG_REFERER_RULE_ID = 1;
 const PIXIV_REFERER_RULE_ID = 2;
@@ -642,6 +644,16 @@ export default defineBackground(() => {
           }
           return result;
         }
+        case 'setRating': {
+          if (msg.rating !== null && !isRating(msg.rating)) {
+            return { ok: false, error: 'invalidRating' };
+          }
+          const result = await setRating(db, msg.keys, msg.rating);
+          if (result.changed > 0) {
+            void broadcastDbChanged(msg.keys);
+          }
+          return { ok: true, changed: result.changed };
+        }
         case 'refreshItem': {
           await settingsReady;
           const result = await refreshItem(db, msg.key, {
@@ -725,6 +737,7 @@ export default defineBackground(() => {
                 kind: msg.kind,
                 sourceId: msg.sourceId,
                 includeNotes: msg.includeNotes,
+                includeRatings: msg.includeRatings,
                 ...(msg.password !== undefined
                   ? { password: msg.password }
                   : {}),

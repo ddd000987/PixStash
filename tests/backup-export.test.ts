@@ -112,6 +112,7 @@ describe('buildExport', () => {
   it('exports all records in deterministic order', async () => {
     const file = await buildExport(db, { type: 'all' }, fixedNow);
     expect(file.format).toBe(EXPORT_FORMAT);
+    expect(file.version).toBe(2);
     expect(file.version).toBe(EXPORT_VERSION);
     expect(file.exportedAt).toBe('2026-11-26T08:05:00.000Z');
     expect(file.scope).toEqual({ type: 'all' });

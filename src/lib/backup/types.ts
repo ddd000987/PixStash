@@ -20,7 +20,7 @@
 import type { Category, Folder, FolderItem, Item } from '../types';
 
 export const EXPORT_FORMAT = 'pixstash';
-export const EXPORT_VERSION = 1;
+export const EXPORT_VERSION = 2;
 
 /** JSON file name inside the zip. */
 export const ZIP_JSON_NAME = 'pixstash.json';
@@ -55,7 +55,19 @@ export interface ExportFileV1 {
   folderItems: FolderItem[];
 }
 
-export type ExportFile = ExportFileV1;
+export interface ExportFileV2 {
+  format: typeof EXPORT_FORMAT;
+  version: 2;
+  /** ISO 8601 */
+  exportedAt: string;
+  scope: ExportScope;
+  categories: Category[];
+  folders: Folder[];
+  items: Item[];
+  folderItems: FolderItem[];
+}
+
+export type ExportFile = ExportFileV2;
 
 export interface ThumbEntry {
   blob: Blob;

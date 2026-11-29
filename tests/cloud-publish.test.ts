@@ -169,6 +169,79 @@ describe('buildPartFile and partContentHash', () => {
 
     expect(await buildPartFile(db, 'folder', 'missing', false, new Date())).toBeNull();
   });
+
+  it('strips item ratings unless includeRatings is true and preserves choice on update', async () => {
+    await db.folders.add({
+      id: 'f1',
+      name: 'Rated',
+      categoryId: null,
+      order: 1,
+      createdAt: 1000,
+    });
+    await db.items.add({ ...makeWork('1', 'a note'), rating: 5 });
+    await db.folderItems.add({ folderId: 'f1', itemKey: 'work:1', addedAt: 1000 });
+
+    const withoutRatings = await buildPartFile(
+      db,
+      'folder',
+      'f1',
+      false,
+      new Date(1000),
+      false,
+    );
+    expect(withoutRatings!.items[0]!.rating).toBeUndefined();
+    expect('rating' in withoutRatings!.items[0]!).toBe(false);
+
+    const withRatings = await buildPartFile(
+      db,
+      'folder',
+      'f1',
+      false,
+      new Date(1000),
+      true,
+    );
+    expect(withRatings!.items[0]!.rating).toBe(5);
+    expect('note' in withRatings!.items[0]!).toBe(false);
+
+    // Publish with includeRatings: true -> uploaded JSON has rating and stored pub records it
+    const pubRes = await publishPart(
+      { db, drive, now: () => 1000 },
+      { kind: 'folder', sourceId: 'f1', includeNotes: false, includeRatings: true },
+    );
+    expect(pubRes.ok).toBe(true);
+    if (!pubRes.ok) return;
+    expect(pubRes.publication.includeRatings).toBe(true);
+    const uploaded1 = JSON.parse(
+      drive.files.get(pubRes.publication.id)!.content as string,
+    );
+    expect(uploaded1.items[0].rating).toBe(5);
+
+    // Change rating -> updatePublication uses stored includeRatings: true and uploads new rating
+    await db.items.update('work:1', { rating: 2 });
+    const upd = await updatePublication(
+      { db, drive, now: () => 2000 },
+      pubRes.publication.id,
+    );
+    expect(upd).toEqual({ ok: true, changed: true });
+    const uploaded2 = JSON.parse(
+      drive.files.get(pubRes.publication.id)!.content as string,
+    );
+    expect(uploaded2.items[0].rating).toBe(2);
+
+    // Legacy publication without includeRatings defaults to false and strips rating on update
+    await db.publications.update(pubRes.publication.id, {
+      includeRatings: undefined,
+    });
+    const updLegacy = await updatePublication(
+      { db, drive, now: () => 3000 },
+      pubRes.publication.id,
+    );
+    expect(updLegacy).toEqual({ ok: true, changed: true });
+    const uploaded3 = JSON.parse(
+      drive.files.get(pubRes.publication.id)!.content as string,
+    );
+    expect('rating' in uploaded3.items[0]).toBe(false);
+  });
 });
 
 describe('publishPart, updatePublication, unpublish, updateChangedPublications', () => {

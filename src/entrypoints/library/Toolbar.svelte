@@ -8,12 +8,17 @@
     hasActiveFilters,
     type DeletedFilter,
     type ItemKind,
+    type RatingFilter,
     type Sort,
     type TriFilter,
   } from '../../lib/library/query';
   import { hasSignIn } from '../../lib/cloud/auth';
   import { getSyncStatus, onSyncStatusChanged } from '../../lib/cloud/status';
-  import { UNSORTED_FOLDER_ID, type Folder } from '../../lib/types';
+  import {
+    UNSORTED_FOLDER_ID,
+    type Folder,
+    type Rating,
+  } from '../../lib/types';
   import { runCloudSync } from './cloudSync';
   import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
@@ -63,6 +68,8 @@
   }
 
   const KINDS: ItemKind[] = ['user', 'work', 'image', 'ugoira'];
+  const RATING_FILTERS: readonly RatingFilter[] = [0, 1, 2, 3, 4, 5];
+  const RATING_MENU_STARS: readonly Rating[] = [5, 4, 3, 2, 1];
 
   // Debounced search text
   let searchDraft = $state('');
@@ -91,6 +98,14 @@
       ? cur.filter((k) => k !== kind)
       : [...cur, kind];
     app.filters = { ...app.filters, kinds: next };
+  }
+
+  function toggleRating(rating: RatingFilter) {
+    const cur = app.filters.ratings;
+    const next = cur.includes(rating)
+      ? cur.filter((r) => r !== rating)
+      : [...cur, rating];
+    app.filters = { ...app.filters, ratings: next };
   }
 
   // Tag suggestions dropdown
@@ -163,6 +178,8 @@
 
   // Selection bar actions
   let addFolderMenuOpen = $state(false);
+  let rateMenuOpen = $state(false);
+  let rateBtnEl = $state<HTMLButtonElement | null>(null);
   let batchRefreshing = $state(false);
 
   const groupedFolders = $derived.by(() => {
@@ -354,6 +371,27 @@
     }
   }
 
+  async function rateSelected(rating: Rating | null) {
+    rateMenuOpen = false;
+    const keys = [...app.selection.selected].filter((k) => app.isOwnItem(k));
+    if (keys.length === 0) return;
+    const res = await app.runRequest({
+      type: 'setRating',
+      keys,
+      rating,
+    });
+    if (res) {
+      app.pushToast(
+        rating === null
+          ? app.tr('selection.ratingCleared', { count: keys.length })
+          : app.tr('selection.rated', {
+              count: keys.length,
+              rating: app.tr(`rating.n${rating}`),
+            }),
+      );
+    }
+  }
+
   async function toggleBlurR18() {
     await app.updateSettings({ blurR18: !app.settings.blurR18 });
   }
@@ -364,6 +402,13 @@
     tagDropdownOpen = false;
     authorDropdownOpen = false;
     addFolderMenuOpen = false;
+    rateMenuOpen = false;
+  }}
+  onkeydown={(ev) => {
+    if (ev.key === 'Escape') {
+      addFolderMenuOpen = false;
+      rateMenuOpen = false;
+    }
   }}
 />
 
@@ -450,6 +495,34 @@
         </button>
       {/each}
     </div>
+
+    {#if !isArchiveView}
+      <div
+        class="kind-chips rating-chips"
+        role="group"
+        aria-label={app.tr('toolbar.rating.filter')}
+      >
+        {#each RATING_FILTERS as rating (rating)}
+          {@const label =
+            rating === 0
+              ? app.tr('rating.notRated')
+              : app.tr('rating.short', { count: rating })}
+          {@const fullName =
+            rating === 0 ? undefined : app.tr(`rating.n${rating}`)}
+          <button
+            type="button"
+            class="kind-chip"
+            class:rating-star-chip={rating !== 0}
+            aria-pressed={app.filters.ratings.includes(rating)}
+            aria-label={fullName}
+            title={fullName}
+            onclick={() => toggleRating(rating)}
+          >
+            {label}
+          </button>
+        {/each}
+      </div>
+    {/if}
 
     <select
       class="select select-sm"
@@ -682,7 +755,10 @@
             type="button"
             class="btn btn-sm btn-primary"
             aria-expanded={addFolderMenuOpen}
-            onclick={() => (addFolderMenuOpen = !addFolderMenuOpen)}
+            onclick={() => {
+              addFolderMenuOpen = !addFolderMenuOpen;
+              if (addFolderMenuOpen) rateMenuOpen = false;
+            }}
           >
             <Icon name="folderPlus" />
             {app.tr('selection.addToFolder')}
@@ -709,6 +785,62 @@
         </div>
 
         {#if !selectionReadOnly}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div
+            class="dropdown-wrap"
+            onclick={(ev) => ev.stopPropagation()}
+            onkeydown={(ev) => {
+              if (ev.key === 'Escape' && rateMenuOpen) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                rateMenuOpen = false;
+                rateBtnEl?.focus();
+              }
+            }}
+          >
+            <button
+              bind:this={rateBtnEl}
+              type="button"
+              class="btn btn-sm sel-btn"
+              aria-haspopup="menu"
+              aria-expanded={rateMenuOpen}
+              onclick={() => {
+                rateMenuOpen = !rateMenuOpen;
+                if (rateMenuOpen) addFolderMenuOpen = false;
+              }}
+            >
+              <Icon name="star" />
+              {app.tr('selection.rate')}
+              <Icon name="chevronDown" size={14} />
+            </button>
+            {#if rateMenuOpen}
+              <div class="menu rate-dropdown" role="menu">
+                {#each RATING_MENU_STARS as star (star)}
+                  <button
+                    type="button"
+                    class="menu-item"
+                    role="menuitem"
+                    onclick={() => void rateSelected(star)}
+                  >
+                    <span class="menu-label">{app.tr(`rating.n${star}`)}</span>
+                    <span class="menu-item-meta" aria-hidden="true">
+                      {app.tr('rating.short', { count: star })}
+                    </span>
+                  </button>
+                {/each}
+                <div class="menu-sep" role="separator"></div>
+                <button
+                  type="button"
+                  class="menu-item"
+                  role="menuitem"
+                  onclick={() => void rateSelected(null)}
+                >
+                  <span class="menu-label">{app.tr('rating.clear')}</span>
+                </button>
+              </div>
+            {/if}
+          </div>
+
           {#if app.view.kind === 'folder' && app.view.id !== UNSORTED_FOLDER_ID}
             <button
               type="button"
@@ -866,6 +998,15 @@
     color: var(--color-on-brand);
   }
 
+  .rating-chips {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .rating-star-chip {
+    padding: 0 10px;
+  }
+
   .combo {
     position: relative;
   }
@@ -946,5 +1087,18 @@
     top: 100%;
     margin-top: 4px;
     min-width: 220px;
+  }
+
+  .rate-dropdown {
+    left: 0;
+    top: 100%;
+    margin-top: 4px;
+    min-width: 168px;
+  }
+
+  .menu-sep {
+    height: 1px;
+    margin: 4px 8px;
+    background: var(--border);
   }
 </style>

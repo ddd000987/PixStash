@@ -11,6 +11,7 @@
 
   let phase = $state<Phase>('confirm');
   let includeNotes = $state(false);
+  let includeRatings = $state(false);
   let protectWithPassword = $state(false);
   let password = $state('');
   let confirmPassword = $state('');
@@ -58,6 +59,7 @@
 
     phase = 'confirm';
     includeNotes = false;
+    includeRatings = false;
     protectWithPassword = false;
     password = '';
     confirmPassword = '';
@@ -105,6 +107,7 @@
         kind: state.kind,
         sourceId: state.sourceId,
         includeNotes,
+        includeRatings,
         ...(protectWithPassword ? { password } : {}),
       });
 
@@ -186,6 +189,15 @@
             disabled={busy}
           />
           <span>{app.tr('publish.includeNotes')}</span>
+        </label>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            bind:checked={includeRatings}
+            disabled={busy}
+          />
+          <span>{app.tr('publish.includeRatings')}</span>
         </label>
 
         <div class="password-section">

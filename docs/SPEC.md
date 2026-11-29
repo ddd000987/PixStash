@@ -80,6 +80,7 @@ interface Item {
   note?: string
   needsRefresh?: boolean   // partial snapshot
   goneAt?: number          // works / images only: when PixStash found the work gone from Pixiv (7.1)
+  rating?: 1 | 2 | 3 | 4 | 5 // stars (7.2); absent = not rated
 }
 
 interface WorkSnapshot {
@@ -247,15 +248,17 @@ All three stash buttons (6.7–6.9) share one press gesture. Right-click on them
 **Layout**
 
 - The menu is centred on the press point, moved inwards just enough to fit in the viewport (8 px margin); when the viewport is too small, it is centred in the viewport.
-- Dead zone in the centre (radius 30 px), inner ring (30–95 px), outer ring (99–175 px).
+- Dead zone in the centre (radius 30 px), inner ring (30–95 px), outer ring (99–175 px), rating ring (179–235 px). The viewport fit uses the rating ring's radius.
 - Inner ring, evenly divided, clockwise from the bottom: **More…** (at the bottom), **Remove from library** (disabled when the current target is not stashed), **No category**, then the categories in their order. At most 8 category slices including No category; further categories are reached through More…. A category slice that holds the current target shows a dot.
 - Moving onto a category slice expands its outer arc at once: its folders in their order (for No category: Unsorted first, then the uncategorized folders), then **+ New**. Cells are 28° wide and centred on the category's direction. At most 10 cells: with more than 9 folders, the first 8 folders, **+ New** and **More…**. Folders the current target is in show a check.
+- While a folder cell is highlighted, its rating arc is shown beyond it: five cells (1★ to 5★, clockwise), each 16° wide, centred on the folder cell's direction. Cells up to the current target's rating are drawn filled. **+ New** and **More…** cells have no rating arc.
 - Labels longer than the cell are cut with an ellipsis; a caption next to the menu shows the current target and the full name of the highlighted entry. With more than one target the caption says that the wheel switches it.
 
 **Selection**
 
 - The highlighted entry follows the pointer's direction from the centre and its distance: dead zone = none; inner ring = that slice; beyond the inner ring = a cell of the expanded arc. Distance past the outer ring still counts, so a quick flick works.
 - Once the pointer is beyond the inner ring, the expanded category stays until the pointer comes back into the inner ring. A flick straight out through a category slice expands it and picks the cell in the same direction.
+- Beyond the outer ring (more than 175 px) the folder cell in that direction is locked and its rating arc is used: the highlight is the rating cell in the pointer's direction. The locked folder stays until the pointer comes back within the outer ring. A flick straight out through a folder cell picks the rating in the same direction; to save without a rating, release on the folder cell itself.
 - Nothing is highlighted until the pointer has moved 8 px since the menu opened (the centre may have been moved inwards, so the pointer may start over an entry).
 
 **Release**
@@ -263,6 +266,7 @@ All three stash buttons (6.7–6.9) share one press gesture. Right-click on them
 | Released on | Result |
 |---|---|
 | A folder cell | Toggles that folder for the current target, with the picker's rules (6.3, Unsorted is exclusive): not stashed → stashed into that folder; not a member → added; a member → removed (an item that leaves its last folder goes back to Unsorted; Unsorted itself cannot be unchecked) |
+| A rating cell | Puts the current target in that folder without ever removing it (not stashed → stashed into it; not a member → added; a member → unchanged), then sets its rating. The toast names the folder and the rating; Undo restores both the folders and the previous rating |
 | **+ New** | A small name box opens next to the menu; `Enter` creates the folder in that category and adds the target to it, `Esc` cancels |
 | A category's **More…** | The folder picker, filtered to that category |
 | Inner **More…** | The folder picker with the menu's targets, starting on the current target |
@@ -279,7 +283,7 @@ Opened from the extension toolbar icon (`library.html`).
 
 - **Sidebar**: All, Unsorted, Users, Works (ugoira works included), Images (single stashed pages), then categories → folders tree, then "No category" folders. Drag to reorder folders and categories, drag folders between categories.
 - **Main grid**: thumbnail cards, virtualized, under a heading with the current view's name and item count. Card shows thumb, title, author, the page count of a multi-page work (image items show no page number), a centred play mark for ugoira, AI / R-18 badges. Click shows the item in the detail panel (it does not select); double-click (or middle-click) opens it on Pixiv; image items open the work.
-- **Filters**: type (user / work / image / ugoira), tags, author, AI, R-18, text search on title / author / tags. Sort by added time, created time.
+- **Filters**: type (user / work / image / ugoira), rating (7.2), tags, author, AI, R-18, text search on title / author / tags. Sort by added time, created time.
 - **Selection**: multi-select with Ctrl/Cmd-click, Shift-click, marquee on empty space, or a "Select" mode toggle in the toolbar where a plain click toggles selection, then add to folder, remove from folder, delete.
 - **Drag and drop** items onto sidebar folders to add membership (`Alt` to move instead of add).
 - **R-18 blur** toggle in the toolbar, remembered.
@@ -311,6 +315,17 @@ A stashed work or image keeps its snapshot after the work is deleted (or made un
 - **Library**: work and image cards show a "Deleted" badge; the detail panel shows "Found deleted on {date}". A "Deleted" filter (Any / Only deleted / Hide deleted) sits with the AI and R-18 filters (not in the Pixiv bookmarks view, which has its own status filter). Double-click still opens the Pixiv URL.
 - `goneAt` is an ordinary item field: it is exported, imported (8.2 accepts an optional number) and synced (13.4) like `needsRefresh`.
 
+### 7.2 Ratings
+
+Every item (user, work, image) can be rated from 1 to 5 stars. `rating` is an optional item field; absent means not rated. Old data has no ratings and needs no migration.
+
+- **Writing**: only the background writes ratings, with `setRating { keys, rating }` (`rating` an integer 1–5, or `null` to clear). Keys not in the library are skipped; the response says how many items changed. A change broadcasts `dbChanged` and counts as a local change for auto sync.
+- **Detail panel**: a row of five star buttons under the title. Clicking a star sets that rating; clicking the star of the current rating clears it. Hovering previews the rating. Each star has an accessible name ("3 stars") and the row says the current rating to screen readers.
+- **Batch**: the selection toolbar has a "Rate" menu: 1–5 stars and "Clear rating", applied to every selected item, with a toast ("Rated 4 items 3 stars", "Cleared the rating of 4 items").
+- **Rating from Pixiv**: the radial menu has a rating ring after the folder ring (6.10).
+- **Filter**: a row of toggles next to the type filter: "Not rated", 1★, 2★, 3★, 4★, 5★. Several can be on; an item is shown when its rating (or "not rated") is one of them. None on = no rating filter. The row is counted by "Clear filters" and hidden in the Pixiv bookmarks view.
+- **Import, export, sync**: `rating` is exported, imported (8.2 keeps an integer 1–5 and drops anything else) and synced (13.4) like `note`. Publications include ratings only when chosen (13.5).
+
 ## 8. Import and export
 
 There are two units:
@@ -327,7 +342,7 @@ Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing 
 ```json
 {
   "format": "pixstash",
-  "version": 1,
+  "version": 2,
   "exportedAt": "2026-11-25T12:00:00Z",
   "scope": { "type": "all" },
   "categories": [],
@@ -352,6 +367,7 @@ Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing 
 ### 8.2 Validation
 
 - Validate `format` and `version`. Older versions are migrated; newer versions are rejected with a message.
+- **Version history**: 1 = original; 2 = items may have `rating` (7.2). Version 1 files are read as they are (no ratings). Every file is written as version 2, so a PixStash version without ratings rejects it with "newer version" instead of silently dropping the ratings: an old device's sync stops with `newerVersion` and overwrites nothing, an old subscriber keeps its last copy with an error status. Every device has to be updated to keep syncing.
 - Invalid records are dropped and counted in the preview.
 - A file of the wrong unit is rejected with a hint to use the other import.
 
@@ -544,11 +560,11 @@ Modules: `src/lib/cloud/auth.ts` (sign-in, tokens), `driveApi.ts` (signed-in Dri
 Module: `src/lib/cloud/publish.ts`. Records: `Publication` in `src/lib/cloud/types.ts`, Dexie table `publications` (key: Drive file id, index `sourceId`).
 
 - **Entry points**: the ⋯ menu of a category or folder (not Unsorted). Not published: "Publish to cloud" (shown only when the build has sign-in; signed out, it explains that sign-in is needed and opens Settings → Cloud). Published: "Copy link", "Update cloud copy", "Stop publishing". Published categories and folders show a cloud mark in the sidebar.
-- **Publish dialog**: warns that **anyone with the link can see the content, including R-18 works**, and has the option **"Include notes"** (off by default). Publishing needs an explicit click on "Publish". On success the dialog shows the link with a Copy button.
+- **Publish dialog**: warns that **anyone with the link can see the content, including R-18 works**, and has the options **"Include notes"** and **"Include ratings"** (both off by default). Publishing needs an explicit click on "Publish". On success the dialog shows the link with a Copy button.
 - **Publishing** (background, `cloudPublish`):
-  1. Build the part export (scope `category` / `folder`, 8.1) of the source. Without "Include notes", item `note` fields are removed.
+  1. Build the part export (scope `category` / `folder`, 8.1) of the source. Without "Include notes", item `note` fields are removed; without "Include ratings", item `rating` fields are removed.
   2. `createPartFile`: write `{name}.json` (name sanitised: `/\:*?"<>|` and control characters replaced by `_`, at most 100 characters) to `PixStash/Published`, tagged `appProperties: { pixstash: "part" }`, then give it the permission "Anyone with the link: reader". If sharing fails, the file is deleted.
-  3. Store `{ id: fileId, kind, sourceId, name, includeNotes, publishedAt, updatedAt, contentHash }`. A source has at most one publication.
+  3. Store `{ id: fileId, kind, sourceId, name, includeNotes, includeRatings, publishedAt, updatedAt, contentHash }`. `includeRatings` is optional (absent = off, for publications made before ratings); updates keep the stored choice. A source has at most one publication.
 - **Content hash** (`partContentHash`): SHA-256 hex of `stableStringify` of the export without `exportedAt`. It decides whether an update is needed.
 - **Update** (`cloudUpdatePublication`): rebuild the export; when its hash differs, replace the file content (`updateFile`: same file id, so the link never changes) and store the new hash, name and `updatedAt`. A publication whose source no longer exists fails with `sourceDeleted`.
 - **Automatic update**: after every successful library sync (manual or automatic, 13.4), every publication whose source exists and whose hash changed is updated. Errors are recorded in the sync status, never as toasts.
@@ -573,8 +589,8 @@ Subscriptions are **kept apart from the own library**. Subscribed content never 
 - **Updates** (`checkSubscriptions`): when the library page opens, every 30 minutes (`chrome.alarms` `pixstash-subs-check`, created when there is at least one subscription) and from the ⋯ menu "Check for updates". Each subscription is downloaded; when the SHA-256 differs from `contentHash`, the file is parsed and replaces `data` and `name`. Without the Drive read permission, the automatic checks do nothing.
 - **Sidebar**: a "Subscriptions" section below the own folders. A category subscription shows as a group (cloud mark, name, status) with its folders; a folder subscription as one row. Each subscription has a ⋯ menu: "Check for updates", "Copy as my own", "Copy link", "Unsubscribe".
 - **View**: clicking a subscribed folder shows its items in the grid with the usual filters and sort. The view is read-only: no rename, reorder or drop onto it, no delete, remove from folder, refresh or note editing.
-- **Items**: an item whose key is in the own library is shown as the own item. Other items are subscription items: the detail panel shows them read-only, labelled with the subscription name, and shows the publisher's note (when included) labelled as such. Thumbnails of subscription items come straight from Pixiv; they are not cached.
-- **Taking items**: selecting items in a subscription view and choosing "Add to folder", or dragging them onto an own folder, runs `addFromSubscriptions`: own keys only get the membership; other keys are copied from the subscription into the own library (without the publisher's note, `addedAt` = now) and their thumbnails are queued. "Copy as my own" on a subscription opens the category / folder import (8.4) with its data.
+- **Items**: an item whose key is in the own library is shown as the own item. Other items are subscription items: the detail panel shows them read-only, labelled with the subscription name, and shows the publisher's note and rating (when included) labelled as such, read-only. The rating filter uses the rating shown: the own rating for own items, the publisher's for subscription items. Thumbnails of subscription items come straight from Pixiv; they are not cached.
+- **Taking items**: selecting items in a subscription view and choosing "Add to folder", or dragging them onto an own folder, runs `addFromSubscriptions`: own keys only get the membership; other keys are copied from the subscription into the own library (without the publisher's note and rating, `addedAt` = now) and their thumbnails are queued. "Copy as my own" on a subscription opens the category / folder import (8.4) with its data.
 - **Show subscriptions in All and search** (setting, off by default): when on, All, Users, Works and Images also list subscription items whose keys are not in the own library, so search and filters cover them.
 - **Unsubscribe** (`unsubscribe`): after a confirmation, delete the record. The own library is never touched.
 - **Sync**: only the list of subscriptions (`id`, `resourceKey`, `kind`, `name`, `addedAt`, `order`, `encryption`) is part of the synced library content; a subscription added by sync starts as `pending` and is downloaded by the next check, which runs right after such a sync.

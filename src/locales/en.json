@@ -464,5 +464,22 @@
   "import.passwordOpen": "Open",
   "import.error.passwordRequired": "This file is protected with a password.",
   "import.error.wrongPassword": "Wrong password.",
-  "subscribe.passwordPrompt": "This link is protected with a password."
+  "subscribe.passwordPrompt": "This link is protected with a password.",
+  "rating.label": "Rating",
+  "rating.n1": "1 star",
+  "rating.n2": "2 stars",
+  "rating.n3": "3 stars",
+  "rating.n4": "4 stars",
+  "rating.n5": "5 stars",
+  "rating.short": "{count}★",
+  "rating.notRated": "Not rated",
+  "rating.clear": "Clear rating",
+  "rating.current": "Rating: {rating}",
+  "rating.publisher": "Publisher's rating",
+  "toolbar.rating.filter": "Filter by rating",
+  "selection.rate": "Rate",
+  "selection.rated": "Rated {count} items {rating}",
+  "selection.ratingCleared": "Cleared the rating of {count} items",
+  "publish.includeRatings": "Include ratings",
+  "toast.withRating": "{message} · {rating}"
 }

@@ -263,6 +263,27 @@ describe('stashItem', () => {
     expect(stored?.type === 'work' && stored.snapshot.title).toBe('Full Title');
   });
 
+  it('keeps rating when re-stashing an existing item with a full snapshot', async () => {
+    const partial: NewItem = {
+      key: itemKey.work('401'),
+      type: 'work',
+      pixivId: '401',
+      snapshot: partialWorkSnapshot('401', 1000),
+      needsRefresh: true,
+    };
+    await stashItem(db, partial, [UNSORTED_FOLDER_ID], 5000);
+    await db.items.update('work:401', { rating: 4 });
+
+    const full = makeWorkItem('401', { title: 'Full Title' });
+    const res = await stashItem(db, full, [UNSORTED_FOLDER_ID], 9000);
+
+    expect(res.ok).toBe(true);
+    const stored = await db.items.get('work:401');
+    expect(stored?.rating).toBe(4);
+    expect(stored?.needsRefresh).toBeUndefined();
+    expect(stored?.type === 'work' && stored.snapshot.title).toBe('Full Title');
+  });
+
   it('files a new item into Unsorted when stashed with an empty folder list', async () => {
     const res = await stashItem(db, makeWorkItem('500'), [], 5000);
 

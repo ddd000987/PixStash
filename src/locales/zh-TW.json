@@ -464,5 +464,22 @@
   "import.passwordOpen": "開啟",
   "import.error.passwordRequired": "這個檔案有密碼保護。",
   "import.error.wrongPassword": "密碼錯誤。",
-  "subscribe.passwordPrompt": "這個連結有密碼保護。"
+  "subscribe.passwordPrompt": "這個連結有密碼保護。",
+  "rating.label": "評分",
+  "rating.n1": "1 星",
+  "rating.n2": "2 星",
+  "rating.n3": "3 星",
+  "rating.n4": "4 星",
+  "rating.n5": "5 星",
+  "rating.short": "{count}★",
+  "rating.notRated": "未評分",
+  "rating.clear": "清除評分",
+  "rating.current": "評分：{rating}",
+  "rating.publisher": "發布者的評分",
+  "toolbar.rating.filter": "依評分篩選",
+  "selection.rate": "評分",
+  "selection.rated": "已將 {count} 個項目評為 {rating}",
+  "selection.ratingCleared": "已清除 {count} 個項目的評分",
+  "publish.includeRatings": "包含評分",
+  "toast.withRating": "{message} · {rating}"
 }

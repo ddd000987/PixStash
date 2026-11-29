@@ -11,7 +11,7 @@ import type { SyncChoice, SyncResult } from './cloud/sync';
 import type { PartKind, Publication } from './cloud/types';
 import type { WorkPageInfo } from './pixiv/api';
 import type { UgoiraMeta } from './pixiv/ugoira';
-import type { Category, Folder, Item, PixivBookmark } from './types';
+import type { Category, Folder, Item, PixivBookmark, Rating } from './types';
 
 /** `error` is a stable code; `message` is optional free text (e.g. from Pixiv). */
 export type ErrorResult = { ok: false; error: string; message?: string };
@@ -71,7 +71,7 @@ export interface GetItemStateRequest {
 }
 
 export type GetItemStateResult =
-  | { ok: true; exists: boolean; folderIds: string[] }
+  | { ok: true; exists: boolean; folderIds: string[]; rating?: Rating }
   | ErrorResult;
 
 export interface ListFoldersRequest {
@@ -185,6 +185,17 @@ export interface UpdateNoteRequest {
   note: string;
 }
 
+export interface SetRatingRequest {
+  type: 'setRating';
+  keys: string[];
+  /** Integer 1–5, or null to clear. */
+  rating: number | null;
+}
+
+export type SetRatingResult =
+  | { ok: true; changed: number }
+  | { ok: false; error: 'invalidRating' };
+
 export interface RefreshItemRequest {
   type: 'refreshItem';
   key: string;
@@ -295,6 +306,7 @@ export interface CloudPublishRequest {
   kind: PartKind;
   sourceId: string;
   includeNotes: boolean;
+  includeRatings: boolean;
   password?: string;
 }
 
@@ -460,6 +472,7 @@ export interface RequestMap {
     response: BatchMembershipsResult;
   };
   updateNote: { request: UpdateNoteRequest; response: OkResult };
+  setRating: { request: SetRatingRequest; response: SetRatingResult };
   refreshItem: { request: RefreshItemRequest; response: RefreshItemResult };
   refreshItems: { request: RefreshItemsRequest; response: RefreshItemsResult };
   cacheMissingThumbs: {
@@ -571,6 +584,7 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   arrangeFolders: true,
   batchMemberships: true,
   updateNote: true,
+  setRating: true,
   refreshItem: true,
   refreshItems: true,
   cacheMissingThumbs: true,

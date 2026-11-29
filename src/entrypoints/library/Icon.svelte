@@ -4,6 +4,7 @@
     | 'inbox'
     | 'users'
     | 'star'
+    | 'starFilled'
     | 'category'
     | 'categoryDashed'
     | 'categoryPlus'
@@ -72,6 +73,11 @@
     <path d="M11.3 9.8c1.4 0 2.5.9 2.9 2.4" />
   {:else if name === 'star'}
     <path d="M8 2.2 9.8 5.9l4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6L8 2.2Z" />
+  {:else if name === 'starFilled'}
+    <path
+      d="M8 2.2 9.8 5.9l4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6L8 2.2Z"
+      fill="currentColor"
+    />
   {:else if name === 'category' || name === 'categoryDashed'}
     {@const dash = name === 'categoryDashed' ? '2 1.8' : undefined}
     <path d="M8 2.2 14 5.5 8 8.8 2 5.5 8 2.2Z" stroke-dasharray={dash} />

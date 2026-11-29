@@ -365,6 +365,38 @@ describe('queryItems', () => {
     expect(hasActiveFilters({ ...DEFAULT_FILTERS, ai: 'only' })).toBe(true);
     expect(hasActiveFilters({ ...DEFAULT_FILTERS, deleted: 'only' })).toBe(true);
     expect(hasActiveFilters({ ...DEFAULT_FILTERS, deleted: 'hide' })).toBe(true);
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, ratings: [0] })).toBe(true);
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, ratings: [3, 5] })).toBe(true);
+  });
+
+  it('filters by rating (empty, not rated [0], and multiple stars [3, 5])', () => {
+    const unrated: WorkItem = { ...work1 };
+    const rated3: WorkItem = { ...workUgoira, rating: 3 };
+    const rated5: ImageItem = { ...image1, rating: 5 };
+    const rated2: UserItem = { ...user1, rating: 2 };
+    const items: Item[] = [unrated, rated3, rated5, rated2];
+    const f = (ratings: Filters['ratings']): Filters => ({
+      ...DEFAULT_FILTERS,
+      ratings,
+    });
+
+    expect(
+      queryItems(items, index, { kind: 'all' }, f([]), 'addedAsc').map(
+        (i) => i.key,
+      ),
+    ).toEqual([unrated.key, rated3.key, rated5.key, rated2.key]);
+
+    expect(
+      queryItems(items, index, { kind: 'all' }, f([0]), 'addedAsc').map(
+        (i) => i.key,
+      ),
+    ).toEqual([unrated.key]);
+
+    expect(
+      queryItems(items, index, { kind: 'all' }, f([3, 5]), 'addedAsc').map(
+        (i) => i.key,
+      ),
+    ).toEqual([rated3.key, rated5.key]);
   });
 
   it('filters by deleted status (any, only, hide)', () => {

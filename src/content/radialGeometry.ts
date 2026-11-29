@@ -1,8 +1,13 @@
+import type { Rating } from '../lib/types';
+
 export const DEAD_ZONE = 30;
 export const INNER_OUTER = 95;
 export const OUTER_INNER = 99;
 export const OUTER_OUTER = 175;
+export const RATING_INNER = 179;
+export const RATING_OUTER = 235;
 export const CELL_DEG = 28;
+export const RATING_CELL_DEG = 16;
 export const MOVE_THRESHOLD = 8;
 export const MAX_CATEGORY_SLICES = 8;
 export const MAX_OUTER_CELLS = 10;
@@ -47,21 +52,29 @@ export type OuterCell =
   | { kind: 'new' }
   | { kind: 'more' };
 
+export interface LockedFolderCell {
+  sliceIndex: number;
+  cellIndex: number;
+}
+
 export type RadialHighlight =
   | { kind: 'none' }
   | { kind: 'inner'; sliceIndex: number }
-  | { kind: 'outer'; sliceIndex: number; cellIndex: number };
+  | { kind: 'outer'; sliceIndex: number; cellIndex: number }
+  | { kind: 'rating'; sliceIndex: number; cellIndex: number; rating: Rating };
 
 export interface HitTestState {
   center: Point;
   innerSlices: InnerSlice[];
   expandedSliceIndex: number | null;
+  lockedCell: LockedFolderCell | null;
   canRemove: boolean;
 }
 
 export interface HitTestResult {
   highlight: RadialHighlight;
   expandedSliceIndex: number | null;
+  lockedCell: LockedFolderCell | null;
 }
 
 /** Normalizes an angle in degrees to [0, 360). */
@@ -164,6 +177,15 @@ export function outerCellAngles(
   return angles;
 }
 
+/** Center angles (clockwise from 12 o'clock, 1★ to 5★) for a folder's rating arc. */
+export function ratingCellAngles(folderAngle: number): number[] {
+  const angles: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    angles.push(normalizeAngle(folderAngle + (i - 2) * RATING_CELL_DEG));
+  }
+  return angles;
+}
+
 function findInnerSliceIndex(slices: InnerSlice[], angle: number): number {
   const count = slices.length;
   if (count === 0) return -1;
@@ -190,9 +212,67 @@ function findOuterCellIndex(
   return bestIndex;
 }
 
+function findRatingValue(folderAngle: number, angle: number): Rating | null {
+  const angles = ratingCellAngles(folderAngle);
+  let bestIndex = -1;
+  let bestAbs = RATING_CELL_DEG / 2;
+  for (let i = 0; i < angles.length; i++) {
+    const abs = Math.abs(angleDiff(angles[i]!, angle));
+    if (abs <= bestAbs) {
+      bestAbs = abs;
+      bestIndex = i;
+    }
+  }
+  return bestIndex >= 0 ? ((bestIndex + 1) as Rating) : null;
+}
+
+function hitTestCategoryOuter(
+  slice: Extract<InnerSlice, { kind: 'category' }>,
+  angle: number,
+  beyondOuter: boolean,
+): HitTestResult {
+  const cells = buildOuterCells(slice.folders);
+  const cellIndex = findOuterCellIndex(slice.angle, cells.length, angle);
+  if (cellIndex < 0) {
+    return {
+      highlight: { kind: 'none' },
+      expandedSliceIndex: slice.index,
+      lockedCell: null,
+    };
+  }
+  const cell = cells[cellIndex]!;
+  if (beyondOuter && cell.kind === 'folder') {
+    const folderAngle = outerCellAngles(slice.angle, cells.length)[cellIndex]!;
+    const rating = findRatingValue(folderAngle, angle);
+    const lockedCell: LockedFolderCell = {
+      sliceIndex: slice.index,
+      cellIndex,
+    };
+    return {
+      highlight:
+        rating !== null
+          ? {
+              kind: 'rating',
+              sliceIndex: slice.index,
+              cellIndex,
+              rating,
+            }
+          : { kind: 'none' },
+      expandedSliceIndex: slice.index,
+      lockedCell,
+    };
+  }
+  return {
+    highlight: { kind: 'outer', sliceIndex: slice.index, cellIndex },
+    expandedSliceIndex: slice.index,
+    lockedCell: null,
+  };
+}
+
 /**
- * Evaluates which entry is highlighted and which category is expanded for a
- * pointer position, following the radial menu selection rules.
+ * Evaluates which entry is highlighted, which category is expanded, and which
+ * folder cell (if any) is locked for its rating arc, following the radial menu
+ * selection rules.
  */
 export function hitTest(state: HitTestState, point: Point): HitTestResult {
   const dist = Math.hypot(
@@ -200,7 +280,11 @@ export function hitTest(state: HitTestState, point: Point): HitTestResult {
     point.y - state.center.y,
   );
   if (dist < DEAD_ZONE || state.innerSlices.length === 0) {
-    return { highlight: { kind: 'none' }, expandedSliceIndex: null };
+    return {
+      highlight: { kind: 'none' },
+      expandedSliceIndex: null,
+      lockedCell: null,
+    };
   }
 
   const angle = pointAngle(state.center, point);
@@ -209,73 +293,102 @@ export function hitTest(state: HitTestState, point: Point): HitTestResult {
 
   if (dist <= INNER_OUTER) {
     if (!slice) {
-      return { highlight: { kind: 'none' }, expandedSliceIndex: null };
+      return {
+        highlight: { kind: 'none' },
+        expandedSliceIndex: null,
+        lockedCell: null,
+      };
     }
     if (slice.kind === 'category') {
       return {
         highlight: { kind: 'inner', sliceIndex },
         expandedSliceIndex: sliceIndex,
+        lockedCell: null,
       };
     }
     if (slice.kind === 'remove' && !state.canRemove) {
-      return { highlight: { kind: 'none' }, expandedSliceIndex: null };
+      return {
+        highlight: { kind: 'none' },
+        expandedSliceIndex: null,
+        lockedCell: null,
+      };
     }
     return {
       highlight: { kind: 'inner', sliceIndex },
       expandedSliceIndex: null,
+      lockedCell: null,
     };
+  }
+
+  const beyondOuter = dist > OUTER_OUTER;
+
+  // Beyond the outer ring: keep the locked folder cell until back within OUTER_OUTER.
+  if (beyondOuter && state.lockedCell !== null) {
+    const lockedSlice = state.innerSlices[state.lockedCell.sliceIndex];
+    if (lockedSlice && lockedSlice.kind === 'category') {
+      const cells = buildOuterCells(lockedSlice.folders);
+      const cell = cells[state.lockedCell.cellIndex];
+      if (cell && cell.kind === 'folder') {
+        const folderAngle = outerCellAngles(lockedSlice.angle, cells.length)[
+          state.lockedCell.cellIndex
+        ]!;
+        const rating = findRatingValue(folderAngle, angle);
+        return {
+          highlight:
+            rating !== null
+              ? {
+                  kind: 'rating',
+                  sliceIndex: state.lockedCell.sliceIndex,
+                  cellIndex: state.lockedCell.cellIndex,
+                  rating,
+                }
+              : { kind: 'none' },
+          expandedSliceIndex: state.lockedCell.sliceIndex,
+          lockedCell: state.lockedCell,
+        };
+      }
+    }
   }
 
   // Beyond the inner ring: keep the expanded category locked if one is open.
   if (state.expandedSliceIndex !== null) {
     const expanded = state.innerSlices[state.expandedSliceIndex];
     if (expanded && expanded.kind === 'category') {
-      const cells = buildOuterCells(expanded.folders);
-      const cellIndex = findOuterCellIndex(expanded.angle, cells.length, angle);
-      return {
-        highlight:
-          cellIndex >= 0
-            ? {
-                kind: 'outer',
-                sliceIndex: state.expandedSliceIndex,
-                cellIndex,
-              }
-            : { kind: 'none' },
-        expandedSliceIndex: state.expandedSliceIndex,
-      };
+      return hitTestCategoryOuter(expanded, angle, beyondOuter);
     }
   }
 
   // Flick straight out beyond the inner ring without stopping on it.
   if (!slice) {
-    return { highlight: { kind: 'none' }, expandedSliceIndex: null };
-  }
-  if (slice.kind === 'category') {
-    const cells = buildOuterCells(slice.folders);
-    const cellIndex = findOuterCellIndex(slice.angle, cells.length, angle);
     return {
-      highlight:
-        cellIndex >= 0
-          ? { kind: 'outer', sliceIndex, cellIndex }
-          : { kind: 'none' },
-      expandedSliceIndex: sliceIndex,
+      highlight: { kind: 'none' },
+      expandedSliceIndex: null,
+      lockedCell: null,
     };
   }
+  if (slice.kind === 'category') {
+    return hitTestCategoryOuter(slice, angle, beyondOuter);
+  }
   if (slice.kind === 'remove' && !state.canRemove) {
-    return { highlight: { kind: 'none' }, expandedSliceIndex: null };
+    return {
+      highlight: { kind: 'none' },
+      expandedSliceIndex: null,
+      lockedCell: null,
+    };
   }
   return {
     highlight: { kind: 'inner', sliceIndex },
     expandedSliceIndex: null,
+    lockedCell: null,
   };
 }
 
 /**
- * Clamps the radial menu center so the outer ring plus margin fits inside the
+ * Clamps the radial menu center so the rating ring plus margin fits inside the
  * viewport. If the viewport is smaller than the menu, centers in the viewport.
  */
 export function clampCenter(point: Point, viewport: Viewport): Point {
-  const pad = OUTER_OUTER + VIEWPORT_MARGIN;
+  const pad = RATING_OUTER + VIEWPORT_MARGIN;
   const x =
     viewport.width < pad * 2
       ? viewport.width / 2

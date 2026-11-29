@@ -6,6 +6,12 @@ export type ItemType = 'user' | 'work' | 'image';
 export type XRestrict = 0 | 1 | 2;
 /** 0 = illust, 1 = manga, 2 = ugoira */
 export type IllustType = 0 | 1 | 2;
+/** 1–5 star rating (docs/SPEC.md section 7.2). */
+export type Rating = 1 | 2 | 3 | 4 | 5;
+
+export function isRating(v: unknown): v is Rating {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5;
+}
 
 export interface WorkSnapshot {
   title: string;
@@ -46,6 +52,8 @@ interface ItemBase {
   needsRefresh?: boolean;
   /** Works / images only: epoch ms when PixStash found the work gone from Pixiv. */
   goneAt?: number;
+  /** 1–5 star rating (docs/SPEC.md section 7.2); absent = not rated. */
+  rating?: Rating;
 }
 
 export interface UserItem extends ItemBase {

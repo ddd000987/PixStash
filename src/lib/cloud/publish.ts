@@ -8,7 +8,7 @@ import {
   SALT_BYTES,
 } from '../backup/crypto';
 import { buildExport } from '../backup/export';
-import type { ExportFileV1 } from '../backup/types';
+import type { ExportFile } from '../backup/types';
 import type { PixStashDB } from '../db';
 import type {
   CloudPublishResult,
@@ -66,16 +66,24 @@ function toCloudErrorResult(err: unknown): {
   };
 }
 
-function stripItemNote(item: Item): Item {
-  if (!('note' in item) || item.note === undefined) {
+function stripItemFields(
+  item: Item,
+  includeNotes: boolean,
+  includeRatings: boolean,
+): Item {
+  const dropNote = !includeNotes && 'note' in item && item.note !== undefined;
+  const dropRating =
+    !includeRatings && 'rating' in item && item.rating !== undefined;
+  if (!dropNote && !dropRating) {
     return { ...item };
   }
   const copy = { ...item };
-  delete copy.note;
+  if (dropNote) delete copy.note;
+  if (dropRating) delete copy.rating;
   return copy;
 }
 
-function partNameFromFile(kind: PartKind, file: ExportFileV1): string {
+function partNameFromFile(kind: PartKind, file: ExportFile): string {
   if (kind === 'category') {
     return file.categories[0]?.name ?? '';
   }
@@ -89,8 +97,9 @@ export async function buildPartFile(
   sourceId: string,
   includeNotes: boolean,
   now: Date = new Date(),
-): Promise<ExportFileV1 | null> {
-  let file: ExportFileV1;
+  includeRatings = false,
+): Promise<ExportFile | null> {
+  let file: ExportFile;
   try {
     file = await buildExport(
       db,
@@ -109,17 +118,19 @@ export async function buildPartFile(
     throw err;
   }
 
-  if (!includeNotes) {
+  if (!includeNotes || !includeRatings) {
     return {
       ...file,
-      items: file.items.map(stripItemNote),
+      items: file.items.map((item) =>
+        stripItemFields(item, includeNotes, includeRatings),
+      ),
     };
   }
   return file;
 }
 
 /** SHA-256 hex of stableStringify of the export file without `exportedAt`. */
-export async function partContentHash(file: ExportFileV1): Promise<string> {
+export async function partContentHash(file: ExportFile): Promise<string> {
   const { exportedAt: _ignored, ...rest } = file;
   return sha256Hex(stableStringify(rest));
 }
@@ -141,11 +152,13 @@ export async function publishPart(
     kind: PartKind;
     sourceId: string;
     includeNotes: boolean;
+    includeRatings?: boolean;
     password?: string;
   },
 ): Promise<CloudPublishResult> {
   const { db, drive } = deps;
   const nowTs = (deps.now ?? Date.now)();
+  const includeRatings = opts.includeRatings ?? false;
 
   if (opts.kind === 'folder' && opts.sourceId === UNSORTED_FOLDER_ID) {
     return { ok: false, error: 'builtinFolder' };
@@ -165,6 +178,7 @@ export async function publishPart(
     opts.sourceId,
     opts.includeNotes,
     new Date(nowTs),
+    includeRatings,
   );
   if (!file) {
     return { ok: false, error: 'notFound' };
@@ -208,6 +222,7 @@ export async function publishPart(
     sourceId: opts.sourceId,
     name,
     includeNotes: opts.includeNotes,
+    includeRatings,
     publishedAt: nowTs,
     updatedAt: nowTs,
     contentHash,
@@ -241,6 +256,7 @@ export async function updatePublication(
     pub.sourceId,
     pub.includeNotes,
     new Date(nowTs),
+    pub.includeRatings ?? false,
   );
   if (!file) {
     return { ok: false, error: 'sourceDeleted' };

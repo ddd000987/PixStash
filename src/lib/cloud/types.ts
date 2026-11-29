@@ -1,6 +1,6 @@
 // Shared cloud contracts. See docs/SPEC.md section 13.
 
-import type { ExportFileV1 } from '../backup/types';
+import type { ExportFile } from '../backup/types';
 
 export type CloudErrorCode =
   /** No usable access token: the user must sign in (again). */
@@ -95,6 +95,8 @@ export interface Publication {
   /** Name of the source when last published (shown when the source is gone). */
   name: string;
   includeNotes: boolean;
+  /** Optional for backwards compatibility with publications made before ratings; absent = false. */
+  includeRatings?: boolean;
   publishedAt: number;
   /** Last time the Drive file content was written. */
   updatedAt: number;
@@ -126,7 +128,7 @@ export interface Subscription {
   /** Category or folder name from the file (updated on every download). */
   name: string;
   /** The parsed export file (scope category / folder); null while pending. */
-  data: ExportFileV1 | null;
+  data: ExportFile | null;
   /** SHA-256 hex of the downloaded bytes; '' while pending. */
   contentHash: string;
   checkedAt: number;

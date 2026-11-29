@@ -145,6 +145,44 @@ describe('refreshItem', () => {
     }
   });
 
+  it('preserves rating on a successful metadata refresh', async () => {
+    await stashItem(db, makePartialWork('124'), [UNSORTED_FOLDER_ID], 5000);
+    await db.items.update('work:124', { rating: 5 });
+
+    const fetchFn = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        error: false,
+        message: '',
+        body: {
+          illustId: '124',
+          illustTitle: 'Refreshed Title',
+          userId: '77',
+          userName: 'Artist',
+          tags: { tags: [] },
+          xRestrict: 0,
+          aiType: 1,
+          illustType: 0,
+          pageCount: 1,
+          width: 1200,
+          height: 900,
+          createDate: '2026-11-26T00:00:00Z',
+          urls: {
+            small: 'https://i.pximg.net/c/540x540/124_p0_master1200.jpg',
+          },
+        },
+      }),
+    );
+
+    const queue = createRequestQueue(() => 0);
+    const res = await refreshItem(db, 'work:124', { fetchFn, queue });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.item.rating).toBe(5);
+    }
+    const stored = await db.items.get('work:124');
+    expect(stored?.rating).toBe(5);
+  });
+
   it('refreshes an image with page > 0 using the pages endpoint and updates isUgoira', async () => {
     await stashItem(db, makePartialImage('456', 2), [UNSORTED_FOLDER_ID], 1000);
 

@@ -166,6 +166,7 @@ export class LibraryState {
   filters = $state<Filters>({
     ...DEFAULT_FILTERS,
     kinds: [],
+    ratings: [],
     tags: [],
   });
   archiveFilters = $state<ArchiveFilters>({ ...DEFAULT_ARCHIVE_FILTERS });
@@ -656,6 +657,7 @@ export class LibraryState {
     this.filters = {
       ...DEFAULT_FILTERS,
       kinds: [],
+      ratings: [],
       tags: [],
     };
     this.archiveFilters = { ...DEFAULT_ARCHIVE_FILTERS };

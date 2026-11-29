@@ -18,6 +18,7 @@ import {
   renameCategory,
   renameFolder,
   reorderCategories,
+  setRating,
   updateMemberships,
   updateNote,
 } from '../src/lib/repo';
@@ -946,5 +947,52 @@ describe('updateNote', () => {
     const item = await db.items.get('work:1');
     expect(item).toBeDefined();
     expect('note' in item!).toBe(false);
+  });
+});
+
+describe('setRating', () => {
+  it('sets ratings, skips missing and unchanged items, clears with null, and exposes rating in getItemState', async () => {
+    await stashItem(db, makeWork('1'), [UNSORTED_FOLDER_ID]);
+    await stashItem(db, makeWork('2'), [UNSORTED_FOLDER_ID]);
+
+    expect(await setRating(db, [], 4)).toEqual({ changed: 0 });
+
+    // Set rating on work:1 and work:2 while skipping missing key and deduping
+    expect(
+      await setRating(db, ['work:1', 'work:1', 'work:2', 'work:missing'], 4),
+    ).toEqual({ changed: 2 });
+
+    expect((await db.items.get('work:1'))?.rating).toBe(4);
+    expect((await db.items.get('work:2'))?.rating).toBe(4);
+    expect(await getItemState(db, 'work:1')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+      rating: 4,
+    });
+
+    // Setting the same rating again changes 0 items
+    expect(await setRating(db, ['work:1', 'work:2'], 4)).toEqual({ changed: 0 });
+
+    // Updating only one item to a new rating changes 1
+    expect(await setRating(db, ['work:1'], 5)).toEqual({ changed: 1 });
+    expect((await db.items.get('work:1'))?.rating).toBe(5);
+    expect((await db.items.get('work:2'))?.rating).toBe(4);
+
+    // Clearing rating deletes the field and skips already-unrated items
+    expect(await setRating(db, ['work:1'], null)).toEqual({ changed: 1 });
+    const cleared = await db.items.get('work:1');
+    expect(cleared).toBeDefined();
+    expect('rating' in cleared!).toBe(false);
+    expect(await getItemState(db, 'work:1')).toEqual({
+      ok: true,
+      exists: true,
+      folderIds: [UNSORTED_FOLDER_ID],
+    });
+
+    // Clearing again changes 0 items
+    expect(await setRating(db, ['work:1', 'work:missing'], null)).toEqual({
+      changed: 0,
+    });
   });
 });

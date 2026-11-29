@@ -5,6 +5,7 @@ import {
   UNSORTED_FOLDER_ID,
   type Category,
   type Folder,
+  type Rating,
 } from '../lib/types';
 import { readPbdPreview } from './pbd';
 import {
@@ -143,6 +144,7 @@ async function undoAction(
   created: boolean,
   added: string[],
   removed: string[],
+  restoreRating?: { previous: Rating | null },
 ): Promise<void> {
   try {
     if (created) {
@@ -151,16 +153,29 @@ async function undoAction(
         showErrorToast(res.error);
         return;
       }
-    } else if (added.length > 0 || removed.length > 0) {
-      const res = await sendRequest({
-        type: 'updateMemberships',
-        key,
-        add: removed,
-        remove: added,
-      });
-      if (!res.ok) {
-        showErrorToast(res.error);
-        return;
+    } else {
+      if (added.length > 0 || removed.length > 0) {
+        const res = await sendRequest({
+          type: 'updateMemberships',
+          key,
+          add: removed,
+          remove: added,
+        });
+        if (!res.ok) {
+          showErrorToast(res.error);
+          return;
+        }
+      }
+      if (restoreRating) {
+        const res = await sendRequest({
+          type: 'setRating',
+          keys: [key],
+          rating: restoreRating.previous,
+        });
+        if (!res.ok) {
+          showErrorToast(res.error);
+          return;
+        }
       }
     }
     showToast(t('toast.undone'), 'info');
@@ -387,6 +402,111 @@ async function applyFolderSelection(opts: {
   });
 }
 
+async function applyRateSelection(opts: {
+  target: StashTarget;
+  key: string;
+  prepared: PreparedItem;
+  exists: boolean;
+  initialFolderIds: string[];
+  previousRating: Rating | null;
+  folderId: string;
+  rating: Rating;
+}): Promise<void> {
+  const {
+    target,
+    key,
+    prepared,
+    exists,
+    initialFolderIds,
+    previousRating,
+    folderId,
+    rating,
+  } = opts;
+
+  const changeFolderAction: ToastAction = {
+    label: t('toast.action.changeFolder'),
+    onClick: () => {
+      void runPickerFlow([target], null);
+    },
+  };
+
+  let created = false;
+  let added: string[] = [];
+  let removed: string[] = [];
+  let baseMessage: string;
+  let toastKind: 'success' | 'info' = 'success';
+
+  if (!exists) {
+    const stashRes = await sendRequest({
+      type: 'stash',
+      item: prepared.item,
+      folderIds: [folderId],
+    });
+    if (!stashRes.ok) {
+      showErrorToast(stashRes.error);
+      return;
+    }
+    created = stashRes.status === 'created';
+    added = stashRes.addedFolderIds;
+    removed = stashRes.removedFolderIds;
+    const folder = await resolveFolderNames([folderId]);
+    baseMessage = t('toast.saved', { label: prepared.label, folder });
+    if (prepared.partial && created) toastKind = 'info';
+  } else if (!initialFolderIds.includes(folderId)) {
+    const updateRes = await sendRequest({
+      type: 'updateMemberships',
+      key,
+      add: [folderId],
+      remove: [],
+    });
+    if (!updateRes.ok) {
+      showErrorToast(updateRes.error);
+      return;
+    }
+    added = updateRes.added;
+    removed = updateRes.removed;
+    const folder = await resolveFolderNames([folderId]);
+    baseMessage = t('toast.saved', { label: prepared.label, folder });
+  } else {
+    const folder = await resolveFolderNames([folderId]);
+    baseMessage = t('toast.alreadyIn', { label: prepared.label, folder });
+  }
+
+  const rateRes = await sendRequest({
+    type: 'setRating',
+    keys: [key],
+    rating,
+  });
+  if (!rateRes.ok) {
+    showErrorToast(rateRes.error);
+    return;
+  }
+
+  const actions: ToastAction[] = [
+    {
+      label: t('toast.action.undo'),
+      onClick: () => {
+        void undoAction(
+          key,
+          created,
+          added,
+          removed,
+          created ? undefined : { previous: previousRating },
+        );
+      },
+    },
+    changeFolderAction,
+  ];
+  showToast(
+    t('toast.withRating', {
+      message: baseMessage,
+      rating: t(`rating.n${rating}`),
+    }),
+    toastKind,
+    { actions },
+  );
+}
+
 /**
  * Opens the folder picker for one or more targets (the user picks one of
  * them), then stashes, moves or removes the chosen target.
@@ -468,6 +588,7 @@ interface RadialFlowData {
     prepared: PreparedItem;
     exists: boolean;
     folderIds: string[];
+    rating?: Rating;
   }[];
 }
 
@@ -518,6 +639,20 @@ function startRadialFlow(
     inFlight.add(key);
 
     try {
+      if (choice.kind === 'rate') {
+        await applyRateSelection({
+          target,
+          key,
+          prepared: entry.prepared,
+          exists: entry.exists,
+          initialFolderIds: entry.folderIds,
+          previousRating: entry.rating ?? null,
+          folderId: choice.folderId,
+          rating: choice.rating,
+        });
+        return;
+      }
+
       let folderId: string;
       if (choice.kind === 'newFolder') {
         const res = await sendRequest({
@@ -576,6 +711,7 @@ function startRadialFlow(
         label: entry.prepared.label,
         exists: entry.exists,
         folderIds: entry.folderIds,
+        rating: entry.rating,
       })),
       onChoose: (choice) => {
         void handleChoice(choice, data, center);
@@ -624,6 +760,7 @@ function startRadialFlow(
           prepared,
           exists: stateRes.ok && stateRes.exists,
           folderIds: stateRes.ok ? stateRes.folderIds : [],
+          rating: stateRes.ok ? stateRes.rating : undefined,
         })),
       };
       tryOpen();

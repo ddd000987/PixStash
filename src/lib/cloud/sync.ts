@@ -4,7 +4,7 @@ import { parseExportFile } from '../backup/format';
 import {
   EXPORT_FORMAT,
   EXPORT_VERSION,
-  type ExportFileV1,
+  type ExportFile,
 } from '../backup/types';
 import type { PixStashDB } from '../db';
 import { dropUnsortedIfFiled, fileOrphansIntoUnsorted } from '../repo';
@@ -141,6 +141,12 @@ function parsePublication(raw: unknown): Publication | null {
   ) {
     return null;
   }
+  if (
+    rec.includeRatings !== undefined &&
+    typeof rec.includeRatings !== 'boolean'
+  ) {
+    return null;
+  }
   const encryption = parseEncryption(rec.encryption);
   return {
     id: rec.id,
@@ -148,6 +154,9 @@ function parsePublication(raw: unknown): Publication | null {
     sourceId: rec.sourceId,
     name: rec.name,
     includeNotes: rec.includeNotes,
+    ...(rec.includeRatings !== undefined
+      ? { includeRatings: rec.includeRatings }
+      : {}),
     publishedAt: rec.publishedAt,
     updatedAt: rec.updatedAt,
     contentHash: rec.contentHash,
@@ -401,7 +410,7 @@ export async function writeLocalContent(
 
 export function contentToJson(content: SyncContent, now: Date): string {
   const normalized = normalizeContent(content);
-  const file: ExportFileV1 & {
+  const file: ExportFile & {
     cloud: {
       publications: Publication[];
       subscriptions: SubscriptionRef[];

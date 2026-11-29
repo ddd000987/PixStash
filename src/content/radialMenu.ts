@@ -3,6 +3,7 @@ import {
   UNSORTED_FOLDER_ID,
   type Category,
   type Folder,
+  type Rating,
 } from '../lib/types';
 import {
   buildInnerSlices,
@@ -16,8 +17,13 @@ import {
   OUTER_INNER,
   OUTER_OUTER,
   outerCellAngles,
+  RATING_CELL_DEG,
+  RATING_INNER,
+  RATING_OUTER,
+  ratingCellAngles,
   VIEWPORT_MARGIN,
   type InnerSlice,
+  type LockedFolderCell,
   type OuterCell,
   type Point,
   type RadialCategory,
@@ -30,10 +36,12 @@ export interface RadialTarget {
   label: string;
   exists: boolean;
   folderIds: string[];
+  rating?: Rating;
 }
 
 export type RadialChoice =
   | { kind: 'folder'; targetIndex: number; folderId: string }
+  | { kind: 'rate'; targetIndex: number; folderId: string; rating: Rating }
   | {
       kind: 'newFolder';
       targetIndex: number;
@@ -61,7 +69,7 @@ export interface RadialMenuController {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SVG_PAD = 12;
-const SVG_HALF = OUTER_OUTER + SVG_PAD;
+const SVG_HALF = RATING_OUTER + SVG_PAD;
 const SVG_SIZE = SVG_HALF * 2;
 
 const RADIAL_STYLES = `
@@ -106,6 +114,11 @@ const RADIAL_STYLES = `
 
 .slice.expanded {
   fill: #eff6ff;
+}
+
+.slice.rated {
+  fill: #dbeafe;
+  stroke: #93c5fd;
 }
 
 .slice.active {
@@ -309,6 +322,11 @@ const RADIAL_STYLES = `
 
   .slice.expanded {
     fill: #1e3a5f;
+  }
+
+  .slice.rated {
+    fill: #1e3a5f;
+    stroke: #3b82f6;
   }
 
   .slice.active {
@@ -557,6 +575,7 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
   let sticky = false;
   let newFolderCategoryId: string | null | undefined = undefined;
   let expandedSliceIndex: number | null = null;
+  let lockedCell: LockedFolderCell | null = null;
   let highlight: RadialHighlight = { kind: 'none' };
 
   const host = document.createElement('div');
@@ -604,8 +623,8 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
       VIEWPORT_MARGIN,
       Math.min(center.x - width / 2, curVw - width - VIEWPORT_MARGIN),
     );
-    const belowTop = center.y + OUTER_OUTER + 10;
-    const aboveTop = center.y - OUTER_OUTER - height - 10;
+    const belowTop = center.y + RATING_OUTER + 10;
+    const aboveTop = center.y - RATING_OUTER - height - 10;
     let top: number;
     if (belowTop + height <= curVh - VIEWPORT_MARGIN) {
       top = belowTop;
@@ -631,6 +650,18 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
       if (slice && slice.kind === 'category') {
         const cell = buildOuterCells(slice.folders)[highlight.cellIndex];
         return cell ? cellLabel(cell) : '';
+      }
+    }
+    if (highlight.kind === 'rating') {
+      const slice = innerSlices[highlight.sliceIndex];
+      if (slice && slice.kind === 'category') {
+        const cell = buildOuterCells(slice.folders)[highlight.cellIndex];
+        if (cell && cell.kind === 'folder') {
+          return t('toast.withRating', {
+            message: cell.name,
+            rating: t(`rating.n${highlight.rating}`),
+          });
+        }
       }
     }
     return '';
@@ -736,13 +767,20 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
             highlight.kind === 'outer' &&
             highlight.sliceIndex === expanded.index &&
             highlight.cellIndex === cellIndex;
+          const isLocked =
+            lockedCell !== null &&
+            lockedCell.sliceIndex === expanded.index &&
+            lockedCell.cellIndex === cellIndex;
 
           const path = document.createElementNS(SVG_NS, 'path');
           path.setAttribute(
             'd',
             sectorPath(cx, cy, OUTER_INNER, OUTER_OUTER, startDeg, endDeg),
           );
-          path.setAttribute('class', isActive ? 'slice active' : 'slice');
+          const cellClasses = ['slice'];
+          if (isActive) cellClasses.push('active');
+          else if (isLocked) cellClasses.push('expanded');
+          path.setAttribute('class', cellClasses.join(' '));
           svg.appendChild(path);
 
           const isMember =
@@ -775,6 +813,81 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
             svg.appendChild(check);
           }
         });
+
+        // Rating arc for the highlighted or locked folder cell
+        const ratingHost: LockedFolderCell | null =
+          lockedCell !== null
+            ? lockedCell
+            : highlight.kind === 'rating'
+              ? {
+                  sliceIndex: highlight.sliceIndex,
+                  cellIndex: highlight.cellIndex,
+                }
+              : highlight.kind === 'outer'
+                ? {
+                    sliceIndex: highlight.sliceIndex,
+                    cellIndex: highlight.cellIndex,
+                  }
+                : null;
+
+        if (ratingHost && ratingHost.sliceIndex === expanded.index) {
+          const hostCell = cells[ratingHost.cellIndex];
+          const hostAngle = angles[ratingHost.cellIndex];
+          if (
+            hostCell &&
+            hostCell.kind === 'folder' &&
+            hostAngle !== undefined
+          ) {
+            const ratingAngles = ratingCellAngles(hostAngle);
+            const currentRating = target.rating ?? 0;
+
+            ratingAngles.forEach((ratingAngle, idx) => {
+              const value = (idx + 1) as Rating;
+              const startDeg = ratingAngle - RATING_CELL_DEG / 2;
+              const endDeg = ratingAngle + RATING_CELL_DEG / 2;
+              const isRatingActive =
+                highlight.kind === 'rating' &&
+                highlight.sliceIndex === expanded.index &&
+                highlight.cellIndex === ratingHost.cellIndex &&
+                highlight.rating === value;
+              const isFilled = value <= currentRating;
+
+              const path = document.createElementNS(SVG_NS, 'path');
+              path.setAttribute(
+                'd',
+                sectorPath(
+                  cx,
+                  cy,
+                  RATING_INNER,
+                  RATING_OUTER,
+                  startDeg,
+                  endDeg,
+                ),
+              );
+              const classes = ['slice'];
+              if (isRatingActive) classes.push('active');
+              else if (isFilled) classes.push('rated');
+              path.setAttribute('class', classes.join(' '));
+              svg.appendChild(path);
+
+              const labelPos = polar(
+                cx,
+                cy,
+                (RATING_INNER + RATING_OUTER) / 2,
+                ratingAngle,
+              );
+              const text = document.createElementNS(SVG_NS, 'text');
+              text.setAttribute('x', labelPos.x.toFixed(1));
+              text.setAttribute('y', labelPos.y.toFixed(1));
+              const labelClasses = ['label'];
+              if (isRatingActive) labelClasses.push('active');
+              else if (isFilled) labelClasses.push('action');
+              text.setAttribute('class', labelClasses.join(' '));
+              text.textContent = t('rating.short', { count: value });
+              svg.appendChild(text);
+            });
+          }
+        }
       }
     }
 
@@ -877,12 +990,17 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
         center,
         innerSlices,
         expandedSliceIndex,
+        lockedCell,
         canRemove: currentTarget().exists,
       },
       point,
     );
+    const lockedChanged =
+      result.lockedCell?.sliceIndex !== lockedCell?.sliceIndex ||
+      result.lockedCell?.cellIndex !== lockedCell?.cellIndex;
     const changed =
       result.expandedSliceIndex !== expandedSliceIndex ||
+      lockedChanged ||
       result.highlight.kind !== highlight.kind ||
       (result.highlight.kind === 'inner' &&
         highlight.kind === 'inner' &&
@@ -890,9 +1008,15 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
       (result.highlight.kind === 'outer' &&
         highlight.kind === 'outer' &&
         (result.highlight.sliceIndex !== highlight.sliceIndex ||
-          result.highlight.cellIndex !== highlight.cellIndex));
+          result.highlight.cellIndex !== highlight.cellIndex)) ||
+      (result.highlight.kind === 'rating' &&
+        highlight.kind === 'rating' &&
+        (result.highlight.sliceIndex !== highlight.sliceIndex ||
+          result.highlight.cellIndex !== highlight.cellIndex ||
+          result.highlight.rating !== highlight.rating));
 
     expandedSliceIndex = result.expandedSliceIndex;
+    lockedCell = result.lockedCell;
     highlight = result.highlight;
     if (changed) render();
   };
@@ -967,6 +1091,29 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
       if (cell.kind === 'new') {
         openNewFolderInput(slice.categoryId);
       }
+      return;
+    }
+
+    if (highlight.kind === 'rating') {
+      const slice = innerSlices[highlight.sliceIndex];
+      if (!slice || slice.kind !== 'category') {
+        close();
+        return;
+      }
+      const cell = buildOuterCells(slice.folders)[highlight.cellIndex];
+      if (!cell || cell.kind !== 'folder') {
+        close();
+        return;
+      }
+      const chosenTarget = targetIndex;
+      const rating = highlight.rating;
+      close();
+      opts.onChoose({
+        kind: 'rate',
+        targetIndex: chosenTarget,
+        folderId: cell.folderId,
+        rating,
+      });
     }
   };
 
@@ -974,6 +1121,14 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
     if (closed || newFolderCategoryId !== undefined) return;
     moved = true;
     updatePointer({ x: ev.clientX, y: ev.clientY });
+  };
+
+  const isFolderHighlight = (): boolean => {
+    if (lockedCell !== null || highlight.kind === 'rating') return true;
+    if (highlight.kind !== 'outer') return false;
+    const slice = innerSlices[highlight.sliceIndex];
+    if (!slice || slice.kind !== 'category') return false;
+    return buildOuterCells(slice.folders)[highlight.cellIndex]?.kind === 'folder';
   };
 
   const onBackdropClick = (ev: MouseEvent) => {
@@ -986,7 +1141,11 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
     }
     const pt = { x: ev.clientX, y: ev.clientY };
     const dist = Math.hypot(pt.x - center.x, pt.y - center.y);
-    const maxRadius = expandedSliceIndex !== null ? OUTER_OUTER : INNER_OUTER;
+    const maxRadius = isFolderHighlight()
+      ? RATING_OUTER
+      : expandedSliceIndex !== null
+        ? OUTER_OUTER
+        : INNER_OUTER;
     if (dist < DEAD_ZONE || dist > maxRadius) {
       close();
       return;
