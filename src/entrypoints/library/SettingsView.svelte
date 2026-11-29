@@ -32,12 +32,16 @@
   } from '../../lib/hotkey';
   import { sendRequest } from '../../lib/messages';
   import {
+    clampHeartHoldMs,
     clampRadialHoldMs,
     DEFAULT_SETTINGS,
+    HEART_HOLD_MS_MAX,
+    HEART_HOLD_MS_MIN,
     RADIAL_HOLD_MS_MAX,
     RADIAL_HOLD_MS_MIN,
     type HotkeySettings,
     type LanguageSetting,
+    type ThumbButtonStyle,
   } from '../../lib/settings';
   import {
     cloudErrorMessage as sharedCloudErrorMessage,
@@ -588,6 +592,14 @@
     await app.updateSettings({ radialHoldMs: clamped });
   }
 
+  async function onHeartHoldChange(ev: Event) {
+    const input = ev.currentTarget as HTMLInputElement;
+    const raw = Number(input.value);
+    const clamped = clampHeartHoldMs(raw);
+    input.value = String(clamped);
+    await app.updateSettings({ heartHoldMs: clamped });
+  }
+
   function onLibraryImportFileChange(ev: Event) {
     const input = ev.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
@@ -836,6 +848,53 @@
                 })}
             />
           </label>
+          <div class="row">
+            <div class="row-info">
+              <label for="setting-thumb-style">
+                {app.tr('settings.thumbButtonStyle')}
+              </label>
+              <span class="hint">{app.tr('settings.thumbButtonStyleHint')}</span>
+            </div>
+            <select
+              id="setting-thumb-style"
+              class="select select-sm"
+              disabled={!app.settings.showThumbStashButton}
+              value={app.settings.thumbButtonStyle}
+              onchange={(ev) =>
+                void app.updateSettings({
+                  thumbButtonStyle: (ev.currentTarget as HTMLSelectElement)
+                    .value as ThumbButtonStyle,
+                })}
+            >
+              <option value="pixstash">
+                {app.tr('settings.thumbButtonStyle.pixstash')}
+              </option>
+              <option value="heart">
+                {app.tr('settings.thumbButtonStyle.heart')}
+              </option>
+            </select>
+          </div>
+          {#if app.settings.thumbButtonStyle === 'heart'}
+            <div class="row">
+              <div class="row-info">
+                <label for="setting-heart-hold">
+                  {app.tr('settings.heartHoldMs')}
+                </label>
+                <span class="hint">{app.tr('settings.heartHoldMsHint')}</span>
+              </div>
+              <input
+                id="setting-heart-hold"
+                type="number"
+                class="input input-sm num-input"
+                min={HEART_HOLD_MS_MIN}
+                max={HEART_HOLD_MS_MAX}
+                step="10"
+                disabled={!app.settings.showThumbStashButton}
+                value={app.settings.heartHoldMs}
+                onchange={onHeartHoldChange}
+              />
+            </div>
+          {/if}
           <label class="row toggle-row">
             <span>{app.tr('settings.showAuthorStashButton')}</span>
             <input

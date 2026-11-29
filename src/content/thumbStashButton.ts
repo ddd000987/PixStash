@@ -1,11 +1,15 @@
 import { t } from '../lib/i18n';
 import { parseArtworkIdFromHref } from '../lib/pixiv/parse';
-import { DEFAULT_SETTINGS } from '../lib/settings';
+import { DEFAULT_SETTINGS, type ThumbButtonStyle } from '../lib/settings';
 import type { RadialGestureSession } from './actions';
 import type { StashStateStore } from './markers';
 import { isInsidePbdPreview } from './pbd';
 import { isPickerOpen } from './picker';
-import { attachPressGesture } from './pressGesture';
+import { findPixivHeart, thumbHasHeart } from './pixivHeart';
+import {
+  attachDelegatedPressGesture,
+  attachPressGesture,
+} from './pressGesture';
 import { isRadialMenuOpen, onRadialMenuClose } from './radialMenu';
 
 /** Buttons PBD shows on hovered thumbnails (positioned under <body>). */
@@ -161,11 +165,14 @@ export interface ThumbStashButtonOptions {
   onRadial?: (illustId: string) => RadialGestureSession;
   /** Hold time in ms before the radial menu opens. */
   holdMs?: () => number;
+  /** Hold time in ms before the radial menu opens on Pixiv's heart. */
+  heartHoldMs?: () => number;
   doc?: Document;
 }
 
 export interface ThumbStashButtonController {
   setEnabled: (enabled: boolean) => void;
+  setStyle: (style: ThumbButtonStyle) => void;
   refresh: () => void;
   dispose: () => void;
 }
@@ -179,6 +186,7 @@ export function createThumbStashButton(
   const { store } = opts;
 
   let enabled = false;
+  let style: ThumbButtonStyle = DEFAULT_SETTINGS.thumbButtonStyle;
   let host: HTMLDivElement | null = null;
   let button: HTMLButtonElement | null = null;
   let current: ThumbHit | null = null;
@@ -189,6 +197,8 @@ export function createThumbStashButton(
   let unsubscribeRadialClose: (() => void) | null = null;
   let detachGesture: (() => void) | null = null;
   let radialSession: RadialGestureSession | null = null;
+  let detachHeartGesture: (() => void) | null = null;
+  let heartRadialSession: RadialGestureSession | null = null;
   const isMenuOpen = () => isPickerOpen() || isRadialMenuOpen();
   /** The pointer is on our button: keep it where it is. */
   let hovered = false;
@@ -430,6 +440,10 @@ export function createThumbStashButton(
     if (withheld.length > 0) releaseWithheld(el);
     const hit = findThumb(el);
     if (hit) {
+      if (style === 'heart' && thumbHasHeart(hit.link, hit.illustId)) {
+        hideNow();
+        return;
+      }
       show(hit);
       return;
     }
@@ -451,6 +465,39 @@ export function createThumbStashButton(
     if (current) schedulePosition();
   };
 
+  const syncHeartGesture = () => {
+    const active = enabled && style === 'heart';
+    if (active && !detachHeartGesture) {
+      detachHeartGesture = attachDelegatedPressGesture(doc, {
+        resolve: findPixivHeart,
+        holdMs: () => opts.heartHoldMs?.() ?? DEFAULT_SETTINGS.heartHoldMs,
+        onPress: (hit) => {
+          heartRadialSession?.cancel();
+          heartRadialSession = opts.onRadial?.(hit.illustId) ?? null;
+        },
+        onOpen: (pt) => {
+          heartRadialSession?.open(pt);
+        },
+        onMove: (pt) => {
+          heartRadialSession?.move(pt);
+        },
+        onRelease: (pt) => {
+          heartRadialSession?.release(pt);
+          heartRadialSession = null;
+        },
+        onCancel: () => {
+          heartRadialSession?.cancel();
+          heartRadialSession = null;
+        },
+      });
+    } else if (!active && detachHeartGesture) {
+      detachHeartGesture();
+      detachHeartGesture = null;
+      heartRadialSession?.cancel();
+      heartRadialSession = null;
+    }
+  };
+
   const start = () => {
     doc.addEventListener('pointerover', onPointerOver, true);
     view.addEventListener('mouseleave', onBoundary, true);
@@ -463,6 +510,7 @@ export function createThumbStashButton(
         releaseWithheld(null);
       }
     });
+    syncHeartGesture();
   };
 
   const stop = () => {
@@ -478,6 +526,7 @@ export function createThumbStashButton(
     unsubscribeRadialClose = null;
     radialSession?.cancel();
     radialSession = null;
+    syncHeartGesture();
     if (frame) view.cancelAnimationFrame(frame);
     frame = 0;
     hideNow();
@@ -490,6 +539,18 @@ export function createThumbStashButton(
       enabled = next;
       if (enabled) start();
       else stop();
+    },
+    setStyle(next) {
+      if (next === style) return;
+      style = next;
+      if (
+        style === 'heart' &&
+        current &&
+        thumbHasHeart(current.link, current.illustId)
+      ) {
+        hideNow();
+      }
+      syncHeartGesture();
     },
     refresh() {
       render();

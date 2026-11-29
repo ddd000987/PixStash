@@ -1,4 +1,5 @@
 export type LanguageSetting = 'auto' | 'en' | 'zh-TW';
+export type ThumbButtonStyle = 'pixstash' | 'heart';
 
 export interface HotkeySettings {
   stash: string;
@@ -17,6 +18,8 @@ export interface Settings {
   showLibraryButton: boolean;
   showImageStashButtons: boolean;
   showThumbStashButton: boolean;
+  thumbButtonStyle: ThumbButtonStyle;
+  heartHoldMs: number;
   showAuthorStashButton: boolean;
   radialHoldMs: number;
   blurR18: boolean;
@@ -47,6 +50,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showLibraryButton: true,
   showImageStashButtons: true,
   showThumbStashButton: true,
+  thumbButtonStyle: 'pixstash',
+  heartHoldMs: 350,
   showAuthorStashButton: true,
   radialHoldMs: 150,
   blurR18: false,
@@ -95,6 +100,27 @@ export function clampRadialHoldMs(
   );
 }
 
+export const HEART_HOLD_MS_MIN = 200;
+export const HEART_HOLD_MS_MAX = 1000;
+
+export function clampHeartHoldMs(
+  value: unknown,
+  fallback: number = DEFAULT_SETTINGS.heartHoldMs,
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(
+    HEART_HOLD_MS_MAX,
+    Math.max(HEART_HOLD_MS_MIN, Math.round(value)),
+  );
+}
+
+export function normalizeThumbButtonStyle(
+  value: unknown,
+  fallback: ThumbButtonStyle = DEFAULT_SETTINGS.thumbButtonStyle,
+): ThumbButtonStyle {
+  return value === 'pixstash' || value === 'heart' ? value : fallback;
+}
+
 function mergeSettings(raw: unknown): Settings {
   if (!raw || typeof raw !== 'object') {
     return {
@@ -106,6 +132,8 @@ function mergeSettings(raw: unknown): Settings {
   return {
     ...DEFAULT_SETTINGS,
     ...obj,
+    thumbButtonStyle: normalizeThumbButtonStyle(obj.thumbButtonStyle),
+    heartHoldMs: clampHeartHoldMs(obj.heartHoldMs),
     radialHoldMs: clampRadialHoldMs(obj.radialHoldMs),
     hotkeys: mergeHotkeys(DEFAULT_SETTINGS.hotkeys, obj.hotkeys),
   };
@@ -121,6 +149,14 @@ export async function setSettings(patch: SettingsPatch): Promise<Settings> {
   const next: Settings = {
     ...current,
     ...patch,
+    thumbButtonStyle: normalizeThumbButtonStyle(
+      patch.thumbButtonStyle ?? current.thumbButtonStyle,
+      current.thumbButtonStyle,
+    ),
+    heartHoldMs: clampHeartHoldMs(
+      patch.heartHoldMs ?? current.heartHoldMs,
+      current.heartHoldMs,
+    ),
     radialHoldMs: clampRadialHoldMs(
       patch.radialHoldMs ?? current.radialHoldMs,
       current.radialHoldMs,

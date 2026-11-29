@@ -218,6 +218,16 @@ Small floating panel near the target:
 - Hovering PBD's buttons or other parts of the element PBD listens on (marked `data-mouseover`) keeps it shown.
 - Can be turned off in settings.
 
+**Pixiv heart mode** (setting "Thumbnail button", default "PixStash button")
+
+- With "Pixiv heart", Pixiv's own bookmark heart on a thumbnail takes the place of the button above:
+  - A click on the heart reaches Pixiv unchanged, so it adds or removes the Pixiv bookmark as Pixiv does. PixStash never writes to Pixiv itself.
+  - Holding the heart for the heart hold time (setting, default 350 ms), or pressing and dragging it more than 8 px, opens the radial menu (6.10) for that work, with the same targets as the button. The click that follows the release is swallowed, so Pixiv does not see it.
+  - Shift+click goes to Pixiv like a plain click (no folder picker); right-click and other buttons are left alone.
+  - Thumbnails without a heart (for example deleted works) keep the PixStash button. Thumbnails with a heart show no PixStash button.
+- Finding the heart: an element marked `data-ga4-label="bookmark_button"`, which is either the button itself or a wrapper of exactly one `button`. The work is the id in its `data-ga4-entity-id` when that reads `illust/{id}`; any other kind (`collection/…`, `novel/…`) is ignored. Without an entity id, the work is the only `/artworks/{id}` id linked from the nearest of its 4 ancestors that links to one. Hearts outside a work thumbnail (no such link) are ignored.
+- Pixiv's DOM is never modified: one capture-phase `pointerdown` listener on the document picks out heart presses, and `pointerdown` is not cancelled or stopped, so Pixiv's own handling of the press stays the same.
+
 ### 6.9 Author stash button
 
 - A "Stash author" button sits right after Pixiv's follow button, in the same row:
@@ -243,6 +253,7 @@ All three stash buttons (6.7–6.9) share one press gesture. Right-click on them
 | Other mouse buttons | Nothing (the browser's default) |
 
 - The button takes pointer capture on press, so moves and the release are received anywhere. Native drag of the surrounding link is prevented, so it cannot cancel the gesture.
+- On Pixiv's heart (6.8, heart mode) the hold time is the heart hold time instead, and a tap is left to Pixiv instead of running a PixStash action.
 - Folders, categories and the targets' states are requested on press, so the menu has them when it opens.
 
 **Layout**
@@ -425,6 +436,8 @@ Stored in `chrome.storage.local`, edited on the library page.
 | Show library button on Pixiv | On |
 | Show stash buttons beside artwork images | On |
 | Show a stash button on hovered thumbnails | On |
+| Thumbnail button: PixStash button or Pixiv heart (6.8) | PixStash button |
+| Heart hold time (ms, 200–1000) | 350 |
 | Show a stash author button next to the follow button | On |
 | Radial menu hold time (ms, 80–500) | 150 |
 | Blur R-18 in library | Off |
@@ -478,6 +491,7 @@ Stored in `chrome.storage.local`, edited on the library page.
 - **PBD DOM changes** (`#previewWorkWrap`, image URL pattern). Mitigation: isolated adapter, runtime detection, a test page fixture.
 - **Pixiv ajax changes or rate limits.** Mitigation: one fetch module, request queue with gap, partial snapshots with "needs refresh" flag.
 - **Pixiv cookies from the service worker** may not be sent in some browser configurations. Fallback: run metadata fetches through an open pixiv.net tab's content script.
+- **Pixiv heart markup** (`data-ga4-label="bookmark_button"`, 6.8) may change. Mitigation: heart mode is opt-in, and thumbnails where no heart is found fall back to the PixStash button.
 - **Storage size** with thumbnail cache. Mitigation: `unlimitedStorage`, cache small thumbnails only (~20–60 KB), show usage in settings with a "clear cache" button.
 
 ## 13. Cloud (Google Drive)

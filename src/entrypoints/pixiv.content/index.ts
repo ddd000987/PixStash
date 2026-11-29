@@ -145,6 +145,7 @@ export default defineContentScript({
       onClick: handleThumbButtonClick,
       onRadial: (illustId) => handleThumbButtonRadial(illustId),
       holdMs,
+      heartHoldMs: () => settings.heartHoldMs,
     });
     const authorButton = createAuthorStashButton({
       isStashed: async (userId) => {
@@ -179,6 +180,7 @@ export default defineContentScript({
       libraryButton.refresh();
       imageButtons.setEnabled(next.showImageStashButtons);
       imageButtons.refresh();
+      thumbButton.setStyle(next.thumbButtonStyle);
       thumbButton.setEnabled(next.showThumbStashButton);
       thumbButton.refresh();
       authorButton.setEnabled(next.showAuthorStashButton);

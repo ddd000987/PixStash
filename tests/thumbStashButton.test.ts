@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { findThumb, placeThumbButton } from '../src/content/thumbStashButton';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createThumbStashButton,
+  findThumb,
+  placeThumbButton,
+} from '../src/content/thumbStashButton';
 
 afterEach(() => {
+  vi.useRealTimers();
   document.body.innerHTML = '';
 });
 
@@ -193,6 +198,212 @@ describe('createThumbStashButton with PBD', () => {
     host.dispatchEvent(move);
 
     expect(opened).toEqual(['5']);
+    cleanup();
+  });
+});
+
+describe('createThumbStashButton heart mode', () => {
+  const store = {
+    get: () => null,
+    request: () => {},
+    invalidate: () => {},
+    subscribe: () => () => {},
+  };
+
+  function firePointer(
+    target: Element,
+    type: string,
+    init: {
+      button?: number;
+      clientX?: number;
+      clientY?: number;
+      pointerId?: number;
+      shiftKey?: boolean;
+    } = {},
+  ): MouseEvent {
+    const ev = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      button: init.button ?? 0,
+      clientX: init.clientX ?? 0,
+      clientY: init.clientY ?? 0,
+      shiftKey: init.shiftKey ?? false,
+    });
+    Object.defineProperty(ev, 'pointerId', { value: init.pointerId ?? 1 });
+    target.dispatchEvent(ev);
+    return ev;
+  }
+
+  function setupHeartDom(heartHoldMs = 350) {
+    document.body.innerHTML = `
+      <div class="card" id="with-heart">
+        <a href="/artworks/42"><img id="img-heart" src="x.jpg" /></a>
+        <div data-ga4-label="bookmark_button">
+          <button id="heart-btn" type="button"><svg id="heart-svg"></svg></button>
+        </div>
+      </div>
+      <div class="card" id="without-heart">
+        <a href="/artworks/99"><img id="img-plain" src="y.jpg" /></a>
+      </div>`;
+    const imgHeart = document.getElementById('img-heart')!;
+    const imgPlain = document.getElementById('img-plain')!;
+    imgHeart.getBoundingClientRect = () => rect(0, 0, 184, 184);
+    imgPlain.getBoundingClientRect = () => rect(200, 0, 184, 184);
+
+    const opened: string[] = [];
+    const released: (object | null)[] = [];
+    const cancelled: string[] = [];
+    const onClick = vi.fn();
+
+    const ctrl = createThumbStashButton({
+      store,
+      onClick,
+      heartHoldMs: () => heartHoldMs,
+      onRadial: (id) => ({
+        open: () => opened.push(id),
+        move: () => {},
+        release: (pt) => released.push(pt),
+        cancel: () => cancelled.push(id),
+      }),
+    });
+
+    return {
+      ctrl,
+      imgHeart,
+      imgPlain,
+      heartBtn: document.getElementById('heart-btn')!,
+      heartSvg: document.getElementById('heart-svg')!,
+      opened,
+      released,
+      cancelled,
+      onClick,
+      cleanup: () => {
+        ctrl.dispose();
+        document.querySelector('[data-pixstash-thumb-button]')?.remove();
+      },
+    };
+  }
+
+  it('hides the PixStash button on thumbnails with a heart in heart mode only', () => {
+    const { ctrl, imgHeart, imgPlain, cleanup } = setupHeartDom();
+    ctrl.setEnabled(true);
+    ctrl.setStyle('heart');
+
+    imgHeart.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    expect(document.querySelector('[data-pixstash-thumb-button]')).toBeNull();
+
+    // Thumbnail without a heart still gets the PixStash button.
+    imgPlain.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    const host = document.querySelector<HTMLElement>('[data-pixstash-thumb-button]');
+    expect(host).not.toBeNull();
+    expect(host?.style.display).not.toBe('none');
+
+    // Switching back to pixstash mode shows the button on the heart thumbnail.
+    ctrl.setStyle('pixstash');
+    imgHeart.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    expect(host?.style.display).not.toBe('none');
+
+    // Switching to heart mode while hovering a heart thumbnail hides it.
+    ctrl.setStyle('heart');
+    expect(host?.style.display).toBe('none');
+
+    cleanup();
+  });
+
+  it('leaves short press and click untouched for Pixiv without preventing pointerdown', () => {
+    vi.useFakeTimers();
+    const { ctrl, heartBtn, heartSvg, opened, cancelled, cleanup } = setupHeartDom(350);
+    ctrl.setEnabled(true);
+    ctrl.setStyle('heart');
+
+    const pixivClicks = vi.fn();
+    heartBtn.addEventListener('click', pixivClicks);
+
+    const down = firePointer(heartSvg, 'pointerdown', { clientX: 50, clientY: 50 });
+    expect(down.defaultPrevented).toBe(false);
+
+    vi.advanceTimersByTime(200);
+    firePointer(heartSvg, 'pointerup', { clientX: 52, clientY: 51 });
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    heartBtn.dispatchEvent(click);
+
+    expect(opened).toEqual([]);
+    expect(cancelled).toEqual(['42']);
+    expect(click.defaultPrevented).toBe(false);
+    expect(pixivClicks).toHaveBeenCalledTimes(1);
+
+    cleanup();
+  });
+
+  it('opens on hold and swallows exactly the next click', () => {
+    vi.useFakeTimers();
+    const { ctrl, heartBtn, heartSvg, opened, released, cleanup } = setupHeartDom(350);
+    ctrl.setEnabled(true);
+    ctrl.setStyle('heart');
+
+    const pixivClicks = vi.fn();
+    heartBtn.addEventListener('click', pixivClicks);
+
+    const down = firePointer(heartSvg, 'pointerdown', { clientX: 50, clientY: 50 });
+    expect(down.defaultPrevented).toBe(false);
+
+    vi.advanceTimersByTime(350);
+    expect(opened).toEqual(['42']);
+
+    firePointer(heartSvg, 'pointerup', { clientX: 50, clientY: 50 });
+    expect(released).toEqual([{ x: 50, y: 50 }]);
+
+    const swallowed = new MouseEvent('click', { bubbles: true, cancelable: true });
+    heartBtn.dispatchEvent(swallowed);
+    expect(swallowed.defaultPrevented).toBe(true);
+    expect(pixivClicks).not.toHaveBeenCalled();
+
+    // A subsequent real click is not swallowed.
+    const nextClick = new MouseEvent('click', { bubbles: true, cancelable: true });
+    heartBtn.dispatchEvent(nextClick);
+    expect(nextClick.defaultPrevented).toBe(false);
+    expect(pixivClicks).toHaveBeenCalledTimes(1);
+
+    cleanup();
+  });
+
+  it('opens immediately on move > 8 px and cleans up click swallower if no click fires', () => {
+    vi.useFakeTimers();
+    const { ctrl, heartBtn, heartSvg, opened, cleanup } = setupHeartDom(350);
+    ctrl.setEnabled(true);
+    ctrl.setStyle('heart');
+
+    const pixivClicks = vi.fn();
+    heartBtn.addEventListener('click', pixivClicks);
+
+    firePointer(heartSvg, 'pointerdown', { clientX: 50, clientY: 50 });
+    firePointer(document.body, 'pointermove', { clientX: 60, clientY: 50 });
+    expect(opened).toEqual(['42']);
+
+    firePointer(document.body, 'pointerup', { clientX: 60, clientY: 50 });
+    // No click follows (released outside heart); advance timer so swallower clears.
+    vi.advanceTimersByTime(10);
+
+    const laterClick = new MouseEvent('click', { bubbles: true, cancelable: true });
+    heartBtn.dispatchEvent(laterClick);
+    expect(laterClick.defaultPrevented).toBe(false);
+    expect(pixivClicks).toHaveBeenCalledTimes(1);
+
+    cleanup();
+  });
+
+  it('removes the document pointerdown listener when switched back to pixstash mode', () => {
+    vi.useFakeTimers();
+    const { ctrl, heartSvg, opened, cleanup } = setupHeartDom(350);
+    ctrl.setEnabled(true);
+    ctrl.setStyle('heart');
+    ctrl.setStyle('pixstash');
+
+    firePointer(heartSvg, 'pointerdown', { clientX: 50, clientY: 50 });
+    vi.advanceTimersByTime(500);
+    firePointer(heartSvg, 'pointerup', { clientX: 50, clientY: 50 });
+
+    expect(opened).toEqual([]);
     cleanup();
   });
 });
