@@ -77,4 +77,4 @@ PixStash handles Pixiv work and author metadata and thumbnails of items the user
 
 - Icon: `src/public/icon/128.png`
 - Small promo tile (440×280): `promo-small.png`
-- Screenshots (1280×800): take them by hand from a real library (library grid, folder picker on Pixiv, detail panel).
+- Screenshots (1280×800): `assets/store/screenshots/1-library.png` to `4-drive.png`, upload in that order.
