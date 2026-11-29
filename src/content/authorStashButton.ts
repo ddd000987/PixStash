@@ -25,6 +25,8 @@ const FOLLOW_USER_ID_ATTR = 'data-gtm-user-id';
 const USER_LINK_DEPTH = 3;
 
 const HOST_ATTR = 'data-pixstash-author-button';
+/** The follow button's height, set on the host for the shadow button. */
+const HEIGHT_VAR = '--pixstash-follow-height';
 
 const BUTTON_STYLES = `
 :host {
@@ -39,7 +41,7 @@ button {
   align-items: center;
   gap: 4px;
   box-sizing: border-box;
-  height: 40px;
+  height: var(--pixstash-follow-height, 40px);
   margin: 0;
   padding: 0 16px 0 12px;
   border: none;
@@ -104,6 +106,23 @@ function isProfileFollowButton(button: Element, pageUserId: string): boolean {
     button.matches(PROFILE_FOLLOW_BUTTON_SELECTOR) ||
     taggedUserId(button) === pageUserId
   );
+}
+
+/**
+ * In the artwork page's sidebar the follow button spans the column below the
+ * author's avatar row. Returns that row (a full-width flex `h2`) so the button
+ * can sit at its right end, lined up with the follow button's right edge.
+ */
+function sidebarAvatarRow(follow: Element, userId: string): HTMLElement | null {
+  const aside = follow.closest('aside');
+  if (!aside) return null;
+  for (let cur = follow.parentElement; cur; cur = cur.parentElement) {
+    for (const h2 of cur.querySelectorAll<HTMLElement>(':scope > h2')) {
+      if (h2.querySelector(`a[href="/users/${userId}"]`)) return h2;
+    }
+    if (cur === aside) break;
+  }
+  return null;
 }
 
 /**
@@ -328,12 +347,29 @@ export function createAuthorStashButton(
           mounted.set(follow, m);
           if (!states.has(userId) && !requests.has(userId)) loadState(userId);
         }
-        if (follow.nextElementSibling !== m.host) follow.after(m.host);
-        // The user page row has a gap; the artwork author row does not.
-        const row = follow.parentElement;
-        const gap = row ? doc.defaultView?.getComputedStyle(row).columnGap : '';
-        const margin = !gap || gap === 'normal' || gap === '0px' ? '8px' : '';
+        const avatarRow = sidebarAvatarRow(follow, userId);
+        let margin: string;
+        if (avatarRow) {
+          // Right end of the avatar row, above the follow button's right edge.
+          if (m.host.parentElement !== avatarRow || m.host.nextElementSibling) {
+            avatarRow.appendChild(m.host);
+          }
+          margin = 'auto';
+        } else {
+          if (follow.nextElementSibling !== m.host) follow.after(m.host);
+          // The user page row has a gap; the artwork author row does not.
+          const row = follow.parentElement;
+          const gap = row ? doc.defaultView?.getComputedStyle(row).columnGap : '';
+          margin = !gap || gap === 'normal' || gap === '0px' ? '8px' : '';
+        }
         if (m.host.style.marginLeft !== margin) m.host.style.marginLeft = margin;
+        // Match the follow button's height; Pixiv uses smaller ones in places.
+        const followHeight = follow.getBoundingClientRect().height;
+        const height = followHeight > 0 ? `${Math.round(followHeight)}px` : '';
+        if (m.host.style.getPropertyValue(HEIGHT_VAR) !== height) {
+          if (height) m.host.style.setProperty(HEIGHT_VAR, height);
+          else m.host.style.removeProperty(HEIGHT_VAR);
+        }
         applyLabel(m);
       }
     }

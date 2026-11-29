@@ -117,6 +117,37 @@ describe('createAuthorStashButton', () => {
     ctrl.dispose();
   });
 
+  it('sits at the end of the avatar row in the artwork sidebar', async () => {
+    const { ctrl, hosts } = setup(
+      `${ARTWORK_AUTHOR}
+      <aside><section>
+        <h2 id="side-row"><div><a href="/users/7"><img /></a><a href="/users/7">Name</a></div></h2>
+        <div><button id="side-follow" data-click-label="follow">Follow</button></div>
+      </section></aside>`,
+      '/artworks/5',
+    );
+    await flush();
+    expect(hosts()).toHaveLength(2);
+    const side = hosts().find((h) => h.closest('aside')) as HTMLElement;
+    expect(document.getElementById('side-row')!.lastElementChild).toBe(side);
+    expect(side.style.marginLeft).toBe('auto');
+    expect(document.getElementById('follow')!.nextElementSibling).toBe(
+      hosts().find((h) => h.closest('main')),
+    );
+    ctrl.dispose();
+  });
+
+  it('takes the follow button height', async () => {
+    const { ctrl, hosts } = setup(ARTWORK_AUTHOR, '/artworks/5');
+    expect(hosts()).toHaveLength(1);
+    document.getElementById('follow')!.getBoundingClientRect = () =>
+      ({ height: 32 }) as DOMRect;
+    ctrl.refresh();
+    const host = hosts()[0] as HTMLElement;
+    expect(host.style.getPropertyValue('--pixstash-follow-height')).toBe('32px');
+    ctrl.dispose();
+  });
+
   it('sits after the author follow button on an artwork page', async () => {
     const { ctrl, asked, hosts } = setup(ARTWORK_AUTHOR, '/artworks/5');
     await flush();
