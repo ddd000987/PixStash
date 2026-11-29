@@ -379,6 +379,36 @@ describe('mergeContent', () => {
 });
 
 describe('alignIds', () => {
+  it('remaps publication source ids to the aligned category and folder ids', () => {
+    const local = makeContent({
+      categories: [makeCategory({ id: 'loc-cat', name: 'Art' })],
+      folders: [makeFolder({ id: 'loc-f', name: 'Favorites', categoryId: null })],
+    });
+    const pub = {
+      name: 'x',
+      includeNotes: false,
+      publishedAt: 1,
+      updatedAt: 1,
+      contentHash: 'h',
+    };
+    const remote = makeContent({
+      categories: [makeCategory({ id: 'rem-cat', name: 'art' })],
+      folders: [makeFolder({ id: 'rem-f', name: 'Favorites', categoryId: null })],
+      publications: [
+        { ...pub, id: 'p1', kind: 'category', sourceId: 'rem-cat' },
+        { ...pub, id: 'p2', kind: 'folder', sourceId: 'rem-f' },
+        { ...pub, id: 'p3', kind: 'folder', sourceId: 'other' },
+      ],
+    });
+
+    const aligned = alignIds(local, remote);
+    expect(aligned.publications!.map((p) => p.sourceId)).toEqual([
+      'loc-cat',
+      'loc-f',
+      'other',
+    ]);
+  });
+
   it('aligns same-named category (case/whitespace-insensitive) and updates folder categoryIds', () => {
     const local = makeContent({
       categories: [makeCategory({ id: 'loc-cat', name: 'Favorites' })],

@@ -255,7 +255,11 @@ export function createAuth(deps: AuthDeps): Auth {
     return { ok: true };
   }
 
+  // Bumped by signOut so a renewal still in flight does not store its token.
+  let authGeneration = 0;
+
   async function renewSilently(): Promise<string | null> {
+    const generation = authGeneration;
     const clientId = deps.clientId.trim();
     if (!clientId) return null;
 
@@ -283,6 +287,7 @@ export function createAuth(deps: AuthDeps): Auth {
 
     const parsed = parseAuthRedirect(redirectUrl, deps.now());
     if (!parsed.ok) return null;
+    if (generation !== authGeneration) return null;
 
     await writeToken({
       accessToken: parsed.accessToken,
@@ -313,6 +318,7 @@ export function createAuth(deps: AuthDeps): Auth {
   }
 
   async function signOut(): Promise<void> {
+    authGeneration += 1;
     const stored = await readToken();
     if (stored) {
       try {

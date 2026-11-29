@@ -300,7 +300,13 @@ export function alignIds(local: SyncContent, remote: SyncContent): SyncContent {
     })),
     items: remote.items,
     folderItems: remote.folderItems.map((fi) => ({ ...fi, folderId: mapFolder(fi.folderId) })),
-    publications: remote.publications ?? [],
+    publications: (remote.publications ?? []).map((p) => ({
+      ...p,
+      sourceId:
+        p.kind === 'category'
+          ? (categoryMap.get(p.sourceId) ?? p.sourceId)
+          : mapFolder(p.sourceId),
+    })),
     subscriptions: remote.subscriptions ?? [],
   };
 }

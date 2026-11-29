@@ -236,11 +236,17 @@ export async function readLocalContent(db: PixStashDB): Promise<SyncContent> {
   );
 }
 
+/**
+ * Replaces the local library with `content`. When `expected` is given and the
+ * local library no longer equals it (a write landed while the sync was waiting
+ * on Drive), nothing is written and `null` is returned so the caller can retry.
+ */
 export async function writeLocalContent(
   db: PixStashDB,
   content: SyncContent,
   now = Date.now(),
-): Promise<{ changedKeys: string[]; pendingSubscriptions: boolean }> {
+  expected?: SyncContent,
+): Promise<{ changedKeys: string[]; pendingSubscriptions: boolean } | null> {
   const categories = content.categories.map((c) => ({ ...c }));
   const folders = content.folders.map((f) => ({ ...f }));
   if (!folders.some((f) => f.id === UNSORTED_FOLDER_ID)) {
@@ -278,6 +284,26 @@ export async function writeLocalContent(
           db.thumbs.toCollection().primaryKeys() as Promise<string[]>,
           db.subscriptions.toArray(),
         ]);
+
+      if (expected) {
+        const [prevCategories, prevFolders, prevPublications] =
+          await Promise.all([
+            db.categories.toArray(),
+            db.folders.toArray(),
+            db.publications.toArray(),
+          ]);
+        const current: SyncContent = {
+          categories: prevCategories,
+          folders: prevFolders,
+          items: prevItems,
+          folderItems: prevFolderItems,
+          publications: prevPublications,
+          subscriptions: prevSubscriptions.map(toSubscriptionRef),
+        };
+        if (!contentEquals(current, expected)) {
+          return null;
+        }
+      }
 
       const nextItemKeys = new Set(items.map((i) => i.key));
       const staleThumbKeys = prevThumbKeys.filter((k) => !nextItemKeys.has(k));
@@ -327,7 +353,7 @@ export async function writeLocalContent(
             ...existing,
             kind: ref.kind,
             order: ref.order,
-            name: existing.status === 'pending' ? ref.name : existing.name,
+            name: ref.name,
           };
           if (ref.resourceKey) {
             updated.resourceKey = ref.resourceKey;
@@ -529,15 +555,19 @@ async function runSync(
     localBefore: SyncContent,
     remoteContent: SyncContent | null,
     remoteInfo: DriveFileInfo | null,
+    // The remote content `result` was merged against, when it is a valid
+    // common ancestor for the next attempt (three-way syncs only).
+    mergedRemote: SyncContent | null = null,
   ): Promise<FinishOutcome> {
     const nowTs = nowFn();
     let localWritten = false;
     if (!contentEquals(result, localBefore)) {
-      const { changedKeys, pendingSubscriptions } = await writeLocalContent(
-        db,
-        result,
-        nowTs,
-      );
+      const written = await writeLocalContent(db, result, nowTs, localBefore);
+      if (!written) {
+        // A local write landed while waiting on Drive: merge again from it.
+        return { kind: 'retry' };
+      }
+      const { changedKeys, pendingSubscriptions } = written;
       localWritten = true;
       anyLocalChanged = true;
       if (pendingSubscriptions) {
@@ -579,6 +609,18 @@ async function runSync(
     if (!remoteContent || !contentEquals(localAfter, remoteContent)) {
       const latest = await drive.getFileInfo(remoteInfo.id);
       if (!latest || latest.trashed || latest.version !== remoteInfo.version) {
+        if (localWritten && mergedRemote) {
+          // The local library now contains `mergedRemote`, so it is the
+          // common ancestor for the retry. Keeping the old base would replay
+          // that remote content as local edits over the newer remote.
+          await db.syncState.put({
+            id: SYNC_STATE_ID,
+            fileId: remoteInfo.id,
+            remoteVersion: remoteInfo.version,
+            base: stableStringify(normalizeContent(mergedRemote)),
+            syncedAt: nowTs,
+          });
+        }
         return { kind: 'retry' };
       }
       const updated = await drive.updateFile(
@@ -714,7 +756,7 @@ async function runSync(
           }
 
           const merged = mergeContent(base, local, remote);
-          outcome = await finish(merged, local, remote, remoteInfo);
+          outcome = await finish(merged, local, remote, remoteInfo, remote);
         }
       }
 

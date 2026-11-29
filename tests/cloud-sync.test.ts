@@ -833,6 +833,81 @@ describe('syncLibrary', () => {
     });
   });
 
+  it('does not resurrect remote content deleted during a version race', async () => {
+    await seedDb(db, {
+      categories: [],
+      folders: [makeUnsorted()],
+      items: [makeWork('1')],
+      folderItems: [makeMembership(UNSORTED_FOLDER_ID, 'work:1')],
+    });
+    await syncLibrary({ db, drive, now: () => 1000 });
+    const fileId = (await getSyncState(db))!.fileId;
+
+    await db.items.add(makeWork('10'));
+    await db.folderItems.add(makeMembership(UNSORTED_FOLDER_ID, 'work:10'));
+
+    // Another device adds work 20 ...
+    const remote1 = parseFakeRemote(drive, fileId);
+    remote1.items.push(makeWork('20'));
+    remote1.folderItems.push(makeMembership(UNSORTED_FOLDER_ID, 'work:20'));
+    await drive.updateFile(fileId, contentToJson(remote1, new Date(1500)));
+
+    // ... and deletes it again while this device is merging.
+    drive.bumpAfterDownload(1, (json) => {
+      const parsed = parseRemote(json);
+      if (!parsed.ok) return json;
+      parsed.content.items = parsed.content.items.filter(
+        (i) => i.key !== 'work:20',
+      );
+      parsed.content.folderItems = parsed.content.folderItems.filter(
+        (fi) => fi.itemKey !== 'work:20',
+      );
+      return contentToJson(parsed.content, new Date(1600));
+    });
+
+    const res = await syncLibrary({ db, drive, now: () => 2000 });
+    expect(res).toMatchObject({ ok: true });
+    const localAfter = await readLocalContent(db);
+    expect(localAfter.items.map((i) => i.key).sort()).toEqual([
+      'work:1',
+      'work:10',
+    ]);
+    expect(contentEquals(localAfter, parseFakeRemote(drive, fileId))).toBe(true);
+  });
+
+  it('keeps a local write made while the sync waits on Drive', async () => {
+    await seedDb(db, {
+      categories: [],
+      folders: [makeUnsorted()],
+      items: [makeWork('1')],
+      folderItems: [makeMembership(UNSORTED_FOLDER_ID, 'work:1')],
+    });
+    await syncLibrary({ db, drive, now: () => 1000 });
+    const fileId = (await getSyncState(db))!.fileId;
+
+    const remote1 = parseFakeRemote(drive, fileId);
+    remote1.items.push(makeWork('20'));
+    remote1.folderItems.push(makeMembership(UNSORTED_FOLDER_ID, 'work:20'));
+    await drive.updateFile(fileId, contentToJson(remote1, new Date(1500)));
+
+    drive.delayDownloadMs = 50;
+    const pending = syncLibrary({ db, drive, now: () => 2000 });
+    await new Promise((r) => setTimeout(r, 10));
+    await db.items.add(makeWork('30'));
+    await db.folderItems.add(makeMembership(UNSORTED_FOLDER_ID, 'work:30'));
+    drive.delayDownloadMs = 0;
+
+    const res = await pending;
+    expect(res).toMatchObject({ ok: true });
+    const localAfter = await readLocalContent(db);
+    expect(localAfter.items.map((i) => i.key).sort()).toEqual([
+      'work:1',
+      'work:20',
+      'work:30',
+    ]);
+    expect(contentEquals(localAfter, parseFakeRemote(drive, fileId))).toBe(true);
+  });
+
   it('deletes thumbs of items removed by sync while keeping thumbs of remaining items', async () => {
     await seedDb(db, {
       categories: [],

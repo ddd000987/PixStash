@@ -399,14 +399,27 @@ export default defineBackground(() => {
     return { ok: true };
   }
 
+  let activeSyncs = 0;
+
   async function runSync(choice?: SyncChoice): Promise<SyncResult> {
     const authCheck = await checkSignedInForCloud();
     if (!authCheck.ok) {
       return authCheck;
     }
 
+    activeSyncs += 1;
     await setSyncStatus({ running: true });
     let statusUpdated = false;
+    // Overlapping calls (an alarm during a manual sync) each count here, so
+    // the status shows running until the last one has finished.
+    let counted = true;
+    const stillRunning = (): boolean => {
+      if (counted) {
+        counted = false;
+        activeSyncs = Math.max(0, activeSyncs - 1);
+      }
+      return activeSyncs > 0;
+    };
     try {
       const result = await syncLibrary(
         { db, drive },
@@ -415,7 +428,7 @@ export default defineBackground(() => {
       const now = Date.now();
       if (result.ok) {
         await setSyncStatus({
-          running: false,
+          running: stillRunning(),
           lastAt: now,
           lastSuccessAt: result.syncedAt,
           lastError: undefined,
@@ -451,7 +464,7 @@ export default defineBackground(() => {
         }
       } else {
         await setSyncStatus({
-          running: false,
+          running: stillRunning(),
           lastAt: now,
           lastError: result.error,
           lastMessage: result.message,
@@ -462,7 +475,7 @@ export default defineBackground(() => {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       await setSyncStatus({
-        running: false,
+        running: stillRunning(),
         lastAt: Date.now(),
         lastError: 'network',
         lastMessage: message,
@@ -471,7 +484,7 @@ export default defineBackground(() => {
       return { ok: false, error: 'network', message };
     } finally {
       if (!statusUpdated) {
-        await setSyncStatus({ running: false }).catch(() => {});
+        await setSyncStatus({ running: stillRunning() }).catch(() => {});
       }
     }
   }
