@@ -54,6 +54,16 @@ for (const size of [16, 32, 48, 128]) {
   screenshot(pathToFileURL(page).href, join(root, `src/public/icon/${size}.png`), size, size);
 }
 
+// Store icon: 96x96 artwork with 16px transparent padding, as the Chrome Web Store recommends.
+const storeIconPage = join(work, 'icon-store.html');
+writeFileSync(
+  storeIconPage,
+  `<!doctype html><html><body style="margin:0;padding:16px;background:transparent">` +
+    svg.replace('width="128" height="128"', 'width="96" height="96" style="display:block"') +
+    `</body></html>`,
+);
+screenshot(pathToFileURL(storeIconPage).href, join(root, 'assets/store/icon-128.png'), 128, 128);
+
 screenshot(
   pathToFileURL(join(root, 'assets/store/promo-small.html')).href,
   join(root, 'assets/store/promo-small.png'),

@@ -14,38 +14,45 @@ Tools
 
 ## Detailed description
 
-PixStash keeps a private stash of Pixiv content in your browser. Nothing is written to your Pixiv account, and cloud sync is completely optional using only your own Google Drive.
+Pixiv bookmarks are one flat list, tied to your account, and always cover the whole work. PixStash gives you a private library of your own instead: keep just the one page you love from a 30-page work, put a work in as many folders as you like, and browse your whole collection even when you are offline.
 
-Stash from Pixiv
-- Press S on a thumbnail or artwork page to stash the work into Unsorted.
-- Shift+S opens a folder picker, Shift+W stashes the whole work, Shift+A stashes the author.
-- Stash buttons beside full-size images, on hovered thumbnails, and next to an author's follow button: click to stash or remove; press and hold (or press and drag) to open a radial menu with categories in the inner ring and their folders fanning out, then release on a folder to pick it; Shift+click opens the folder picker.
-- Works with the PixivBatchDownloader preview: press S while it previews page 4 to stash page 4 only (ugoira too).
-- Stashed thumbnails get a marker, including partial counts such as 3/10.
-- Optionally use Pixiv's own heart on thumbnails: a click bookmarks on Pixiv as usual, holding it opens the PixStash menu.
-- Every hotkey can be changed and each on-page button can be turned off in Settings.
+WHY PIXSTASH
+- Save exactly what you want: a whole work, a single page, an ugoira, or an author.
+- Organise it your way: folders grouped into categories, and an item can live in many folders.
+- Stays private: everything is stored in your browser. PixStash never bookmarks, follows or posts anything on your Pixiv account.
+- Never lose a work again: when an artist deletes a work, your library keeps its title, author, tags and thumbnail.
+- No account, no server, no analytics. Cloud features are optional and use only your own Google Drive.
 
-Library page
-- Folders grouped into categories; an item can be in many folders.
-- Filters by type, tag, author, AI and R-18, text search, sorting.
-- Multi-select, drag to folders, notes, 1–5 star ratings with a rating filter, hover preview, one-click R-18 blur.
-- Works deleted from Pixiv stay in the library with their saved thumbnails and are marked as deleted.
-- Optionally keep info and thumbnails of your Pixiv bookmarks, so bookmarked works that get deleted stay visible.
-- Local thumbnail cache, so the library works offline.
-- Ugoira playback in the detail panel and hover preview.
+STASH WITHOUT LEAVING THE PAGE
+- Hover a thumbnail and press S. That's it.
+- Shift+S opens a folder picker with search, right where you are. Shift+W stashes the whole work, Shift+A stashes the author.
+- Press and hold a stash button to open a radial menu: pick a category, a folder and a 1–5 star rating in one motion.
+- Stashed thumbnails get a marker, and partially stashed works show a count such as 3/10, so you always know what you already have.
+- Works with PixivBatchDownloader: press S while its preview shows page 4 to stash page 4 only.
+- Every hotkey can be changed, and every on-page button can be turned off.
 
-Import, export, and Google Drive (optional)
-- Export the whole library, one category or one folder as JSON or zip, optionally protected with a password.
-- Importing a library replaces it; importing a category or folder adds it (under No category for a folder).
-- Import a backup straight from a public Google Drive link without signing in.
-- Sign in with Google to sync your library across computers through your own Google Drive (manually or automatically).
-- Publish a category or folder as a Drive link (optionally password-protected), and subscribe to others' published categories or folders without signing in.
+A LIBRARY THAT IS PLEASANT TO BROWSE
+- Filter by rating, type, tag, author, AI or R-18; search and sort.
+- Large hover previews, ugoira playback, notes, and one-click R-18 blur.
+- Multi-select and drag items into folders.
+- Browse an author's Pixiv works right inside the library and add any of them to your folders.
+- Thumbnails are cached locally, so the library loads fast and works offline.
 
-Privacy
-- All local data stays in your browser (IndexedDB and chrome.storage.local).
-- PixStash only sends GET requests to Pixiv's own pages with your existing login, spaced out to avoid rate limits. It never posts, bookmarks or follows on Pixiv.
-- Optional cloud features talk only to your own Google Drive (using the `drive.file` scope) or download public Drive links directly. There is no PixStash server, no PixStash account, and no analytics.
+KEEP YOUR PIXIV BOOKMARKS SAFE (OPTIONAL)
+When a bookmarked work is deleted, Pixiv shows only an empty card. PixStash can save the title, author, tags and a small thumbnail of your public and private bookmarks, and fills those empty cards back in on your Pixiv bookmark page.
+
+BACK UP, SYNC AND SHARE (OPTIONAL)
+- Export the whole library, a category or a folder as JSON or ZIP, optionally protected with a password.
+- Sign in with Google to sync your library between computers through your own Google Drive, manually or automatically.
+- Publish a category or folder as a link, and subscribe to collections others have published without signing in.
+
+PRIVACY
+- All data stays in your browser (IndexedDB and chrome.storage.local).
+- PixStash only reads work and author information from Pixiv with your existing login, and spaces out its requests.
+- Google Drive access uses the drive.file permission, so PixStash can see only the files it created.
 - Privacy policy: https://github.com/ddd000987/PixStash/blob/main/PRIVACY.md
+
+Available in English and Traditional Chinese. The interface follows your browser language and can be switched in Settings.
 
 ## Single purpose
 
@@ -75,6 +82,6 @@ PixStash handles Pixiv work and author metadata and thumbnails of items the user
 
 ## Assets
 
-- Icon: `src/public/icon/128.png`
+- Icon (128×128, 96×96 artwork with 16px padding): `assets/store/icon-128.png`
 - Small promo tile (440×280): `promo-small.png`
 - Screenshots (1280×800): `assets/store/screenshots/1-library.png` to `4-drive.png`, upload in that order.

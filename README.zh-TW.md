@@ -169,7 +169,7 @@ npm run build
 | `npm run zip:store` | 打包 Chrome 線上應用程式商店／Edge 附加元件用的 zip（不含 manifest `key`） |
 | `npm run check` | 執行 `svelte-check` 與 TypeScript 型別檢查 |
 | `npm test` | 使用 Vitest 執行單元測試 |
-| `npm run assets` | 產生擴充功能圖示與商店宣傳圖 |
+| `npm run assets` | 產生擴充功能圖示、商店圖示與商店宣傳圖 |
 
 **使用技術**：[WXT](https://wxt.dev)、Svelte 5、Dexie（IndexedDB）、`fflate`（ZIP）、Vitest。
 

@@ -169,7 +169,7 @@ Sign-in, sync and publishing need a Google OAuth client id. Put it in `.env.loca
 | `npm run zip:store` | Build the Chrome Web Store / Edge Add-ons zip (no manifest `key`) |
 | `npm run check` | Run `svelte-check` and TypeScript type checking |
 | `npm test` | Run unit tests with Vitest |
-| `npm run assets` | Render the icons and store promo tile |
+| `npm run assets` | Render the icons, store icon and store promo tile |
 
 **Stack**: [WXT](https://wxt.dev), Svelte 5, Dexie (IndexedDB), `fflate` (ZIP), Vitest.
 
