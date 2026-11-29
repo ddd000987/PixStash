@@ -39,6 +39,10 @@
     type HotkeySettings,
     type LanguageSetting,
   } from '../../lib/settings';
+  import {
+    cloudErrorMessage as sharedCloudErrorMessage,
+    runCloudSync as sharedRunCloudSync,
+  } from './cloudSync';
   import { formatBytes, formatDate } from './helpers';
   import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
@@ -67,17 +71,6 @@
 
   // Cloud sync
   const cloudConfigured = hasSignIn();
-  const CLOUD_ERROR_CODES = new Set([
-    'authRequired',
-    'notConfigured',
-    'network',
-    'rateLimited',
-    'forbidden',
-    'notFound',
-    'invalidRemote',
-    'newerVersion',
-    'needsChoice',
-  ]);
   let syncStatus = $state<SyncStatus>({ running: false });
   let signingIn = $state(false);
   let signInError = $state<string | null>(null);
@@ -334,31 +327,12 @@
   }
 
   function cloudErrorMessage(code: string): string {
-    const key = CLOUD_ERROR_CODES.has(code)
-      ? `settings.cloud.error.${code}`
-      : 'settings.cloud.error.network';
-    return app.tr(key);
+    return sharedCloudErrorMessage(app, code);
   }
 
-  async function runCloudSync(): Promise<void> {
-    try {
-      const res = await sendRequest({ type: 'cloudSync' });
-      if (!res) return;
-      if (res.ok) {
-        app.pushToast(app.tr(`settings.cloud.done.${res.outcome}`));
-        return;
-      }
-      if (res.error === 'needsChoice') {
-        const choice = await app.askSyncChoice();
-        if (!choice) return;
-        const next = await sendRequest({ type: 'cloudSync', choice });
-        if (next && next.ok) {
-          app.pushToast(app.tr(`settings.cloud.done.${next.outcome}`));
-        }
-      }
-    } catch {
-      // Errors are shown through the status line only.
-    }
+  // Errors are shown through the status line only.
+  function runCloudSync(): Promise<void> {
+    return sharedRunCloudSync(app);
   }
 
   async function handleSignIn(): Promise<void> {

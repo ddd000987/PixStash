@@ -535,6 +535,7 @@ Modules: `src/lib/cloud/auth.ts` (sign-in, tokens), `driveApi.ts` (signed-in Dri
   - Deleted on one side, changed on the other: **keep** the changed record.
   - After the merge, folders whose category is gone move to "no category", and memberships pointing to a missing folder or item are dropped. The Unsorted rule is enforced when the result is written.
 - **UI**: Settings → Cloud (hidden when the build has no OAuth client id): signed out → a short explanation ("PixStash can only see files it creates in your Drive") and "Sign in with Google"; signed in → the account, "Sync now", the last sync time or the running / error state, the "Auto sync" switch, "Sign out". The first-sync choice is a dialog.
+  - While signed in, the library toolbar also has a "Sync now" icon button next to Settings. It spins and is disabled while a sync runs; its errors are shown as toasts, because the toolbar has no status line.
 - **Auto sync** (setting, off by default) uses `chrome.alarms`: a one-shot alarm 1 minute after the last local change (re-created on every change, so it acts as a debounce), a repeating alarm every 15 minutes, and a sync on browser start. Changes written by sync itself do not schedule a sync. Sync errors in auto sync are shown in Settings only, never as toasts on Pixiv.
 - A library replace import (8.3) is an ordinary local change: the next sync uploads it (deleted records count as deleted).
 

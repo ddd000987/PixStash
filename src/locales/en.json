@@ -114,6 +114,7 @@
   "toolbar.clearFilters": "Clear filters",
   "toolbar.blurR18": "Blur R-18",
   "toolbar.settings": "Settings",
+  "toolbar.syncNow": "Sync to cloud now",
   "selection.count": "{count} selected",
   "selection.addToFolder": "Add to folder",
   "selection.removeFromFolder": "Remove from folder",

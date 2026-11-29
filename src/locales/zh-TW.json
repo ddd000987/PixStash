@@ -114,6 +114,7 @@
   "toolbar.clearFilters": "清除篩選",
   "toolbar.blurR18": "模糊 R-18",
   "toolbar.settings": "設定",
+  "toolbar.syncNow": "立即同步到雲端",
   "selection.count": "已選取 {count} 項",
   "selection.addToFolder": "加入資料夾",
   "selection.removeFromFolder": "從此資料夾移除",

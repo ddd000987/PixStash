@@ -11,11 +11,56 @@
     type Sort,
     type TriFilter,
   } from '../../lib/library/query';
+  import { hasSignIn } from '../../lib/cloud/auth';
+  import { getSyncStatus, onSyncStatusChanged } from '../../lib/cloud/status';
   import { UNSORTED_FOLDER_ID, type Folder } from '../../lib/types';
+  import { runCloudSync } from './cloudSync';
   import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
   let { app }: { app: LibraryState } = $props();
+
+  // "Sync now" next to Settings, shown while signed in to Google Drive.
+  const cloudConfigured = hasSignIn();
+  const showSync = $derived(cloudConfigured && app.cloudAccount !== null);
+  let syncRunning = $state(false);
+  let lastSyncedAt = $state<number | undefined>(undefined);
+
+  // Native tooltip: the action on the first line, the last sync time below.
+  const syncTitle = $derived(
+    syncRunning
+      ? app.tr('settings.cloud.syncing')
+      : `${app.tr('toolbar.syncNow')}\n${
+          lastSyncedAt
+            ? app.tr('settings.cloud.lastSynced', {
+                time: new Date(lastSyncedAt).toLocaleString(),
+              })
+            : app.tr('settings.cloud.neverSynced')
+        }`,
+  );
+
+  $effect(() => {
+    if (!showSync) return;
+    let alive = true;
+    void getSyncStatus().then((status) => {
+      if (!alive) return;
+      syncRunning = status.running;
+      lastSyncedAt = status.lastSuccessAt;
+    });
+    const stop = onSyncStatusChanged((next) => {
+      syncRunning = next.running;
+      lastSyncedAt = next.lastSuccessAt;
+    });
+    return () => {
+      alive = false;
+      stop();
+    };
+  });
+
+  function syncNow(): void {
+    if (syncRunning) return;
+    void runCloudSync(app, { toastErrors: true });
+  }
 
   const KINDS: ItemKind[] = ['user', 'work', 'image', 'ugoira'];
 
@@ -351,6 +396,22 @@
         <Icon name="eyeOff" />
         {app.tr('toolbar.blurR18')}
       </button>
+
+      {#if showSync}
+        <button
+          type="button"
+          class="icon-btn"
+          aria-label={syncRunning
+            ? app.tr('settings.cloud.syncing')
+            : app.tr('toolbar.syncNow')}
+          title={syncTitle}
+          aria-busy={syncRunning}
+          disabled={syncRunning}
+          onclick={syncNow}
+        >
+          <Icon name="sync" size={20} class={syncRunning ? 'sync-spin' : ''} />
+        </button>
+      {/if}
 
       <button
         type="button"
@@ -713,6 +774,16 @@
 </header>
 
 <style>
+  .toolbar :global(.sync-spin) {
+    animation: spin 1s linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .toolbar :global(.sync-spin) {
+      animation: none;
+    }
+  }
+
   .toolbar {
     display: flex;
     flex-direction: column;

@@ -32,7 +32,8 @@
     | 'pause'
     | 'pages'
     | 'bookmark'
-    | 'lock';
+    | 'lock'
+    | 'sync';
 </script>
 
 <script lang="ts">
@@ -155,6 +156,11 @@
   {:else if name === 'lock'}
     <rect x="3.2" y="7" width="9.6" height="6.8" rx="1.5" />
     <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+  {:else if name === 'sync'}
+    <path d="M13 2.8v3h-3" />
+    <path d="M12.7 5.8A5.2 5.2 0 0 0 3.1 6.6" />
+    <path d="M3 13.2v-3h3" />
+    <path d="M3.3 10.2a5.2 5.2 0 0 0 9.6-.8" />
   {/if}
 </svg>
 
