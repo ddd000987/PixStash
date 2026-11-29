@@ -14,7 +14,10 @@ Pixiv bookmarks are a single flat list tied to your account, and a bookmark alwa
 
 ### Stash without leaving the page
 
-Hover a thumbnail and press `S`. You can also click the stash button on a thumbnail, beside a full-size image, or next to an author's follow button. Press and hold one of these buttons (or press and drag) to open a radial menu: categories sit in the inner ring, and moving onto one fans out its folders, so you pick a folder by letting go on it. Keep going past the folder to the outer ring of stars to rate it at the same time (1 to 5 stars); letting go on the folder itself saves it without a rating. The menu also switches between the single page and the whole work (with the mouse wheel), removes what you already stashed, and opens the full folder picker. If you would rather keep Pixiv's own heart on thumbnails, choose **Settings → Thumbnail button → Pixiv heart**: a click on the heart bookmarks the work on Pixiv as usual, and holding it opens the radial menu (the hold time is a separate setting). Thumbnails you have stashed get a small marker, and a partially stashed work shows a count such as `3/10`.
+- Hover a thumbnail and press `S`.
+- Or click the stash button on a thumbnail, beside a full-size image, or next to an author's follow button.
+- Press and hold a stash button to open a radial menu: pick a category, then a folder, and optionally a 1–5 star rating, all in one motion.
+- Stashed thumbnails get a marker, and a partially stashed work shows a count such as `3/10`.
 
 ![Radial menu on Pixiv](assets/screenshots/radial.png)
 
@@ -24,9 +27,15 @@ Group folders into categories, and put a work in as many folders as you like. Pr
 
 ### A library that is pleasant to browse
 
-Click the PixStash toolbar icon, or the library button on Pixiv, to open the library. You can rate any user, work or image from 1 to 5 stars (in the detail panel, or many at once from the selection toolbar), and filter by rating, type, tag, author, AI or R-18, search by text, and sort. Hover a card for a large preview, drag items into folders, add notes, play ugoira, and blur R-18 with one click. Thumbnails are cached locally, so the library loads fast and works offline.
+Click the PixStash toolbar icon, or the library button on Pixiv, to open the library. Rate users, works and images from 1 to 5 stars; filter by rating, type, tag, author, AI or R-18; search and sort. Hover a card for a large preview, drag items into folders, add notes, play ugoira, and blur R-18 with one click. Thumbnails are cached locally, so the library loads fast and works offline.
 
 ![Filters and detail panel](assets/screenshots/detail.png)
+
+### Back up, sync and share
+
+Export the whole library, a category or a folder as JSON, or as ZIP with thumbnails. Sign in with Google to sync your library between computers through your own Google Drive. Publish a category or folder as a link that anyone with PixStash can subscribe to.
+
+![Google Drive sync](assets/screenshots/drive.png)
 
 ### Private by design
 
@@ -34,19 +43,9 @@ Click the PixStash toolbar icon, or the library button on Pixiv, to open the lib
 - PixStash never bookmarks, follows or posts anything on Pixiv. It only reads work and author information.
 - There is no PixStash account, no PixStash server and no analytics.
 
-### Back up and share
-
-Export the whole library, or a single category or folder, as a JSON file or as a ZIP file that includes the thumbnails. You can restore it later or give a folder to a friend.
-
-### Sync and share through Google Drive
-
-Sign in with Google to keep your library in your own Google Drive and sync it between computers, with one click or automatically. Publish a category or folder as a link, and anyone with PixStash can subscribe to it and see your later updates. You can also import a backup straight from a public Google Drive link without signing in.
-
-![Google Drive sync](assets/screenshots/drive.png)
-
 ### English and Traditional Chinese
 
-The interface is available in English and Traditional Chinese (繁體中文). By default it follows your browser language: Traditional Chinese for `zh-TW`, `zh-HK`, `zh-MO` and `zh-Hant`, and English for everything else. You can switch it any time in **Settings → Language**.
+The interface follows your browser language, and you can switch it in **Settings → Language**.
 
 ## Using with PixivBatchDownloader
 
@@ -81,78 +80,73 @@ You can change every hotkey in **Settings**. Hotkeys are ignored while you type 
 | `Shift+W` | Stash the whole work of the target, even when the target is a single image |
 | `Shift+A` | Stash the author of the target and open the folder picker |
 
-Each on-page button can be turned off in **Settings**.
-
 ---
 
 ## Details
 
+### Stash buttons and the radial menu
+
+- In the radial menu, categories sit in the inner ring and their folders fan out from them. Let go on a folder to stash into it, or keep going to the outer ring of stars to rate it as well.
+- The mouse wheel switches between the single page and the whole work. The menu can also remove what you already stashed and open the full folder picker.
+- To keep Pixiv's own heart on thumbnails, choose **Settings → Thumbnail button → Pixiv heart**: a click bookmarks on Pixiv as usual, and holding it opens the radial menu.
+- Each on-page button can be turned off in **Settings**.
+
 ### Unsorted
 
-**Unsorted** is the built-in folder used by direct stashing. It cannot be deleted or renamed (its name follows the interface language) and does not belong to any category. It holds exactly the items that are in no other folder: adding an item to any other folder removes it from Unsorted, and an item that leaves its last folder (removed, moved, or its folder deleted) goes back to Unsorted. In the folder picker Unsorted is exclusive.
+**Unsorted** holds every item that is in no other folder. Adding an item to another folder takes it out of Unsorted, and an item that leaves its last folder goes back. Unsorted cannot be renamed or deleted.
 
 ### Library
 
-The library page has a sidebar tree (categories → folders) plus Users, Works and Images views, a virtualized grid, and a detail panel with notes and metadata refresh. Multi-select works with `Ctrl`/`Cmd`-click, `Shift`-click, a marquee, or Select mode. Dragging to a folder adds the items, and holding `Alt` while dragging moves them.
+The library page has a sidebar tree (categories → folders) plus Users, Works and Images views, and a detail panel with notes and metadata refresh. Multi-select works with `Ctrl`/`Cmd`-click, `Shift`-click, a marquee, or Select mode. Dragging to a folder adds the items, and holding `Alt` while dragging moves them.
 
-Click a user card, or the author name on a work card, to browse that author's works from Pixiv right in the library, like their Pixiv user page: All, Illustrations and Manga tabs, 48 works per page. Works you already stashed show your own copy, and you can add any of them (or the author) to your folders. Double-click still opens the user on Pixiv.
+Click a user card, or the author name on a work card, to browse that author's Pixiv works right in the library. Works you already stashed show your own copy, and you can add any of them to your folders. Double-click opens the user on Pixiv.
 
 ### Works deleted from Pixiv
 
-When a stashed work is deleted from Pixiv, the library keeps its title, author, tags and cached thumbnail. PixStash sends no extra requests to Pixiv to find such works; it notices them during things you already do:
-
-- **Refresh metadata**: when Pixiv answers that the work does not exist, the item is marked **Deleted** and its saved info is kept. Network errors, not being logged in and other failures never count as deleted.
-- With **Keep Pixiv bookmark info** on, a Pixiv bookmark scan also marks deleted works that are in your library.
-- Find them with the **Deleted** filter. **Clear cache** keeps their thumbnails, because those can never be downloaded again.
+When a stashed work is deleted from Pixiv, the library keeps its title, author, tags and cached thumbnail, and marks it **Deleted**. PixStash notices this only during things you already do (**Refresh metadata**, or a Pixiv bookmark scan), never with extra requests. Network errors and not being logged in never count as deleted. Find these works with the **Deleted** filter; **Clear cache** keeps their thumbnails.
 
 ### Import and export
 
-- **Whole library** (**Settings → Backup**): Exports every table, including Unsorted. Importing a library file **replaces** the entire current library after a confirmation prompt.
-- **Category or folder** (from a category or folder's `⋯` menu, or **Import category or folder** in the sidebar): Exports one category (with its folders) or one folder. Importing adds a new category or places the folder under **No category**; items already in the library are kept as-is and added to the imported folders. On a name clash, you can rename or cancel.
-- Every export asks whether to save plain `.json` (metadata only) or `.zip` (metadata plus cached thumbnails).
-- **Password**: Turn on **Protect with a password** when exporting to encrypt the file (saved as `.pixstash`). Without the password nothing inside can be read, and importing it asks for the password. A forgotten password cannot be recovered.
-- **From a link** (**Settings → Backup → Import from link**, or the sidebar import menu): Paste a Google Drive link of a PixStash backup that is shared as "Anyone with the link". It is imported exactly like a picked file. No sign-in is needed.
+- **Whole library** (**Settings → Backup**): importing a library file **replaces** the current library, after a confirmation.
+- **Category or folder** (its `⋯` menu, or **Import category or folder** in the sidebar): importing adds it alongside your library. A folder goes under **No category**.
+- **Format**: `.json` (metadata only) or `.zip` (with cached thumbnails). Turn on **Protect with a password** to encrypt the file as `.pixstash`. A forgotten password cannot be recovered.
+- **From a link** (**Settings → Backup → Import from link**): paste a Google Drive link of a backup shared as "Anyone with the link". No sign-in is needed.
 
 ### Google Drive
 
 Sign-in, sync and publishing are in **Settings → Google Drive sync**. PixStash asks only for the `drive.file` permission, so it can see only the files it created in your Drive.
 
-- **Sync**: Your library is kept as `PixStash/library.json` in your Drive. **Sync now** (in Settings, or the button next to Settings in the library toolbar) merges the changes made on this computer and on your other computers. When both sides changed the same field, this computer's value wins. A record deleted on one side and edited on the other is kept. The first sync on a computer that already has a library asks whether to merge both, use the cloud library or use this computer's library. Since ratings were added, PixStash writes a newer file format, so every computer that syncs needs the latest PixStash; an older version stops syncing instead of losing the ratings. With **Sync automatically** on, PixStash syncs a minute after each change, every 15 minutes, and when the browser starts.
-- **Publish**: **Publish to cloud** in a category or folder's `⋯` menu writes it to `PixStash/Published` and shares it as "Anyone with the link". Anyone with the link can see the content, including R-18 works. Notes and ratings are left out unless you tick **Include notes** or **Include ratings**. **Update cloud copy** keeps the same link, and changed publications are also updated after every sync. **Stop publishing** deletes the file. You can also turn on **Protect with a password** when publishing: the file is encrypted, and only people with the password can subscribe. The password cannot be changed later; to change it, stop publishing and publish again, which gives a new link.
-- **Subscribe**: Paste a published link with **+** (**Subscribe to link**) in the sidebar's **Subscriptions** section. No sign-in is needed. A password-protected link asks for the password once; later updates need no password. Subscriptions are read-only and kept apart from your own library. Drag items into your own folders to keep them, or use **Copy as my own** to import the whole category or folder. PixStash checks for updates when the library opens and every 30 minutes. If the owner stops publishing, you keep the last copy. Unsubscribing never touches your own library.
+- **Sync**
+  - Your library is kept as `PixStash/library.json` in your Drive. **Sync now** merges the changes from all your computers.
+  - When both sides changed the same field, this computer's value wins. A record deleted on one side and edited on the other is kept.
+  - The first sync on a computer that already has a library asks whether to merge, use the cloud library or use this computer's.
+  - Every computer that syncs needs the latest PixStash.
+  - **Sync automatically** syncs a minute after each change, every 15 minutes, and when the browser starts.
+- **Publish**
+  - **Publish to cloud** in a category or folder's `⋯` menu shares it as "Anyone with the link". Anyone with the link can see it, including R-18 works.
+  - Notes and ratings are left out unless you tick **Include notes** or **Include ratings**.
+  - **Update cloud copy** keeps the same link, and publications also update after every sync. **Stop publishing** deletes the file.
+  - **Protect with a password** encrypts the publication. The password cannot be changed later without publishing again under a new link.
+- **Subscribe**
+  - Paste a published link with **+** in the sidebar's **Subscriptions** section. No sign-in is needed.
+  - Subscriptions are read-only and kept apart from your own library. Drag items into your folders, or use **Copy as my own** to import the whole category or folder.
+  - PixStash checks for updates when the library opens and every 30 minutes. If the owner stops publishing, you keep the last copy.
 - Your list of publications and subscriptions syncs with your library, but each computer downloads the subscribed content itself.
 
 ### Pixiv bookmark archive
 
-When a work in your Pixiv bookmarks is deleted, Pixiv shows only an empty card. Turn on **Settings → Pixiv bookmarks → Keep Pixiv bookmark info** and press **Full scan** to save the title, author, tags and a small thumbnail of every public and private bookmark on this computer. Scans run only when you press the button and only read from Pixiv.
+When a work in your Pixiv bookmarks is deleted, Pixiv shows only an empty card. Turn on **Settings → Pixiv bookmarks → Keep Pixiv bookmark info** to save the title, author, tags and a small thumbnail of every public and private bookmark on this computer. Scans run only when you press the button and only read from Pixiv.
 
-- **Full scan** reads all your bookmarks: it saves new ones, updates saved info, and finds works that were deleted or are no longer bookmarked.
-- **Quick scan** reads from your newest bookmarks and stops at ones already saved, which is handy for adding new bookmarks. It does not find works that are no longer bookmarked, and finds deleted works only on the pages it reads, so run a full scan now and then.
-
-- After a work is deleted, the next scan keeps its saved info and marks it **Deleted**. Works that were already deleted before your first scan cannot be recovered.
+- **Full scan** reads all your bookmarks and finds works that were deleted or are no longer bookmarked.
+- **Quick scan** stops at the bookmarks already saved, which is handy for adding new ones. Run a full scan now and then.
+- Deleted works keep their saved info and are marked **Deleted**. Works deleted before your first scan cannot be recovered.
 - On your Pixiv bookmark page, the empty cards of deleted works show the saved thumbnail, title and author.
-- The library's **Pixiv bookmarks** entry lists the archive, with filters for deleted, no longer bookmarked, public and private. Drag works into your own folders to stash them, together with the saved thumbnail.
-- The archive is kept apart from your own library: it is not part of export, import or Google Drive sync.
+- The library's **Pixiv bookmarks** entry lists the archive with filters. Drag works into your folders to stash them.
+- The archive is not part of export, import or Google Drive sync.
 
-### Privacy
+### Privacy and permissions
 
-- All library data and cached thumbnails stay in your browser's IndexedDB; settings are stored in `chrome.storage.local`.
-- PixStash never writes to Pixiv: it does not add Pixiv bookmarks, does not follow or unfollow on Pixiv, and never sends `POST` requests to Pixiv.
-- Metadata is fetched with `GET` requests to Pixiv's `ajax` endpoints using your own login cookies (required for R-18 works), rate-limited by a configurable request gap (default `1000` ms).
-- Cloud features talk only to Google: your library and publications go to your own Google Drive, and subscriptions are downloaded straight from Google Drive. The sign-in token is kept only until the browser closes.
-- No telemetry and no analytics.
-
-### Permissions
-
-- `storage`: Stores extension settings in `chrome.storage.local`.
-- `unlimitedStorage`: Lets IndexedDB store the library and local thumbnail cache without the default storage quota cap.
-- `declarativeNetRequest`: Adds the `Referer: https://www.pixiv.net/` header to extension requests to `i.pximg.net` and Pixiv's `ajax` endpoints so thumbnails, ugoira frames and metadata can load.
-- `*://www.pixiv.net/*`: Runs the content script on Pixiv pages and fetches work and user metadata from Pixiv's `ajax` endpoints.
-- `*://i.pximg.net/*`: Fetches thumbnails and ugoira frames for the library page and local thumbnail cache.
-- `identity`: Signs in with Google for sync and publishing.
-- `alarms`: Runs auto sync and subscription update checks.
-- `https://drive.usercontent.google.com/*` (optional, asked the first time): Downloads public files for import from a link and subscriptions.
-- `https://www.googleapis.com/*` (optional, asked at sign-in): Reads and writes PixStash's own files in your Google Drive.
+See the [privacy policy](PRIVACY.md) for what PixStash stores, what it sends, and why it needs each permission.
 
 ## Development
 
@@ -170,12 +164,12 @@ Sign-in, sync and publishing need a Google OAuth client id. Put it in `.env.loca
 | Command | Description |
 |---|---|
 | `npm run dev` | Start WXT in development mode |
-| `npm run build` | Build the extension into `.output/chrome-mv3` |
-| `npm run zip` | Package the built extension into a `.zip` file in `.output/` (the zip published on GitHub, with the fixed extension id) |
-| `npm run zip:store` | Same, without the manifest `key`, for uploading to the Chrome Web Store or Edge Add-ons |
+| `npm run build` | Build into `.output/chrome-mv3` |
+| `npm run zip` | Build the GitHub release zip (fixed extension id) |
+| `npm run zip:store` | Build the Chrome Web Store / Edge Add-ons zip (no manifest `key`) |
 | `npm run check` | Run `svelte-check` and TypeScript type checking |
 | `npm test` | Run unit tests with Vitest |
-| `npm run assets` | Render the extension icons from `assets/icon.svg` and the store promo tile with headless Chrome |
+| `npm run assets` | Render the icons and store promo tile |
 
 **Stack**: [WXT](https://wxt.dev), Svelte 5, Dexie (IndexedDB), `fflate` (ZIP), Vitest.
 

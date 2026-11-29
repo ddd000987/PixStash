@@ -43,6 +43,18 @@ Google Drive features are completely optional and off unless you use them:
 - Your data is never used for purposes unrelated to PixStash's core functionality, and never used for creditworthiness or lending.
 - Your data is never transferred to third parties, except to Google Drive at your explicit request when using sync or publishing.
 
+## Permissions
+
+- `storage`: Stores extension settings in `chrome.storage.local`.
+- `unlimitedStorage`: Lets IndexedDB store the library and local thumbnail cache without the default storage quota cap.
+- `declarativeNetRequest`: Adds the `Referer: https://www.pixiv.net/` header to extension requests to `i.pximg.net` and Pixiv's `ajax` endpoints so thumbnails, ugoira frames and metadata can load.
+- `*://www.pixiv.net/*`: Runs the content script on Pixiv pages and fetches work and user metadata from Pixiv's `ajax` endpoints.
+- `*://i.pximg.net/*`: Fetches thumbnails and ugoira frames for the library page and local thumbnail cache.
+- `identity`: Signs in with Google for sync and publishing.
+- `alarms`: Runs auto sync and subscription update checks.
+- `https://drive.usercontent.google.com/*` (optional, asked the first time): Downloads public files for import from a link and subscriptions.
+- `https://www.googleapis.com/*` (optional, asked at sign-in): Reads and writes PixStash's own files in your Google Drive.
+
 ## How to delete your data
 
 - **Local data**: uninstall/remove PixStash from your browser to delete all local IndexedDB, `chrome.storage`, and `localStorage` data. You can also delete individual items, folders, or categories in the library page and clear cached thumbnails in Settings.

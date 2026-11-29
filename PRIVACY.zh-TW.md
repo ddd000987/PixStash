@@ -43,6 +43,18 @@ Google 雲端硬碟功能完全為選用，除非您主動使用，否則不會�
 - 絕不將您的資料用於與 PixStash 核心功能無關的用途，也不會用於信用評估或放款。
 - 除了在您明確要求使用同步或發布功能時傳送至您的 Google 雲端硬碟外，絕不將資料移轉給任何第三方。
 
+## 權限說明
+
+- `storage`：將擴充功能設定儲存於 `chrome.storage.local`。
+- `unlimitedStorage`：允許 IndexedDB 儲存收藏庫資料與本機縮圖快取，不受預設容量上限限制。
+- `declarativeNetRequest`：為擴充功能向 `i.pximg.net` 和 Pixiv `ajax` 端點發出的請求加上 `Referer: https://www.pixiv.net/` 標頭，使縮圖、動圖影格與作品資訊能正常載入。
+- `*://www.pixiv.net/*`：在 Pixiv 頁面執行內容腳本，並從 Pixiv 的 `ajax` 端點取得作品與作者資訊。
+- `*://i.pximg.net/*`：為收藏庫頁面與本機縮圖快取載入縮圖與動圖影格。
+- `identity`：用 Google 帳號登入，以進行同步與發布。
+- `alarms`：執行自動同步與訂閱更新檢查。
+- `https://drive.usercontent.google.com/*`（選用，第一次使用時詢問）：下載公開檔案，用於從連結匯入與訂閱。
+- `https://www.googleapis.com/*`（選用，登入時詢問）：讀寫 PixStash 在你 Google 雲端硬碟中建立的檔案。
+
 ## 如何刪除您的資料
 
 - **本機資料**：從瀏覽器移除／解除安裝 PixStash，即可刪除所有本機的 IndexedDB、`chrome.storage` 與 `localStorage` 資料。您也可以在收藏庫頁面刪除個別項目、資料夾或分類，並在設定中清除縮圖快取。
