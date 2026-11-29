@@ -328,7 +328,12 @@ export function parseExportFile(
   const folderIds = new Set<string>();
   for (const entry of migrated.folders) {
     const parsed = parseFolder(entry);
-    if (!parsed || folderIds.has(parsed.id)) {
+    if (
+      !parsed ||
+      folderIds.has(parsed.id) ||
+      // Unsorted belongs to no category, so a category file cannot hold it.
+      (scope.type === 'category' && parsed.id === UNSORTED_FOLDER_ID)
+    ) {
       invalid += 1;
       continue;
     }

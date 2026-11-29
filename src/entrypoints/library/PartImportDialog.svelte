@@ -9,6 +9,7 @@
   import { readBackupFile } from '../../lib/backup/zip';
   import { db } from '../../lib/db';
   import { sendRequest } from '../../lib/messages';
+  import { UNSORTED_FOLDER_ID } from '../../lib/types';
   import {
     formatErrorDetail,
     parseErrorKey,
@@ -66,13 +67,19 @@
     const s = summary;
     if (!s || s.kind !== 'folder') return null;
     const exact = app.folders.find(
-      (f) => f.categoryId === null && f.name === s.name,
+      (f) =>
+        f.id !== UNSORTED_FOLDER_ID &&
+        f.categoryId === null &&
+        f.name === s.name,
     );
     if (exact) return exact;
     const lower = s.name.trim().toLowerCase();
     return (
       app.folders.find(
-        (f) => f.categoryId === null && f.name.trim().toLowerCase() === lower,
+        (f) =>
+          f.id !== UNSORTED_FOLDER_ID &&
+          f.categoryId === null &&
+          f.name.trim().toLowerCase() === lower,
       ) ?? null
     );
   });

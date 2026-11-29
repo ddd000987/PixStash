@@ -22,6 +22,15 @@ import {
 
 const MAX_STASH_STATE_IDS = 500;
 const MAX_NAME_LENGTH = 100;
+
+/**
+ * `name (suffix)`, with `name` shortened so the result stays within the name
+ * length limit (a longer name would be dropped by the next export or sync).
+ */
+export function withNameSuffix(name: string, suffix: number): string {
+  const tail = ` (${suffix})`;
+  return `${name.slice(0, MAX_NAME_LENGTH - tail.length).trimEnd()}${tail}`;
+}
 const MAX_BATCH_KEYS = 10_000;
 const MAX_NOTE_LENGTH = 10_000;
 
@@ -472,10 +481,12 @@ export async function deleteCategory(
         let nextName = folder.name;
         if (usedNames.has(nextName.toLowerCase())) {
           let suffix = 2;
-          while (usedNames.has(`${folder.name} (${suffix})`.toLowerCase())) {
+          while (
+            usedNames.has(withNameSuffix(folder.name, suffix).toLowerCase())
+          ) {
             suffix += 1;
           }
-          nextName = `${folder.name} (${suffix})`;
+          nextName = withNameSuffix(folder.name, suffix);
         }
         usedNames.add(nextName.toLowerCase());
         updated.push({

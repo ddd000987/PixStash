@@ -1,5 +1,9 @@
 import type { PixStashDB } from '../db';
-import { dropUnsortedIfFiled, fileOrphansIntoUnsorted } from '../repo';
+import {
+  dropUnsortedIfFiled,
+  fileOrphansIntoUnsorted,
+  withNameSuffix,
+} from '../repo';
 import {
   UNSORTED_FOLDER_ID,
   type Category,
@@ -31,10 +35,10 @@ function makeUniqueName(baseName: string, usedNames: Set<string>): string {
     return trimmed;
   }
   let suffix = 2;
-  while (usedNames.has(`${trimmed} (${suffix})`.toLowerCase())) {
+  while (usedNames.has(withNameSuffix(trimmed, suffix).toLowerCase())) {
     suffix += 1;
   }
-  const candidate = `${trimmed} (${suffix})`;
+  const candidate = withNameSuffix(trimmed, suffix);
   usedNames.add(candidate.toLowerCase());
   return candidate;
 }
@@ -406,6 +410,9 @@ export async function importPart(
       }
 
       await dropUnsortedIfFiled(database, itemKeys);
+      // A new item whose memberships were all dropped while parsing must
+      // still land in Unsorted.
+      await fileOrphansIntoUnsorted(database, changedKeys, now);
 
       return {
         ok: true,

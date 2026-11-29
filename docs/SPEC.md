@@ -28,7 +28,7 @@ PixStash works on its own, and also integrates with the hover preview of [PixivB
 | Item | One stashed user, work, or image |
 | Folder | Named container of items. An item can be in many folders |
 | Category | Named group of folders. A folder is in at most one category |
-| Unsorted | Built-in folder used by direct stashing. Cannot be deleted, has no category, can be renamed. Holds exactly the items that are in no other folder: adding an item to any other folder removes it from Unsorted, and an item that leaves its last folder (removed, moved, or its folder deleted) goes back to Unsorted. Unsorted membership is automatic, so items cannot be removed from Unsorted directly. In the folder picker, Unsorted is exclusive |
+| Unsorted | Built-in folder used by direct stashing. Cannot be deleted or renamed (its name follows the UI language), has no category. Holds exactly the items that are in no other folder: adding an item to any other folder removes it from Unsorted, and an item that leaves its last folder (removed, moved, or its folder deleted) goes back to Unsorted. Unsorted membership is automatic, so items cannot be removed from Unsorted directly. In the folder picker, Unsorted is exclusive |
 | Snapshot | Metadata copied from Pixiv at stash time, so the library works offline and survives deleted works |
 
 ## 3. Platform and stack
