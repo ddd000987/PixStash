@@ -72,12 +72,12 @@
       (!showArchiveBadges && isGone && app.isOwnItem(item.key)) ||
       xRestrict > 0 ||
       isAi ||
-      kind === 'ugoira' ||
-      pageCount > 1,
+      kind === 'ugoira',
   );
 
   let thumbEl = $state<HTMLDivElement | null>(null);
   let actionBtnEl = $state<HTMLButtonElement | null>(null);
+  let actionBtnHovered = false;
   let hoveredAuthorEl: HTMLElement | null = null;
 
   onDestroy(() => {
@@ -86,7 +86,6 @@
       hoveredAuthorEl = null;
     }
   });
-  let actionBtnHovered = false;
 
   $effect(() => {
     const el = actionBtnEl;
@@ -154,6 +153,7 @@
       app.preview.leave(el);
     };
   });
+
   // A stashed author: only the round avatar (not the whole box) opens the author card.
   function onAvatarEnter(ev: MouseEvent) {
     if (item.type !== 'user' || !item.pixivId) return;
@@ -168,7 +168,6 @@
     if (hoveredAuthorEl === el) hoveredAuthorEl = null;
     app.authorCard.hoverEnd(el);
   }
-
 
   function onThumbEnter(ev: MouseEvent) {
     if (item.type === 'user') return;
@@ -214,10 +213,11 @@
     if (ev.button !== 0) return;
     ev.preventDefault();
     if (ev.shiftKey || ev.ctrlKey || ev.metaKey || app.selectMode) return;
-    app.authorCard.hide();
     ev.stopPropagation();
+    app.authorCard.hide();
     app.openAuthor(authorId);
   }
+
   function onAuthorEnter(ev: MouseEvent) {
     if (isUser || !authorId) return;
     const el = ev.currentTarget as HTMLElement;
@@ -230,7 +230,6 @@
     if (hoveredAuthorEl === el) hoveredAuthorEl = null;
     app.authorCard.hoverEnd(el);
   }
-
 
   function onDblClick(ev: MouseEvent) {
     ev.preventDefault();
@@ -301,9 +300,9 @@
         src={thumbSrc}
         alt={title}
         decoding="async"
+        draggable="false"
         onmouseenter={isUser ? onAvatarEnter : undefined}
         onmouseleave={isUser ? onAvatarLeave : undefined}
-        draggable="false"
       />
     {:else}
       <div
@@ -339,7 +338,7 @@
     </button>
 
     {#if hasBadges}
-      <div class="card-badges">
+      <div class="card-badges" class:with-pages={pageCount > 1}>
         {#if showArchiveBadges && archiveRecord}
           {#if archiveRecord.deletedAt !== undefined}
             <span class="bdg bdg-del">{app.tr('badge.deleted')}</span>
@@ -367,11 +366,14 @@
           </span>
         {/if}
 
-        {#if pageCount > 1}
-          <span class="bdg bdg-num">
-            <Icon name="pages" size={12} />{pageCount}
-          </span>
-        {/if}
+      </div>
+    {/if}
+
+    {#if pageCount > 1}
+      <div class="card-pages">
+        <span class="bdg bdg-num">
+          <Icon name="pages" size={12} />{pageCount}
+        </span>
       </div>
     {/if}
 
@@ -581,11 +583,16 @@
       border-color var(--dur-fast) var(--ease-standard);
   }
 
-  .card:hover .select-btn,
+  /* Hidden (and not clickable) outside select mode; hover alone does not show it. */
+  .select-btn {
+    pointer-events: none;
+  }
+
   .card.selecting .select-btn,
   .card.selected .select-btn,
   .select-btn:focus-visible {
     opacity: 1;
+    pointer-events: auto;
   }
 
   .card.selected .select-btn {

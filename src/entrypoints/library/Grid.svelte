@@ -82,6 +82,11 @@
     }),
   );
 
+  // Card badges follow the grid size (default 200 px = scale 1), within a readable range.
+  const badgeScale = $derived(
+    Math.min(1.5, Math.max(0.65, app.settings.gridSize / 200)).toFixed(3),
+  );
+
   const range = $derived(
     visibleRange(
       layout,
@@ -337,7 +342,7 @@
   {:else}
     <div
       class="grid-canvas"
-      style="height: {layout.totalHeight}px;"
+      style="height: {layout.totalHeight}px; --badge-scale: {badgeScale};"
     >
       {#each visibleSlice as entry (entry.item.key)}
         <Card
