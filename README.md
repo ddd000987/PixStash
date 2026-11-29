@@ -45,7 +45,7 @@ Export the whole library, a category or a folder as JSON, or as ZIP with thumbna
 
 ### English and Traditional Chinese
 
-The interface follows your browser language, and you can switch it in **Settings → Language**.
+The interface follows your browser language, and you can switch it in **Settings → General → Language**.
 
 ## Using with PixivBatchDownloader
 
@@ -88,7 +88,8 @@ You can change every hotkey in **Settings**. Hotkeys are ignored while you type 
 
 - In the radial menu, categories sit in the inner ring and their folders fan out from them. Let go on a folder to stash into it, or keep going to the outer ring of stars to rate it as well.
 - The mouse wheel switches between the single page and the whole work. The menu can also remove what you already stashed and open the full folder picker.
-- To keep Pixiv's own heart on thumbnails, choose **Settings → Thumbnail button → Pixiv heart**: a click bookmarks on Pixiv as usual, and holding it opens the radial menu.
+- To keep Pixiv's own heart on thumbnails, choose **Settings → Pixiv pages → Thumbnail button → Pixiv heart**: a click bookmarks on Pixiv as usual, and holding it opens the radial menu.
+- By default, choosing a folder in the radial menu copies the item into it. Set **Settings → Pixiv pages → Choosing a folder in the radial menu** to **Move** to also take it out of the library folder you are viewing, or out of its other folders on Pixiv.
 - Each on-page button can be turned off in **Settings**.
 
 ### Unsorted
@@ -97,11 +98,11 @@ You can change every hotkey in **Settings**. Hotkeys are ignored while you type 
 
 ### Library
 
-The library page has a sidebar tree (categories → folders) plus Users, Works and Images views, and a detail panel with notes and metadata refresh. Multi-select works with `Ctrl`/`Cmd`-click, `Shift`-click, a marquee, or Select mode. Dragging to a folder adds the items, and holding `Alt` while dragging moves them.
+The library page has a collapsible sidebar (categories → folders, Users, Works and Images views, and subscriptions) and a toolbar for filters, sorting and display. Cards sit in a justified or square grid with an adjustable size. The detail panel, with notes and metadata refresh, floats as a drawer that you can pin. Choose a light or dark theme, or match the system, in **Settings → General → Appearance**. Multi-select works with `Ctrl`/`Cmd`-click, `Shift`-click, a marquee, or Select mode. Dragging to a folder adds the items, and holding `Alt` while dragging moves them.
 
 Click a user card, or the author name on a work card, to browse that author's Pixiv works right in the library. Works you already stashed show your own copy, and you can add any of them to your folders. Double-click opens the user on Pixiv.
 
-Turn on **Settings → Library → Show quick-action button on cards** for a small button in the top-right corner of each card. Hold it (or press and drag) to open the same radial menu as on Pixiv: add to folders, rate, or remove, with Undo. Click it for the folder picker. On a selected card it can act on the whole selection.
+Turn on **Settings → General → Library → Show quick-action button on cards** for a small button in the top-right corner of each card. Hold it (or press and drag) to open the same radial menu as on Pixiv: add to folders, rate, or remove, with Undo. Click it for the folder picker. On a selected card it can act on the whole selection.
 
 ### Works deleted from Pixiv
 
@@ -109,14 +110,14 @@ When a stashed work is deleted from Pixiv, the library keeps its title, author, 
 
 ### Import and export
 
-- **Whole library** (**Settings → Backup**): importing a library file **replaces** the current library, after a confirmation. Whole-library export can optionally include your Pixiv bookmark archive (merged on import rather than replaced).
+- **Whole library** (**Settings → Backup & cloud → Backup files**): importing a library file **replaces** the current library, after a confirmation. Whole-library export can optionally include your Pixiv bookmark archive (merged on import rather than replaced).
 - **Category or folder** (its `⋯` menu, or **Import category or folder** in the sidebar): importing adds it alongside your library. A folder goes under **No category**.
 - **Format**: `.json` (metadata only) or `.zip` (with cached thumbnails). Turn on **Protect with a password** to encrypt the file as `.pixstash`. A forgotten password cannot be recovered.
-- **From a link** (**Settings → Backup → Import from link**): paste a Google Drive link of a backup shared as "Anyone with the link". No sign-in is needed.
+- **From a link** (**Settings → Backup & cloud → Import from link**): paste a Google Drive link of a backup shared as "Anyone with the link". No sign-in is needed.
 
 ### Google Drive
 
-Sign-in, sync and publishing are in **Settings → Google Drive sync**. PixStash asks only for the `drive.file` permission, so it can see only the files it created in your Drive.
+Sign-in, sync and publishing are in **Settings → Backup & cloud**. PixStash asks only for the `drive.file` permission, so it can see only the files it created in your Drive.
 
 - **Sync**
   - Your library is kept as `PixStash/library.json` in your Drive. **Sync now** merges the changes from all your computers.
