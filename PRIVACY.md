@@ -2,7 +2,7 @@
 
 English | [繁體中文](PRIVACY.zh-TW.md)
 
-Last updated: 2026-11-27
+Last updated: 2026-11-29
 
 PixStash is a browser extension for saving Pixiv users, works, and images into a private library. All core features work locally in your browser. Google Drive features are optional.
 
@@ -10,14 +10,15 @@ PixStash is a browser extension for saving Pixiv users, works, and images into a
 
 All local data stays inside your browser:
 
-- **IndexedDB**: your stashed items (Pixiv metadata snapshots of works, images, and authors), your notes, categories, folders, cached thumbnails, sync state, published links list, and subscriptions.
-- **`chrome.storage.local`**: extension settings, sync status, and—only while you are signed in with Google—your Google account email address and display name (used to show which account is signed in and to renew expired sessions).
+- **IndexedDB**: your stashed items (Pixiv metadata snapshots of works, images, and authors), your notes and ratings, categories, folders, cached thumbnails, sync state, published links list (including the encryption key of password-protected publications, so they can be updated), and subscriptions. When you turn on **Keep Pixiv bookmark info**, also metadata snapshots and thumbnails of your Pixiv bookmarks.
+- **`chrome.storage.local`**: extension settings, sync status, your Pixiv user ID and the result of the last bookmark scan (only when **Keep Pixiv bookmark info** is on), and—only while you are signed in with Google—your Google account email address and display name (used to show which account is signed in and to renew expired sessions).
 - **`chrome.storage.session`**: your Google OAuth access token and its expiry time while signed in. This is cleared automatically when the browser closes.
 - **`localStorage`**: sidebar category collapse state in the library page.
 
 ## What PixStash sends to Pixiv
 
 - PixStash sends `GET` requests to Pixiv's `ajax` endpoints (`www.pixiv.net`) and image host (`i.pximg.net`) to fetch metadata, thumbnails, hover previews, and ugoira frames for items you stash or view in the library.
+- When **Keep Pixiv bookmark info** is on and you run a scan, PixStash reads your own public and private Pixiv bookmark list.
 - Metadata requests use your browser's existing Pixiv login cookies (required for R-18 works) and are rate-limited by a configurable request gap (default 1000 ms).
 - PixStash never writes to Pixiv: it does not send `POST` requests to Pixiv and never adds bookmarks, follows, unfollows, or posts on your behalf.
 
@@ -28,7 +29,7 @@ Google Drive features are completely optional and off unless you use them:
 - **Sign-in, sync, and publishing**: PixStash requests only the `https://www.googleapis.com/auth/drive.file` OAuth scope. This grants access only to files that PixStash creates (specifically `PixStash/library.json` and files in `PixStash/Published`) or that you explicitly open with PixStash.
 - **Sign-in token and account**: the OAuth access token is kept in `chrome.storage.session` only until the browser closes. Your Google account email and display name are kept in `chrome.storage.local` while signed in. Signing out sends a best-effort revoke request to `oauth2.googleapis.com` and removes the token, account info, and local sync state.
 - **Public link import and subscriptions**: importing a backup from a Google Drive link or subscribing to a published category/folder downloads the file directly from `drive.usercontent.google.com` without cookies or sign-in.
-- **Publishing**: when you choose to publish a category or folder, PixStash uploads it to your Drive and shares it as "Anyone with the link" so others can subscribe. Anyone with that link can view its contents, including R-18 works. Your notes are excluded unless you explicitly enable "Include notes".
+- **Publishing**: when you choose to publish a category or folder, PixStash uploads it to your Drive and shares it as "Anyone with the link" so others can subscribe. Anyone with that link can view its contents, including R-18 works. Your notes and ratings are excluded unless you explicitly enable "Include notes" or "Include ratings". If you protect a publication with a password, its contents are encrypted and only people who also know the password can view them.
 
 ## No tracking, ads, or PixStash servers
 
