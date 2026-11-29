@@ -111,4 +111,30 @@ describe('createRequestQueue', () => {
     await p2;
     expect(starts).toEqual([0, 250]);
   });
+
+  it('pauseUntil delays the next task and a shorter pause does not shorten a longer one', async () => {
+    const queue = createRequestQueue(() => 100);
+    const starts: number[] = [];
+    const t0 = Date.now();
+
+    const p1 = queue.run(async () => {
+      starts.push(Date.now() - t0);
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await p1;
+
+    queue.pauseUntil(t0 + 5000);
+    queue.pauseUntil(t0 + 1000); // shorter -> must NOT shorten the 5000ms pause
+
+    const p2 = queue.run(async () => {
+      starts.push(Date.now() - t0);
+    });
+
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(starts).toEqual([0]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await p2;
+    expect(starts).toEqual([0, 5000]);
+  });
 });

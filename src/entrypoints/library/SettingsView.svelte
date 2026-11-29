@@ -9,7 +9,9 @@
   } from '../../lib/bookmarkArchive';
   import {
     BOOKMARK_ARCHIVE_LAST_SCAN_KEY,
+    BOOKMARK_ARCHIVE_PROGRESS_KEY,
     parseArchiveLastScan,
+    parseArchiveScanCheckpoint,
   } from '../../lib/bookmarkArchive';
   import {
     getAuth,
@@ -30,7 +32,7 @@
     hotkeyFromEvent,
     parseHotkey,
   } from '../../lib/hotkey';
-  import { sendRequest } from '../../lib/messages';
+  import { sendRequest, type ArchiveUnfinishedScan } from '../../lib/messages';
   import {
     clampHeartHoldMs,
     clampRadialHoldMs,
@@ -91,6 +93,7 @@
   let archiveScanning = $state(false);
   let archiveProgress = $state<ArchiveProgress | null>(null);
   let archiveLastScan = $state<ArchiveLastScan | null>(null);
+  let archiveUnfinished = $state<ArchiveUnfinishedScan | null>(null);
   let archiveError = $state<string | null>(null);
 
   async function loadArchiveStats(): Promise<void> {
@@ -106,18 +109,32 @@
         };
         archiveScanning = res.scanning;
         archiveLastScan = res.lastScan;
+        archiveUnfinished = res.unfinished;
       }
     } catch (err) {
       console.error('Failed to load archive stats:', err);
     }
   }
 
-  function formatArchiveError(result: Extract<ArchiveScanResult, { ok: false }>): string {
+  function formatArchiveError(result: {
+    ok: false;
+    error: string;
+    message?: string;
+  }): string {
     if (result.error === 'noUserId') {
       return app.tr('settings.archive.error.noUserId');
     }
     if (result.error === 'busy') {
       return app.tr('settings.archive.error.busy');
+    }
+    if (result.error === 'rateLimited') {
+      return app.tr('settings.archive.error.rateLimited');
+    }
+    if (result.error === 'noProgress') {
+      return app.tr('settings.archive.error.noProgress');
+    }
+    if (result.error === 'userMismatch') {
+      return app.tr('settings.archive.error.userMismatch');
     }
     return app.formatError(result);
   }
@@ -171,25 +188,32 @@
         archiveScanning = true;
       }
       archiveError = formatArchiveError(result);
-      return;
+    } else {
+      archiveError = null;
     }
-    archiveError = null;
     void loadArchiveStats();
   }
 
-  async function startArchiveScan(mode: ArchiveScanMode): Promise<void> {
+  async function startArchiveScan(
+    mode: ArchiveScanMode,
+    resume = false,
+  ): Promise<void> {
     if (archiveScanning) return;
     archiveError = null;
     archiveScanning = true;
     archiveProgress = null;
     try {
-      const res = await sendRequest({ type: 'archiveScan', mode });
+      const res = await sendRequest({ type: 'archiveScan', mode, resume });
       if (!res) {
         archiveScanning = false;
         archiveError = app.tr('error.generic');
         return;
       }
-      handleArchiveScanDone(res);
+      if (!res.ok) {
+        archiveScanning = res.error === 'busy';
+        archiveError = formatArchiveError(res);
+        void loadArchiveStats();
+      }
     } catch (err) {
       archiveScanning = false;
       archiveProgress = null;
@@ -217,6 +241,7 @@
     const res = await app.runRequest({ type: 'archiveClear' });
     if (res) {
       archiveLastScan = null;
+      archiveUnfinished = null;
       archiveError = null;
       app.pushToast(app.tr('settings.archive.deleted'));
       void loadArchiveStats();
@@ -253,9 +278,24 @@
       areaName: string,
     ) => {
       if (areaName !== 'local') return;
-      if (!(BOOKMARK_ARCHIVE_LAST_SCAN_KEY in changes)) return;
-      const next = changes[BOOKMARK_ARCHIVE_LAST_SCAN_KEY]?.newValue;
-      archiveLastScan = parseArchiveLastScan(next);
+      if (BOOKMARK_ARCHIVE_LAST_SCAN_KEY in changes) {
+        const next = changes[BOOKMARK_ARCHIVE_LAST_SCAN_KEY]?.newValue;
+        archiveLastScan = parseArchiveLastScan(next);
+      }
+      if (BOOKMARK_ARCHIVE_PROGRESS_KEY in changes) {
+        const next = parseArchiveScanCheckpoint(
+          changes[BOOKMARK_ARCHIVE_PROGRESS_KEY]?.newValue,
+        );
+        archiveUnfinished =
+          !archiveScanning && next
+            ? {
+                mode: next.mode,
+                startedAt: next.startedAt,
+                phase: next.phase,
+                updatedAt: next.updatedAt,
+              }
+            : null;
+      }
     };
 
     browser.runtime.onMessage.addListener(onMessage);
@@ -1091,6 +1131,26 @@
               </div>
             {/if}
 
+            {#if !archiveScanning && archiveUnfinished}
+              {@const unfinishedModeLabel = app.tr(
+                archiveUnfinished.mode === 'quick'
+                  ? 'settings.archive.quickScan'
+                  : 'settings.archive.fullScan',
+              )}
+              {@const unfinishedPhaseLabel = app.tr(
+                archiveUnfinished.phase === 'thumbs'
+                  ? 'settings.archive.phaseThumbs'
+                  : 'settings.archive.phaseList',
+              )}
+              <div class="cloud-status hint">
+                {app.tr('settings.archive.unfinished', {
+                  mode: unfinishedModeLabel,
+                  time: formatDate(archiveUnfinished.startedAt, app.activeLang),
+                  phase: unfinishedPhaseLabel,
+                })}
+              </div>
+            {/if}
+
             {#if archiveError}
               <div class="cloud-status cloud-status-error">
                 <span>{archiveError}</span>
@@ -1099,34 +1159,53 @@
           </div>
 
           <div class="btn-row">
-            <button
-              type="button"
-              class="btn btn-sm"
-              title={app.tr('settings.archive.fullScanTooltip')}
-              disabled={archiveScanning}
-              onclick={() => void startArchiveScan('full')}
-            >
-              {app.tr('settings.archive.fullScan')}
-            </button>
-
-            <button
-              type="button"
-              class="btn btn-sm"
-              title={app.tr('settings.archive.quickScanTooltip')}
-              disabled={archiveScanning}
-              onclick={() => void startArchiveScan('quick')}
-            >
-              {app.tr('settings.archive.quickScan')}
-            </button>
-
-            {#if archiveScanning}
+            {#if !archiveScanning && archiveUnfinished}
+              {@const unfinishedMode = archiveUnfinished.mode}
               <button
                 type="button"
                 class="btn btn-sm"
-                onclick={() => void cancelArchiveScan()}
+                onclick={() => void startArchiveScan(unfinishedMode, true)}
               >
-                {app.tr('settings.archive.cancel')}
+                {app.tr('settings.archive.continue')}
               </button>
+
+              <button
+                type="button"
+                class="btn btn-sm"
+                onclick={() => void startArchiveScan(unfinishedMode, false)}
+              >
+                {app.tr('settings.archive.startOver')}
+              </button>
+            {:else}
+              <button
+                type="button"
+                class="btn btn-sm"
+                title={app.tr('settings.archive.fullScanTooltip')}
+                disabled={archiveScanning}
+                onclick={() => void startArchiveScan('full')}
+              >
+                {app.tr('settings.archive.fullScan')}
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-sm"
+                title={app.tr('settings.archive.quickScanTooltip')}
+                disabled={archiveScanning}
+                onclick={() => void startArchiveScan('quick')}
+              >
+                {app.tr('settings.archive.quickScan')}
+              </button>
+
+              {#if archiveScanning}
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onclick={() => void cancelArchiveScan()}
+                >
+                  {app.tr('settings.archive.cancel')}
+                </button>
+              {/if}
             {/if}
 
             <button
@@ -1135,7 +1214,8 @@
               disabled={archiveScanning ||
                 (archiveStats.archived === 0 &&
                   archiveStats.thumbCount === 0 &&
-                  !archiveLastScan)}
+                  !archiveLastScan &&
+                  !archiveUnfinished)}
               onclick={() => void deleteArchive()}
             >
               {app.tr('settings.archive.deleteArchive')}

@@ -7,12 +7,15 @@ import {
   getArchivedBookmarks,
   getArchiveStats,
   parseArchiveLastScan,
+  parseArchiveScanCheckpoint,
   parseBookmarkWorkSnapshot,
   scanBookmarks,
   type ArchiveProgress,
+  type ArchiveScanCheckpoint,
   type PixivBookmarkWorkRaw,
 } from '../src/lib/bookmarkArchive';
 import { ensureUnsortedFolder, PixStashDB } from '../src/lib/db';
+import { HttpError } from '../src/lib/pixiv/ajax';
 import { createRequestQueue } from '../src/lib/requestQueue';
 import {
   UNSORTED_FOLDER_ID,
@@ -512,7 +515,7 @@ describe('scanBookmarks', () => {
         newlyDeleted: 0,
         deletedBeforeArchived: 0,
         removed: 0,
-        thumbsSaved: 6,
+        thumbsSaved: 7,
         thumbsFailed: 0,
       },
       changedOwnKeys: [],
@@ -810,6 +813,450 @@ describe('scanBookmarks', () => {
     });
     expect(res2.ok && res2.changedOwnKeys).toEqual([]);
     expect((await db.items.get('work:10'))?.goneAt).toBe(2000);
+  });
+
+  it('retries list 429 and completes when a later attempt succeeds', async () => {
+    const queue = createRequestQueue(() => 0);
+    const pauseSpy = vi.spyOn(queue, 'pauseUntil');
+    const sleeps: number[] = [];
+    const sleep = vi.fn(async (ms: number) => {
+      sleeps.push(ms);
+    });
+    const thumbFetch = vi.fn<typeof fetch>(async () => imageResponse('t'));
+    const resize = async (b: Blob) => b;
+
+    let attempts = 0;
+    const getJson = vi.fn(async (url: string) => {
+      if (url.includes('rest=show')) {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new HttpError('HTTP 429', 429, 5000);
+        }
+        return { works: [makeRawWork('1')], total: 1 };
+      }
+      return { works: [], total: 0 };
+    });
+
+    const res = await scanBookmarks('777', {
+      db,
+      queue,
+      getJson,
+      thumbFetch,
+      resize,
+      now: () => 1000,
+      sleep,
+    });
+
+    expect(res).toMatchObject({
+      ok: true,
+      complete: true,
+      cancelled: false,
+      counts: { saved: 1, thumbsSaved: 1 },
+    });
+    expect(attempts).toBe(2);
+    expect(sleeps).toEqual([5000]);
+    expect(pauseSpy).toHaveBeenCalledWith(6000);
+  });
+
+  it('returns rateLimited after 4 consecutive list 429 responses', async () => {
+    const queue = createRequestQueue(() => 0);
+    const sleeps: number[] = [];
+    const sleep = vi.fn(async (ms: number) => {
+      sleeps.push(ms);
+    });
+    const thumbFetch = vi.fn<typeof fetch>(async () => imageResponse('t'));
+    const resize = async (b: Blob) => b;
+
+    let attempts = 0;
+    const getJson = vi.fn(async () => {
+      attempts += 1;
+      throw new HttpError('HTTP 429', 429, null);
+    });
+
+    const res = await scanBookmarks('777', {
+      db,
+      queue,
+      getJson,
+      thumbFetch,
+      resize,
+      now: () => 1000,
+      sleep,
+    });
+
+    expect(res).toEqual({
+      ok: false,
+      error: 'rateLimited',
+      message: 'HTTP 429',
+      changedOwnKeys: [],
+    });
+    expect(attempts).toBe(4);
+    expect(sleeps).toEqual([30_000, 60_000, 120_000]);
+  });
+
+  it('retries thumb 429 and completes when a later attempt succeeds', async () => {
+    const queue = createRequestQueue(() => 0);
+    const sleeps: number[] = [];
+    const sleep = vi.fn(async (ms: number) => {
+      sleeps.push(ms);
+    });
+    const resize = async (b: Blob) => b;
+
+    let thumbAttempts = 0;
+    const thumbFetch = vi.fn<typeof fetch>(async () => {
+      thumbAttempts += 1;
+      if (thumbAttempts === 1) {
+        return new Response(null, {
+          status: 429,
+          headers: { 'Retry-After': '12' },
+        });
+      }
+      return imageResponse('ok');
+    });
+
+    const res = await scanBookmarks('777', {
+      db,
+      queue,
+      getJson: async (url) =>
+        url.includes('rest=show')
+          ? { works: [makeRawWork('1')], total: 1 }
+          : { works: [], total: 0 },
+      thumbFetch,
+      resize,
+      now: () => 1000,
+      sleep,
+    });
+
+    expect(res).toMatchObject({
+      ok: true,
+      complete: true,
+      counts: { saved: 1, thumbsSaved: 1, thumbsFailed: 0 },
+    });
+    expect(thumbAttempts).toBe(2);
+    expect(sleeps).toEqual([12_000]);
+  });
+
+  it('returns rateLimited when thumb 429 retries are exhausted', async () => {
+    const queue = createRequestQueue(() => 0);
+    const sleeps: number[] = [];
+    const sleep = vi.fn(async (ms: number) => {
+      sleeps.push(ms);
+    });
+    const resize = async (b: Blob) => b;
+
+    let thumbAttempts = 0;
+    const thumbFetch = vi.fn<typeof fetch>(async () => {
+      thumbAttempts += 1;
+      return new Response(null, { status: 429 });
+    });
+
+    const res = await scanBookmarks('777', {
+      db,
+      queue,
+      getJson: async (url) =>
+        url.includes('rest=show')
+          ? { works: [makeRawWork('1')], total: 1 }
+          : { works: [], total: 0 },
+      thumbFetch,
+      resize,
+      now: () => 1000,
+      sleep,
+    });
+
+    expect(res).toEqual({
+      ok: false,
+      error: 'rateLimited',
+      message: 'HTTP 429',
+      changedOwnKeys: [],
+    });
+    expect(thumbAttempts).toBe(4);
+    expect(sleeps).toEqual([30_000, 60_000, 120_000]);
+  });
+
+  it('stops with fetchFailed after 10 consecutive thumb 404 failures', async () => {
+    const queue = createRequestQueue(() => 0);
+    const resize = async (b: Blob) => b;
+    const works = Array.from({ length: 12 }, (_, i) => makeRawWork(String(i + 1)));
+    const thumbFetch = vi.fn<typeof fetch>(
+      async () => new Response(null, { status: 404 }),
+    );
+
+    const res = await scanBookmarks('777', {
+      db,
+      queue,
+      getJson: async (url) =>
+        url.includes('rest=show')
+          ? { works, total: works.length }
+          : { works: [], total: 0 },
+      thumbFetch,
+      resize,
+      now: () => 1000,
+      sleep: async () => {},
+    });
+
+    expect(res).toEqual({
+      ok: false,
+      error: 'fetchFailed',
+      message: 'Too many thumbnail failures in a row',
+      changedOwnKeys: [],
+    });
+    expect(thumbFetch).toHaveBeenCalledTimes(10);
+  });
+
+  it('saves checkpoints before first request, after each list page, on show->hide, and before thumbs', async () => {
+    const queue = createRequestQueue(() => 0);
+    const resize = async (b: Blob) => b;
+    const thumbFetch = vi.fn<typeof fetch>(async () => imageResponse('t'));
+    const checkpoints: ArchiveScanCheckpoint[] = [];
+
+    const res = await scanBookmarks('777', {
+      db,
+      queue,
+      thumbFetch,
+      resize,
+      now: () => 5000,
+      saveCheckpoint: async (cp) => {
+        checkpoints.push(cp);
+      },
+      getJson: async (url) => {
+        if (url.includes('rest=show')) {
+          if (url.includes('offset=0')) {
+            return { works: [makeRawWork('1'), makeRawWork('2')], total: 3 };
+          }
+          return { works: [makeRawWork('3')], total: 3 };
+        }
+        return {
+          works: [
+            makeRawWork('4', { bookmarkData: { id: 'bm-4', private: true } }),
+          ],
+          total: 1,
+        };
+      },
+    });
+
+    expect(res.ok && res.complete).toBe(true);
+    expect(
+      checkpoints.map((c) => ({
+        phase: c.phase,
+        rest: c.rest,
+        offset: c.offset,
+        saved: c.counts.saved,
+      })),
+    ).toEqual([
+      { phase: 'list', rest: 'show', offset: 0, saved: 0 },
+      { phase: 'list', rest: 'show', offset: 2, saved: 2 },
+      { phase: 'list', rest: 'hide', offset: 0, saved: 3 },
+      { phase: 'list', rest: 'hide', offset: 1, saved: 4 },
+      { phase: 'thumbs', rest: 'hide', offset: 0, saved: 4 },
+    ]);
+  });
+
+  it('resumes from checkpoint with rest=hide, skips show, and preserves original startedAt for removedAt', async () => {
+    const queue = createRequestQueue(() => 0);
+    const resize = async (b: Blob) => b;
+    const thumbFetch = vi.fn<typeof fetch>(async () => imageResponse('t'));
+
+    // Work 1 was seen in the earlier segment of this scan (lastSeenAt = 1000 === startedAt).
+    // Work 2 was only seen in an older scan (lastSeenAt = 500 < startedAt) -> should be marked removed.
+    await db.pixivBookmarks.bulkPut([
+      {
+        illustId: '1',
+        bookmarkId: 'bm-1',
+        private: false,
+        snapshot: parseBookmarkWorkSnapshot(makeRawWork('1'), 1000),
+        firstSeenAt: 1000,
+        lastSeenAt: 1000,
+      },
+      {
+        illustId: '2',
+        bookmarkId: 'bm-2',
+        private: false,
+        snapshot: parseBookmarkWorkSnapshot(makeRawWork('2'), 500),
+        firstSeenAt: 500,
+        lastSeenAt: 500,
+      },
+    ]);
+
+    const requested: string[] = [];
+    const getJson = vi.fn(async (url: string) => {
+      requested.push(url);
+      return {
+        works: [
+          makeRawWork('3', { bookmarkData: { id: 'bm-3', private: true } }),
+        ],
+        total: 1,
+      };
+    });
+
+    const checkpoint: ArchiveScanCheckpoint = {
+      userId: '777',
+      mode: 'full',
+      startedAt: 1000,
+      phase: 'list',
+      rest: 'hide',
+      offset: 0,
+      counts: {
+        saved: 1,
+        updated: 0,
+        newlyDeleted: 0,
+        deletedBeforeArchived: 0,
+        removed: 0,
+        thumbsSaved: 0,
+        thumbsFailed: 0,
+      },
+      updatedAt: 1500,
+    };
+
+    const res = await scanBookmarks('777', {
+      db,
+      queue,
+      getJson,
+      thumbFetch,
+      resize,
+      now: () => 2000,
+      resumeFrom: checkpoint,
+    });
+
+    expect(res).toMatchObject({
+      ok: true,
+      mode: 'full',
+      complete: true,
+      cancelled: false,
+      counts: {
+        saved: 2,
+        removed: 1,
+      },
+    });
+    expect(requested).toHaveLength(1);
+    expect(requested[0]).toContain('rest=hide');
+    expect(requested[0]).toContain('offset=0');
+    expect((await db.pixivBookmarks.get('1'))?.removedAt).toBeUndefined();
+    expect((await db.pixivBookmarks.get('2'))?.removedAt).toBe(2000);
+  });
+
+  it('resumes in phase thumbs: skips list requests and fetches missing thumbs from DB', async () => {
+    const queue = createRequestQueue(() => 0);
+    const resize = async (b: Blob) => b;
+    const thumbFetch = vi.fn<typeof fetch>(async () => imageResponse('t'));
+    const getJson = vi.fn(async () => {
+      throw new Error('list should not be called');
+    });
+
+    // Work 1 already has a thumb; work 2 is live without a thumb; work 3 is deleted without a thumb.
+    await db.pixivBookmarks.bulkPut([
+      {
+        illustId: '1',
+        bookmarkId: 'bm-1',
+        private: false,
+        snapshot: parseBookmarkWorkSnapshot(makeRawWork('1'), 1000),
+        firstSeenAt: 1000,
+        lastSeenAt: 1000,
+      },
+      {
+        illustId: '2',
+        bookmarkId: 'bm-2',
+        private: false,
+        snapshot: parseBookmarkWorkSnapshot(makeRawWork('2'), 1000),
+        firstSeenAt: 1000,
+        lastSeenAt: 1000,
+      },
+      {
+        illustId: '3',
+        bookmarkId: 'bm-3',
+        private: false,
+        snapshot: parseBookmarkWorkSnapshot(makeRawWork('3'), 1000),
+        firstSeenAt: 1000,
+        lastSeenAt: 1000,
+        deletedAt: 1000,
+      },
+    ]);
+    await db.pixivBookmarkThumbs.put({
+      illustId: '1',
+      blob: new Blob(['existing'], { type: 'image/jpeg' }),
+      mime: 'image/jpeg',
+      savedAt: 1000,
+    });
+
+    const checkpoint: ArchiveScanCheckpoint = {
+      userId: '777',
+      mode: 'full',
+      startedAt: 1000,
+      phase: 'thumbs',
+      rest: 'hide',
+      offset: 0,
+      counts: {
+        saved: 2,
+        updated: 0,
+        newlyDeleted: 1,
+        deletedBeforeArchived: 0,
+        removed: 0,
+        thumbsSaved: 1,
+        thumbsFailed: 0,
+      },
+      updatedAt: 1500,
+    };
+
+    const res = await scanBookmarks('777', {
+      db,
+      queue,
+      getJson,
+      thumbFetch,
+      resize,
+      now: () => 2000,
+      resumeFrom: checkpoint,
+    });
+
+    expect(res).toMatchObject({
+      ok: true,
+      mode: 'full',
+      complete: true,
+      cancelled: false,
+      counts: {
+        saved: 2,
+        newlyDeleted: 1,
+        thumbsSaved: 2,
+        thumbsFailed: 0,
+      },
+    });
+    expect(getJson).not.toHaveBeenCalled();
+    expect(thumbFetch).toHaveBeenCalledTimes(1);
+    expect(String(thumbFetch.mock.calls[0]?.[0])).toContain('/2_p0.jpg');
+    expect(await db.pixivBookmarkThumbs.get('2')).toBeDefined();
+    expect(await db.pixivBookmarkThumbs.get('3')).toBeUndefined();
+  });
+});
+
+describe('parseArchiveScanCheckpoint', () => {
+  const valid: ArchiveScanCheckpoint = {
+    userId: '777',
+    mode: 'full',
+    startedAt: 1000,
+    phase: 'list',
+    rest: 'show',
+    offset: 100,
+    counts: {
+      saved: 10,
+      updated: 2,
+      newlyDeleted: 1,
+      deletedBeforeArchived: 0,
+      removed: 0,
+      thumbsSaved: 0,
+      thumbsFailed: 0,
+    },
+    updatedAt: 2000,
+  };
+
+  it('accepts valid checkpoints and rejects malformed inputs', () => {
+    expect(parseArchiveScanCheckpoint(valid)).toEqual(valid);
+    expect(parseArchiveScanCheckpoint(null)).toBeNull();
+    expect(parseArchiveScanCheckpoint({})).toBeNull();
+    expect(parseArchiveScanCheckpoint({ ...valid, userId: '' })).toBeNull();
+    expect(parseArchiveScanCheckpoint({ ...valid, mode: 'other' })).toBeNull();
+    expect(parseArchiveScanCheckpoint({ ...valid, phase: 'done' })).toBeNull();
+    expect(parseArchiveScanCheckpoint({ ...valid, rest: 'all' })).toBeNull();
+    expect(parseArchiveScanCheckpoint({ ...valid, offset: -1 })).toBeNull();
+    expect(
+      parseArchiveScanCheckpoint({ ...valid, counts: { saved: 1 } }),
+    ).toBeNull();
   });
 });
 

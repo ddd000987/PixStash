@@ -392,7 +392,12 @@ export type AddFromSubscriptionsResult =
 export interface ArchiveScanRequest {
   type: 'archiveScan';
   mode?: ArchiveScanMode;
+  resume?: boolean;
 }
+
+export type ArchiveScanStartResult =
+  | { ok: true; started: true }
+  | ErrorResult;
 
 export interface ArchiveCancelRequest {
   type: 'archiveCancel';
@@ -400,6 +405,13 @@ export interface ArchiveCancelRequest {
 
 export interface ArchiveStatsRequest {
   type: 'archiveStats';
+}
+
+export interface ArchiveUnfinishedScan {
+  mode: ArchiveScanMode;
+  startedAt: number;
+  phase: ArchiveScanPhase;
+  updatedAt: number;
 }
 
 export type ArchiveStatsResult =
@@ -412,6 +424,7 @@ export type ArchiveStatsResult =
       thumbBytes: number;
       scanning: boolean;
       lastScan: ArchiveLastScan | null;
+      unfinished: ArchiveUnfinishedScan | null;
     }
   | ErrorResult;
 
@@ -565,7 +578,7 @@ export interface RequestMap {
     request: AddFromSubscriptionsRequest;
     response: AddFromSubscriptionsResult;
   };
-  archiveScan: { request: ArchiveScanRequest; response: ArchiveScanResult };
+  archiveScan: { request: ArchiveScanRequest; response: ArchiveScanStartResult };
   archiveCancel: { request: ArchiveCancelRequest; response: OkResult };
   archiveStats: { request: ArchiveStatsRequest; response: ArchiveStatsResult };
   getArchivedBookmarks: {

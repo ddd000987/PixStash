@@ -2,7 +2,7 @@
 // See docs/SPEC.md section 14.
 
 import type { PixStashDB } from './db';
-import type { GetJson } from './pixiv/ajax';
+import { HttpError, parseRetryAfter, type GetJson } from './pixiv/ajax';
 import { toIllustType, toXRestrict } from './pixiv/api';
 import { dropUnsortedIfFiled } from './repo';
 import type { RequestQueue } from './requestQueue';
@@ -20,9 +20,15 @@ import {
 
 export const PIXIV_USER_ID_STORAGE_KEY = 'pixivUserId';
 export const BOOKMARK_ARCHIVE_LAST_SCAN_KEY = 'bookmarkArchiveLastScan';
+export const BOOKMARK_ARCHIVE_PROGRESS_KEY = 'bookmarkArchiveProgress';
 
 export const SCAN_PAGE_LIMIT = 100;
 export const BOOKMARK_PAGE_LIMIT = 48;
+export const MIN_SCAN_GAP_MS = 1000;
+
+const RATE_LIMIT_BACKOFF_MS = [30_000, 60_000, 120_000] as const;
+const MAX_CONSECUTIVE_THUMB_FAILURES = 10;
+const THUMB_CHECKPOINT_INTERVAL = 25;
 
 export type BookmarkRest = 'show' | 'hide';
 
@@ -75,6 +81,25 @@ export interface ArchiveLastScan {
   counts: ArchiveScanCounts;
 }
 
+export interface ArchiveScanCheckpoint {
+  userId: string;
+  mode: ArchiveScanMode;
+  startedAt: number;
+  phase: ArchiveScanPhase;
+  rest: BookmarkRest;
+  offset: number;
+  counts: ArchiveScanCounts;
+  updatedAt: number;
+}
+
+export type ArchiveScanErrorCode =
+  | 'busy'
+  | 'noUserId'
+  | 'fetchFailed'
+  | 'rateLimited'
+  | 'noProgress'
+  | 'userMismatch';
+
 export type ArchiveScanResult =
   | {
       ok: true;
@@ -86,11 +111,73 @@ export type ArchiveScanResult =
     }
   | {
       ok: false;
+      /** Known codes include 'busy', 'noUserId', 'fetchFailed', 'rateLimited', 'noProgress', 'userMismatch'. */
       error: string;
       message?: string;
       /** Own items whose `goneAt` was already written before the failure. */
       changedOwnKeys?: string[];
     };
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function parseArchiveScanCounts(raw: unknown): ArchiveScanCounts | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Partial<ArchiveScanCounts>;
+  if (
+    !isFiniteNumber(c.saved) ||
+    !isFiniteNumber(c.updated) ||
+    !isFiniteNumber(c.newlyDeleted) ||
+    !isFiniteNumber(c.deletedBeforeArchived) ||
+    !isFiniteNumber(c.removed) ||
+    !isFiniteNumber(c.thumbsSaved) ||
+    !isFiniteNumber(c.thumbsFailed)
+  ) {
+    return null;
+  }
+  return {
+    saved: c.saved,
+    updated: c.updated,
+    newlyDeleted: c.newlyDeleted,
+    deletedBeforeArchived: c.deletedBeforeArchived,
+    removed: c.removed,
+    thumbsSaved: c.thumbsSaved,
+    thumbsFailed: c.thumbsFailed,
+  };
+}
+
+export function parseArchiveScanCheckpoint(
+  raw: unknown,
+): ArchiveScanCheckpoint | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Partial<ArchiveScanCheckpoint>;
+  if (
+    typeof rec.userId !== 'string' ||
+    rec.userId.length === 0 ||
+    (rec.mode !== 'full' && rec.mode !== 'quick') ||
+    !isFiniteNumber(rec.startedAt) ||
+    (rec.phase !== 'list' && rec.phase !== 'thumbs') ||
+    (rec.rest !== 'show' && rec.rest !== 'hide') ||
+    !isFiniteNumber(rec.offset) ||
+    rec.offset < 0 ||
+    !isFiniteNumber(rec.updatedAt)
+  ) {
+    return null;
+  }
+  const counts = parseArchiveScanCounts(rec.counts);
+  if (!counts) return null;
+  return {
+    userId: rec.userId,
+    mode: rec.mode,
+    startedAt: rec.startedAt,
+    phase: rec.phase,
+    rest: rec.rest,
+    offset: rec.offset,
+    counts,
+    updatedAt: rec.updatedAt,
+  };
+}
 
 export function parseArchiveLastScan(raw: unknown): ArchiveLastScan | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -128,8 +215,11 @@ export interface ScanBookmarksDeps {
   thumbFetch?: typeof fetch;
   resize?: (blob: Blob) => Promise<Blob>;
   now?: () => number;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   onProgress?: (progress: ArchiveProgress) => void;
   signal?: AbortSignal;
+  resumeFrom?: ArchiveScanCheckpoint;
+  saveCheckpoint?: (cp: ArchiveScanCheckpoint) => Promise<void>;
 }
 
 export function bookmarksListUrl(
@@ -196,239 +286,349 @@ function isPximgUrl(url: string): boolean {
   }
 }
 
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || status === 503;
+}
+
+function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export async function scanBookmarks(
   userId: string,
   deps: ScanBookmarksDeps,
 ): Promise<ArchiveScanResult> {
-  const { db, getJson, queue, onProgress, signal } = deps;
-  const mode: ArchiveScanMode = deps.mode === 'quick' ? 'quick' : 'full';
+  const { db, getJson, queue, onProgress, signal, resumeFrom, saveCheckpoint } =
+    deps;
+  const mode: ArchiveScanMode = resumeFrom
+    ? resumeFrom.mode
+    : deps.mode === 'quick'
+      ? 'quick'
+      : 'full';
   const thumbFetch = deps.thumbFetch ?? fetch;
   const resize = deps.resize ?? resizeThumb;
   const nowFn = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? defaultSleep;
 
-  const counts: ArchiveScanCounts = {
-    saved: 0,
-    updated: 0,
-    newlyDeleted: 0,
-    deletedBeforeArchived: 0,
-    removed: 0,
-    thumbsSaved: 0,
-    thumbsFailed: 0,
-  };
+  const counts: ArchiveScanCounts = resumeFrom
+    ? { ...resumeFrom.counts }
+    : {
+        saved: 0,
+        updated: 0,
+        newlyDeleted: 0,
+        deletedBeforeArchived: 0,
+        removed: 0,
+        thumbsSaved: 0,
+        thumbsFailed: 0,
+      };
 
-  const scanStartedAt = nowFn();
+  const scanStartedAt = resumeFrom ? resumeFrom.startedAt : nowFn();
   const thumbQueue = new Map<string, string>();
   const changedOwnKeys = new Set<string>();
   let listDone = 0;
   let showTotal = 0;
   let hideTotal = 0;
 
-  // Step 1 & 2: Read rest=show then rest=hide page by page.
-  for (const rest of ['show', 'hide'] as const) {
-    let offset = 0;
-    let firstPage = true;
+  const cancelledResult = (): ArchiveScanResult => ({
+    ok: true,
+    mode,
+    complete: false,
+    cancelled: true,
+    counts,
+    changedOwnKeys: [...changedOwnKeys],
+  });
 
-    while (true) {
-      if (signal?.aborted) {
-        return {
-          ok: true,
-          mode,
-          complete: false,
-          cancelled: true,
-          counts,
-          changedOwnKeys: [...changedOwnKeys],
-        };
+  const emitCheckpoint = async (
+    phase: ArchiveScanPhase,
+    rest: BookmarkRest,
+    offset: number,
+  ): Promise<void> => {
+    if (!saveCheckpoint) return;
+    await saveCheckpoint({
+      userId,
+      mode,
+      startedAt: scanStartedAt,
+      phase,
+      rest,
+      offset,
+      counts: { ...counts },
+      updatedAt: nowFn(),
+    });
+  };
+
+  if (signal?.aborted) {
+    return cancelledResult();
+  }
+
+  if (!resumeFrom) {
+    await emitCheckpoint('list', 'show', 0);
+  }
+
+  // Step 1 & 2: Read rest=show then rest=hide page by page (skipped when resuming in thumbs phase).
+  if (resumeFrom?.phase !== 'thumbs') {
+    const rests: readonly BookmarkRest[] =
+      resumeFrom?.rest === 'hide' ? ['hide'] : ['show', 'hide'];
+
+    for (const rest of rests) {
+      let offset =
+        resumeFrom && resumeFrom.rest === rest
+          ? Math.max(0, resumeFrom.offset - SCAN_PAGE_LIMIT)
+          : 0;
+      if (resumeFrom && resumeFrom.rest === rest) {
+        listDone = offset;
       }
+      let firstPage = true;
 
-      let body: PixivBookmarkListBody;
-      try {
-        const url = bookmarksListUrl(userId, rest, offset, SCAN_PAGE_LIMIT, '');
-        const raw = await queue.run(() => getJson(url));
-        body = parseBookmarkListBody(raw);
-      } catch (err) {
+      while (true) {
         if (signal?.aborted) {
-          return {
-            ok: true,
-            mode,
-            complete: false,
-            cancelled: true,
-            counts,
-            changedOwnKeys: [...changedOwnKeys],
-          };
-        }
-        return {
-          ok: false,
-          error: 'fetchFailed',
-          message: err instanceof Error ? err.message : String(err),
-          changedOwnKeys: [...changedOwnKeys],
-        };
-      }
-
-      if (signal?.aborted) {
-        return {
-          ok: true,
-          mode,
-          complete: false,
-          cancelled: true,
-          counts,
-          changedOwnKeys: [...changedOwnKeys],
-        };
-      }
-
-      if (firstPage) {
-        if (rest === 'show') {
-          showTotal = body.total;
-        } else {
-          hideTotal = body.total;
-        }
-        firstPage = false;
-      }
-
-      const { works, total } = body;
-      const now = Math.max(scanStartedAt, nowFn());
-      let sawKnownOnPage = false;
-
-      for (const work of works) {
-        const illustId =
-          work.id !== undefined && work.id !== null ? String(work.id) : '';
-        if (!illustId) continue;
-
-        const existing = await db.pixivBookmarks.get(illustId);
-        const rawBookmarkId =
-          work.bookmarkData?.id !== undefined && work.bookmarkData?.id !== null
-            ? String(work.bookmarkData.id)
-            : '';
-        if (
-          existing !== undefined &&
-          rawBookmarkId !== '' &&
-          existing.bookmarkId === rawBookmarkId
-        ) {
-          sawKnownOnPage = true;
+          return cancelledResult();
         }
 
-        if (work.isMasked) {
-          if (existing) {
-            const updated: PixivBookmark = {
-              illustId: existing.illustId,
-              bookmarkId: rawBookmarkId || existing.bookmarkId,
-              private: rest === 'hide',
-              snapshot: existing.snapshot,
-              firstSeenAt: existing.firstSeenAt,
-              lastSeenAt: now,
-              deletedAt: existing.deletedAt ?? now,
-            };
-            if (existing.deletedAt === undefined) {
-              counts.newlyDeleted += 1;
-            }
-            await db.pixivBookmarks.put(updated);
-          } else {
-            counts.deletedBeforeArchived += 1;
+        let body: PixivBookmarkListBody | null = null;
+        for (let attempt = 0; attempt <= RATE_LIMIT_BACKOFF_MS.length; attempt += 1) {
+          if (signal?.aborted) {
+            return cancelledResult();
           }
+          try {
+            const url = bookmarksListUrl(
+              userId,
+              rest,
+              offset,
+              SCAN_PAGE_LIMIT,
+              '',
+            );
+            const raw = await queue.run(() => getJson(url));
+            body = parseBookmarkListBody(raw);
+            break;
+          } catch (err) {
+            if (signal?.aborted) {
+              return cancelledResult();
+            }
+            if (err instanceof HttpError && isRetryableStatus(err.status)) {
+              if (attempt < RATE_LIMIT_BACKOFF_MS.length) {
+                const delay =
+                  err.retryAfterMs ?? RATE_LIMIT_BACKOFF_MS[attempt]!;
+                queue.pauseUntil(nowFn() + delay);
+                await sleep(delay, signal);
+                if (signal?.aborted) {
+                  return cancelledResult();
+                }
+                continue;
+              }
+              return {
+                ok: false,
+                error: 'rateLimited',
+                message: err.message,
+                changedOwnKeys: [...changedOwnKeys],
+              };
+            }
+            return {
+              ok: false,
+              error: 'fetchFailed',
+              message: err instanceof Error ? err.message : String(err),
+              changedOwnKeys: [...changedOwnKeys],
+            };
+          }
+        }
+
+        if (!body || signal?.aborted) {
+          return cancelledResult();
+        }
+
+        if (firstPage) {
+          if (rest === 'show') {
+            showTotal = body.total;
+          } else {
+            hideTotal = body.total;
+          }
+          firstPage = false;
+        }
+
+        const { works, total } = body;
+        const now = Math.max(scanStartedAt, nowFn());
+        let sawKnownOnPage = false;
+
+        for (const work of works) {
+          const illustId =
+            work.id !== undefined && work.id !== null ? String(work.id) : '';
+          if (!illustId) continue;
+
+          const existing = await db.pixivBookmarks.get(illustId);
+          const rawBookmarkId =
+            work.bookmarkData?.id !== undefined &&
+            work.bookmarkData?.id !== null
+              ? String(work.bookmarkData.id)
+              : '';
+          if (
+            existing !== undefined &&
+            existing.lastSeenAt < scanStartedAt &&
+            rawBookmarkId !== '' &&
+            existing.bookmarkId === rawBookmarkId
+          ) {
+            sawKnownOnPage = true;
+          }
+
+          if (work.isMasked) {
+            if (existing) {
+              const updated: PixivBookmark = {
+                illustId: existing.illustId,
+                bookmarkId: rawBookmarkId || existing.bookmarkId,
+                private: rest === 'hide',
+                snapshot: existing.snapshot,
+                firstSeenAt: existing.firstSeenAt,
+                lastSeenAt: now,
+                deletedAt: existing.deletedAt ?? now,
+              };
+              if (existing.deletedAt === undefined) {
+                counts.newlyDeleted += 1;
+              }
+              await db.pixivBookmarks.put(updated);
+            } else {
+              counts.deletedBeforeArchived += 1;
+            }
+
+            const ownItems = await db.items
+              .where('pixivId')
+              .equals(illustId)
+              .toArray();
+            const toMarkGone: Item[] = [];
+            for (const own of ownItems) {
+              if (own.type !== 'user' && own.goneAt === undefined) {
+                toMarkGone.push({ ...own, goneAt: now });
+                changedOwnKeys.add(own.key);
+              }
+            }
+            if (toMarkGone.length > 0) {
+              await db.items.bulkPut(toMarkGone);
+            }
+            continue;
+          }
+
+          const snapshot = parseBookmarkWorkSnapshot(work, now);
+          const bookmarkId = rawBookmarkId || (existing?.bookmarkId ?? '');
+
+          const record: PixivBookmark = {
+            illustId,
+            bookmarkId,
+            private: rest === 'hide',
+            snapshot,
+            firstSeenAt: existing ? existing.firstSeenAt : now,
+            lastSeenAt: now,
+          };
+          await db.pixivBookmarks.put(record);
 
           const ownItems = await db.items
             .where('pixivId')
             .equals(illustId)
             .toArray();
-          const toMarkGone: Item[] = [];
+          const toClearGone: Item[] = [];
           for (const own of ownItems) {
-            if (own.type !== 'user' && own.goneAt === undefined) {
-              toMarkGone.push({ ...own, goneAt: now });
+            if (own.type !== 'user' && own.goneAt !== undefined) {
+              const cleared = { ...own };
+              delete cleared.goneAt;
+              toClearGone.push(cleared);
               changedOwnKeys.add(own.key);
             }
           }
-          if (toMarkGone.length > 0) {
-            await db.items.bulkPut(toMarkGone);
+          if (toClearGone.length > 0) {
+            await db.items.bulkPut(toClearGone);
           }
-          continue;
-        }
 
-        const snapshot = parseBookmarkWorkSnapshot(work, now);
-        const bookmarkId = rawBookmarkId || (existing?.bookmarkId ?? '');
+          if (existing) {
+            counts.updated += 1;
+          } else {
+            counts.saved += 1;
+          }
 
-        const record: PixivBookmark = {
-          illustId,
-          bookmarkId,
-          private: rest === 'hide',
-          snapshot,
-          firstSeenAt: existing ? existing.firstSeenAt : now,
-          lastSeenAt: now,
-        };
-        await db.pixivBookmarks.put(record);
-
-        const ownItems = await db.items
-          .where('pixivId')
-          .equals(illustId)
-          .toArray();
-        const toClearGone: Item[] = [];
-        for (const own of ownItems) {
-          if (own.type !== 'user' && own.goneAt !== undefined) {
-            const cleared = { ...own };
-            delete cleared.goneAt;
-            toClearGone.push(cleared);
-            changedOwnKeys.add(own.key);
+          if (isPximgUrl(snapshot.thumbUrl)) {
+            const thumbUrlChanged =
+              existing !== undefined &&
+              existing.snapshot.thumbUrl !== snapshot.thumbUrl;
+            const hasThumb = thumbUrlChanged
+              ? false
+              : (await db.pixivBookmarkThumbs.get(illustId)) !== undefined;
+            if (!hasThumb) {
+              thumbQueue.set(illustId, snapshot.thumbUrl);
+            }
           }
         }
-        if (toClearGone.length > 0) {
-          await db.items.bulkPut(toClearGone);
-        }
 
-        if (existing) {
-          counts.updated += 1;
-        } else {
-          counts.saved += 1;
-        }
+        listDone += works.length;
+        onProgress?.({
+          phase: 'list',
+          done: listDone,
+          total: Math.max(listDone, showTotal + hideTotal),
+        });
 
-        if (isPximgUrl(snapshot.thumbUrl)) {
-          const thumbUrlChanged =
-            existing !== undefined &&
-            existing.snapshot.thumbUrl !== snapshot.thumbUrl;
-          const hasThumb = thumbUrlChanged
-            ? false
-            : (await db.pixivBookmarkThumbs.get(illustId)) !== undefined;
-          if (!hasThumb) {
-            thumbQueue.set(illustId, snapshot.thumbUrl);
+        offset += works.length;
+        const restDone =
+          works.length === 0 ||
+          offset >= total ||
+          (mode === 'quick' && sawKnownOnPage);
+
+        if (restDone) {
+          if (rest === 'show') {
+            await emitCheckpoint('list', 'hide', 0);
+          } else {
+            await emitCheckpoint('list', 'hide', offset);
           }
+          break;
         }
-      }
-
-      listDone += works.length;
-      onProgress?.({
-        phase: 'list',
-        done: listDone,
-        total: Math.max(listDone, showTotal + hideTotal),
-      });
-
-      offset += works.length;
-      if (
-        works.length === 0 ||
-        offset >= total ||
-        (mode === 'quick' && sawKnownOnPage)
-      ) {
-        break;
+        await emitCheckpoint('list', rest, offset);
       }
     }
-  }
 
-  // Step 3: Only on a full scan where both lists were read to the end.
-  if (mode === 'full') {
-    const removedAt = Math.max(scanStartedAt, nowFn());
-    const stale = await db.pixivBookmarks
-      .where('lastSeenAt')
-      .below(scanStartedAt)
-      .toArray();
-    const toMarkRemoved: PixivBookmark[] = [];
-    for (const record of stale) {
-      if (record.removedAt === undefined) {
-        toMarkRemoved.push({ ...record, removedAt });
+    // Step 3: Only on a full scan where both lists were read to the end.
+    if (mode === 'full') {
+      const removedAt = Math.max(scanStartedAt, nowFn());
+      const stale = await db.pixivBookmarks
+        .where('lastSeenAt')
+        .below(scanStartedAt)
+        .toArray();
+      const toMarkRemoved: PixivBookmark[] = [];
+      for (const record of stale) {
+        if (record.removedAt === undefined) {
+          toMarkRemoved.push({ ...record, removedAt });
+        }
       }
-    }
-    if (toMarkRemoved.length > 0) {
-      await db.pixivBookmarks.bulkPut(toMarkRemoved);
-      counts.removed = toMarkRemoved.length;
+      if (toMarkRemoved.length > 0) {
+        await db.pixivBookmarks.bulkPut(toMarkRemoved);
+        counts.removed = toMarkRemoved.length;
+      }
     }
   }
 
   // Step 4: Download thumbnails through the same request queue.
+  await emitCheckpoint('thumbs', 'hide', 0);
+
+  // Union in-memory queue (including changed thumbUrls) with any archived live
+  // bookmark that currently has no saved thumbnail in IndexedDB.
+  const existingThumbKeys = new Set(
+    (await db.pixivBookmarkThumbs.toCollection().primaryKeys()).map(String),
+  );
+  const allBookmarks = await db.pixivBookmarks.toArray();
+  for (const rec of allBookmarks) {
+    if (
+      rec.deletedAt === undefined &&
+      !existingThumbKeys.has(rec.illustId) &&
+      !thumbQueue.has(rec.illustId) &&
+      isPximgUrl(rec.snapshot.thumbUrl)
+    ) {
+      thumbQueue.set(rec.illustId, rec.snapshot.thumbUrl);
+    }
+  }
+
   const thumbEntries = [...thumbQueue.entries()];
   const thumbsTotal = thumbEntries.length;
   if (thumbsTotal > 0) {
@@ -436,35 +636,65 @@ export async function scanBookmarks(
   }
 
   let thumbsDone = 0;
+  let consecutiveThumbFailures = 0;
   for (const [illustId, thumbUrl] of thumbEntries) {
     if (signal?.aborted) {
-      return {
-        ok: true,
-        mode,
-        complete: false,
-        cancelled: true,
-        counts,
-        changedOwnKeys: [...changedOwnKeys],
-      };
+      return cancelledResult();
     }
 
-    try {
-      const res = await queue.run(() =>
-        thumbFetch(thumbUrl, { credentials: 'omit' }),
-      );
+    let fetched = false;
+    for (let attempt = 0; attempt <= RATE_LIMIT_BACKOFF_MS.length; attempt += 1) {
       if (signal?.aborted) {
+        return cancelledResult();
+      }
+
+      let res: Response;
+      try {
+        res = await queue.run(() =>
+          thumbFetch(thumbUrl, { credentials: 'omit' }),
+        );
+      } catch {
+        if (signal?.aborted) {
+          return cancelledResult();
+        }
+        counts.thumbsFailed += 1;
+        consecutiveThumbFailures += 1;
+        fetched = true;
+        break;
+      }
+
+      if (signal?.aborted) {
+        return cancelledResult();
+      }
+
+      if (isRetryableStatus(res.status)) {
+        if (attempt < RATE_LIMIT_BACKOFF_MS.length) {
+          const retryAfterHeader = res.headers?.get?.('Retry-After') ?? null;
+          const retryAfterMs = parseRetryAfter(retryAfterHeader, nowFn());
+          const delay = retryAfterMs ?? RATE_LIMIT_BACKOFF_MS[attempt]!;
+          queue.pauseUntil(nowFn() + delay);
+          await sleep(delay, signal);
+          if (signal?.aborted) {
+            return cancelledResult();
+          }
+          continue;
+        }
         return {
-          ok: true,
-          mode,
-          complete: false,
-          cancelled: true,
-          counts,
+          ok: false,
+          error: 'rateLimited',
+          message: `HTTP ${res.status}`,
           changedOwnKeys: [...changedOwnKeys],
         };
       }
+
       if (!res.ok) {
         counts.thumbsFailed += 1;
-      } else {
+        consecutiveThumbFailures += 1;
+        fetched = true;
+        break;
+      }
+
+      try {
         const rawBlob = await res.blob();
         let blob = rawBlob;
         try {
@@ -479,12 +709,32 @@ export async function scanBookmarks(
           savedAt: nowFn(),
         });
         counts.thumbsSaved += 1;
+        consecutiveThumbFailures = 0;
+      } catch {
+        counts.thumbsFailed += 1;
+        consecutiveThumbFailures += 1;
       }
-    } catch {
-      counts.thumbsFailed += 1;
+      fetched = true;
+      break;
+    }
+
+    if (!fetched && signal?.aborted) {
+      return cancelledResult();
+    }
+
+    if (consecutiveThumbFailures >= MAX_CONSECUTIVE_THUMB_FAILURES) {
+      return {
+        ok: false,
+        error: 'fetchFailed',
+        message: 'Too many thumbnail failures in a row',
+        changedOwnKeys: [...changedOwnKeys],
+      };
     }
 
     thumbsDone += 1;
+    if (thumbsDone % THUMB_CHECKPOINT_INTERVAL === 0) {
+      await emitCheckpoint('thumbs', 'hide', 0);
+    }
     onProgress?.({ phase: 'thumbs', done: thumbsDone, total: thumbsTotal });
   }
 
