@@ -11,6 +11,9 @@
 
   let phase = $state<Phase>('confirm');
   let includeNotes = $state(false);
+  let protectWithPassword = $state(false);
+  let password = $state('');
+  let confirmPassword = $state('');
   let publishedLink = $state('');
   let errorMessage = $state<string | null>(null);
   let errorDetail = $state<string | null>(null);
@@ -26,6 +29,16 @@
   ]);
 
   const busy = $derived(phase === 'publishing');
+  const passwordMismatch = $derived(
+    protectWithPassword &&
+      confirmPassword.length > 0 &&
+      password !== confirmPassword,
+  );
+  const canPublish = $derived(
+    !busy &&
+      (!protectWithPassword ||
+        (password.length >= 1 && password === confirmPassword)),
+  );
 
   $effect(() => {
     const state = app.publishDialog;
@@ -33,6 +46,8 @@
     if (!el) return;
 
     if (!state) {
+      password = '';
+      confirmPassword = '';
       if (el.open) el.close();
       return;
     }
@@ -43,6 +58,9 @@
 
     phase = 'confirm';
     includeNotes = false;
+    protectWithPassword = false;
+    password = '';
+    confirmPassword = '';
     publishedLink = '';
     errorMessage = null;
     errorDetail = null;
@@ -50,6 +68,8 @@
 
   function close(): void {
     if (busy) return;
+    password = '';
+    confirmPassword = '';
     app.closePublish();
   }
 
@@ -73,7 +93,7 @@
 
   async function submit(): Promise<void> {
     const state = app.publishDialog;
-    if (!state || busy) return;
+    if (!state || !canPublish) return;
 
     errorMessage = null;
     errorDetail = null;
@@ -85,6 +105,7 @@
         kind: state.kind,
         sourceId: state.sourceId,
         includeNotes,
+        ...(protectWithPassword ? { password } : {}),
       });
 
       if (!res || !res.ok) {
@@ -94,6 +115,8 @@
         return;
       }
 
+      password = '';
+      confirmPassword = '';
       publishedLink = res.link;
       phase = 'done';
     } catch (err) {
@@ -165,6 +188,54 @@
           <span>{app.tr('publish.includeNotes')}</span>
         </label>
 
+        <div class="password-section">
+          <label class="switch-row">
+            <span>{app.tr('password.protect')}</span>
+            <input
+              type="checkbox"
+              class="switch"
+              bind:checked={protectWithPassword}
+              disabled={busy}
+            />
+          </label>
+
+          {#if protectWithPassword}
+            <div class="password-fields">
+              <label class="field">
+                <span class="field-label">{app.tr('password.label')}</span>
+                <input
+                  type="password"
+                  class="input"
+                  autocomplete="new-password"
+                  disabled={busy}
+                  bind:value={password}
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">{app.tr('password.confirm')}</span>
+                <input
+                  type="password"
+                  class="input"
+                  class:invalid={passwordMismatch}
+                  autocomplete="new-password"
+                  disabled={busy}
+                  bind:value={confirmPassword}
+                />
+                {#if passwordMismatch}
+                  <span class="inline-error">{app.tr('password.mismatch')}</span>
+                {/if}
+              </label>
+              <div class="banner banner-warning" role="alert">
+                <Icon name="alert" size={20} class="banner-icon" />
+                <div class="password-warn-text">
+                  <p>{app.tr('password.warning')}</p>
+                  <p>{app.tr('publish.passwordNote')}</p>
+                </div>
+              </div>
+            </div>
+          {/if}
+        </div>
+
         {#if errorMessage}
           <div class="error-block">
             <p class="dialog-error">{errorMessage}</p>
@@ -181,7 +252,7 @@
           <button
             type="button"
             class="btn btn-primary"
-            disabled={busy}
+            disabled={!canPublish}
             onclick={() => void submit()}
           >
             {#if busy}
@@ -215,5 +286,47 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+
+  .password-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .password-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .field-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-2);
+  }
+
+  .password-warn-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
   }
 </style>

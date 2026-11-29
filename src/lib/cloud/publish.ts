@@ -1,5 +1,12 @@
 // Publish categories and folders to Google Drive. See docs/SPEC.md section 13.5.
 
+import {
+  bytesToBase64,
+  deriveKey,
+  encryptBytes,
+  randomBytes,
+  SALT_BYTES,
+} from '../backup/crypto';
 import { buildExport } from '../backup/export';
 import type { ExportFileV1 } from '../backup/types';
 import type { PixStashDB } from '../db';
@@ -13,6 +20,7 @@ import { driveShareLink } from './drive';
 import { stableStringify } from './merge';
 import {
   CloudRequestError,
+  type CloudEncryption,
   type DriveClient,
   type PartKind,
   type Publication,
@@ -22,7 +30,11 @@ export interface PublishDeps {
   db: PixStashDB;
   drive: DriveClient;
   now?: () => number;
+  /** For tests: override PBKDF2 iteration count. */
+  pbkdf2Iterations?: number;
 }
+
+const PROTECTED_PART_FILENAME = 'pixstash.pixstash';
 
 const INVALID_FILENAME_CHARS_RE = /[/\\:*?"<>|\x00-\x1f\x7f]/g;
 const MAX_PART_FILENAME_BASE = 100;
@@ -125,7 +137,12 @@ export function partFileName(name: string): string {
 
 export async function publishPart(
   deps: PublishDeps,
-  opts: { kind: PartKind; sourceId: string; includeNotes: boolean },
+  opts: {
+    kind: PartKind;
+    sourceId: string;
+    includeNotes: boolean;
+    password?: string;
+  },
 ): Promise<CloudPublishResult> {
   const { db, drive } = deps;
   const nowTs = (deps.now ?? Date.now)();
@@ -155,10 +172,32 @@ export async function publishPart(
 
   const name = partNameFromFile(opts.kind, file);
   const contentHash = await partContentHash(file);
+  const json = JSON.stringify(file);
+
+  let encryption: CloudEncryption | undefined;
+  let uploadName = partFileName(name);
+  let uploadContent: string | Uint8Array = json;
+
+  if (opts.password !== undefined && opts.password.length > 0) {
+    const salt = randomBytes(SALT_BYTES);
+    const rawKey = await deriveKey(opts.password, salt, deps.pbkdf2Iterations);
+    encryption = {
+      salt: bytesToBase64(salt),
+      key: bytesToBase64(rawKey),
+    };
+    uploadName = PROTECTED_PART_FILENAME;
+    uploadContent = await encryptBytes(new TextEncoder().encode(json), {
+      salt,
+      rawKey,
+      ...(deps.pbkdf2Iterations !== undefined
+        ? { iterations: deps.pbkdf2Iterations }
+        : {}),
+    });
+  }
 
   let info;
   try {
-    info = await drive.createPartFile(partFileName(name), JSON.stringify(file));
+    info = await drive.createPartFile(uploadName, uploadContent);
   } catch (err) {
     return toCloudErrorResult(err);
   }
@@ -172,6 +211,7 @@ export async function publishPart(
     publishedAt: nowTs,
     updatedAt: nowTs,
     contentHash,
+    ...(encryption ? { encryption } : {}),
   };
   await db.publications.put(publication);
 
@@ -211,8 +251,20 @@ export async function updatePublication(
     return { ok: true, changed: false };
   }
 
+  const json = JSON.stringify(file);
+  let uploadContent: string | Uint8Array = json;
+  if (pub.encryption) {
+    uploadContent = await encryptBytes(new TextEncoder().encode(json), {
+      salt: pub.encryption.salt,
+      rawKey: pub.encryption.key,
+      ...(deps.pbkdf2Iterations !== undefined
+        ? { iterations: deps.pbkdf2Iterations }
+        : {}),
+    });
+  }
+
   try {
-    await drive.updateFile(pub.id, JSON.stringify(file));
+    await drive.updateFile(pub.id, uploadContent);
   } catch (err) {
     return toCloudErrorResult(err);
   }

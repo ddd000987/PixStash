@@ -654,6 +654,11 @@
             <span class="pub-mark" title={app.tr('publish.publishedBadge')}>
               <Icon name="cloud" size={14} />
             </span>
+            {#if pub.encryption}
+              <span class="lock-mark" title={app.tr('password.protectedBadge')}>
+                <Icon name="lock" size={13} />
+              </span>
+            {/if}
           {/if}
           <span class="nav-count">{folderCount(folder.id)}</span>
         </button>
@@ -941,7 +946,7 @@
       <input
         bind:this={partImportInputEl}
         type="file"
-        accept=".json,.zip,application/json,application/zip"
+        accept=".json,.zip,.pixstash,application/json,application/zip"
         hidden
         onchange={onPartImportFileChange}
       />
@@ -997,6 +1002,11 @@
               <span class="pub-mark" title={app.tr('publish.publishedBadge')}>
                 <Icon name="cloud" size={14} />
               </span>
+              {#if catPub.encryption}
+                <span class="lock-mark" title={app.tr('password.protectedBadge')}>
+                  <Icon name="lock" size={13} />
+                </span>
+              {/if}
             {/if}
 
             <span class="group-count">
@@ -1193,6 +1203,11 @@
                 <Icon name="cloud" class="group-icon" />
                 <span class="group-name">{sub.name}</span>
               </button>
+              {#if sub.encryption}
+                <span class="lock-mark" title={app.tr('password.protectedBadge')}>
+                  <Icon name="lock" size={13} />
+                </span>
+              {/if}
               {@render subMenu(sub)}
             </div>
 
@@ -1264,6 +1279,11 @@
                 <span class="nav-label" title={firstFolder?.name || sub.name}>
                   {firstFolder?.name || sub.name}
                 </span>
+                {#if sub.encryption}
+                  <span class="lock-mark" title={app.tr('password.protectedBadge')}>
+                    <Icon name="lock" size={13} />
+                  </span>
+                {/if}
                 {#if firstFolder}
                   <span class="nav-count">
                     {app.subscriptionFolderCount(sub.id, firstFolder.id)}
@@ -1608,6 +1628,13 @@
     align-items: center;
     flex-shrink: 0;
     color: var(--color-brand);
+  }
+
+  .lock-mark {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    color: var(--text-3);
   }
 
   .sub-empty-hint {

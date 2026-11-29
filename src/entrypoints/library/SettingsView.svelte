@@ -1095,7 +1095,7 @@
           <input
             bind:this={libraryImportInputEl}
             type="file"
-            accept=".json,.zip,application/json,application/zip"
+            accept=".json,.zip,.pixstash,application/json,application/zip"
             hidden
             onchange={onLibraryImportFileChange}
           />
@@ -1110,7 +1110,7 @@
           <input
             bind:this={partImportInputEl}
             type="file"
-            accept=".json,.zip,application/json,application/zip"
+            accept=".json,.zip,.pixstash,application/json,application/zip"
             hidden
             onchange={onPartImportFileChange}
           />
@@ -1245,6 +1245,14 @@
                     <div class="row pub-row">
                       <div class="pub-name-wrap">
                         <Icon name="cloud" size={14} class="pub-icon" />
+                        {#if pub.encryption}
+                          <span
+                            class="pub-lock"
+                            title={app.tr('password.protectedBadge')}
+                          >
+                            <Icon name="lock" size={13} />
+                          </span>
+                        {/if}
                         <span
                           class="pub-name"
                           class:pub-deleted={info.sourceDeleted}
@@ -1454,6 +1462,13 @@
 
   .pub-name-wrap :global(.pub-icon) {
     color: var(--color-brand);
+  }
+
+  .pub-lock {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    color: var(--text-3);
   }
 
   .pub-name {

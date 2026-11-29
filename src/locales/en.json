@@ -451,5 +451,17 @@
   "detail.removedAt": "Removed",
   "archive.deleteFromArchive": "Delete from archive",
   "archive.confirmDeleteTitle": "Delete from archive?",
-  "archive.confirmDeleteBody": "Delete {count} entries from the Pixiv bookmark archive? Your own library and Pixiv bookmarks will not be changed."
+  "archive.confirmDeleteBody": "Delete {count} entries from the Pixiv bookmark archive? Your own library and Pixiv bookmarks will not be changed.",
+  "password.protect": "Protect with a password",
+  "password.label": "Password",
+  "password.confirm": "Confirm password",
+  "password.mismatch": "The passwords do not match.",
+  "password.warning": "If you forget the password, the file cannot be opened. It cannot be recovered.",
+  "password.protectedBadge": "Password protected",
+  "publish.passwordNote": "The password cannot be changed later. To change it, stop publishing and publish again with a new link.",
+  "import.passwordPrompt": "This file is protected with a password.",
+  "import.passwordOpen": "Open",
+  "import.error.passwordRequired": "This file is protected with a password.",
+  "import.error.wrongPassword": "Wrong password.",
+  "subscribe.passwordPrompt": "This link is protected with a password."
 }

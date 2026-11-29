@@ -451,5 +451,17 @@
   "detail.removedAt": "移除時間",
   "archive.deleteFromArchive": "從 Pixiv 收藏紀錄刪除",
   "archive.confirmDeleteTitle": "從 Pixiv 收藏紀錄刪除？",
-  "archive.confirmDeleteBody": "確定要從 Pixiv 收藏紀錄中刪除這 {count} 筆資料嗎？你自己的收藏庫和 Pixiv 收藏不會受到影響。"
+  "archive.confirmDeleteBody": "確定要從 Pixiv 收藏紀錄中刪除這 {count} 筆資料嗎？你自己的收藏庫和 Pixiv 收藏不會受到影響。",
+  "password.protect": "用密碼保護",
+  "password.label": "密碼",
+  "password.confirm": "確認密碼",
+  "password.mismatch": "兩次輸入的密碼不一樣。",
+  "password.warning": "忘記密碼就無法開啟檔案，也沒有辦法找回。",
+  "password.protectedBadge": "有密碼保護",
+  "publish.passwordNote": "密碼之後不能更改。要更改的話，請停止發布後重新發布，連結會改變。",
+  "import.passwordPrompt": "這個檔案有密碼保護。",
+  "import.passwordOpen": "開啟",
+  "import.error.passwordRequired": "這個檔案有密碼保護。",
+  "import.error.wrongPassword": "密碼錯誤。",
+  "subscribe.passwordPrompt": "這個連結有密碼保護。"
 }

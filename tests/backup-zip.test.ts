@@ -1,6 +1,11 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
+  CONTAINER_MAGIC,
+  encryptBytes,
+  toBufferSource,
+} from '../src/lib/backup/crypto';
+import {
   EXPORT_FORMAT,
   EXPORT_VERSION,
   type ExportFile,
@@ -134,5 +139,69 @@ describe('zip and backup file I/O', () => {
   it('returns invalidFile for garbage bytes', async () => {
     const res = await readBackupFile(new Blob([new Uint8Array([1, 2, 3, 4])]));
     expect(res).toEqual({ ok: false, error: 'invalidFile' });
+  });
+
+  it('reads encrypted JSON and encrypted ZIP (with thumbs) identically to plain', async () => {
+    const file = sampleFile();
+    const plainJson = new Uint8Array(await jsonBlob(file).arrayBuffer());
+    const encJson = await encryptBytes(plainJson, {
+      password: 'pw-json',
+      iterations: 1000,
+    });
+    const encJsonBlob = new Blob([toBufferSource(encJson)]);
+
+    expect(await readBackupFile(encJsonBlob)).toEqual({
+      ok: false,
+      error: 'passwordRequired',
+    });
+    expect(await readBackupFile(encJsonBlob, { password: 'wrong' })).toEqual({
+      ok: false,
+      error: 'wrongPassword',
+    });
+    const parsedJson = await readBackupFile(encJsonBlob, {
+      password: 'pw-json',
+    });
+    expect(parsedJson.ok).toBe(true);
+    if (parsedJson.ok) {
+      expect(parsedJson.data.file).toEqual(file);
+      expect(parsedJson.data.thumbs.size).toBe(0);
+    }
+
+    const thumbBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const thumbs = new Map<string, ThumbEntry>([
+      [
+        'work:100',
+        {
+          blob: new Blob([thumbBytes], { type: 'image/png' }),
+          mime: 'image/png',
+        },
+      ],
+    ]);
+    const plainZip = new Uint8Array(await (await packZip(file, thumbs)).arrayBuffer());
+    const encZip = await encryptBytes(plainZip, {
+      password: 'pw-zip',
+      iterations: 1000,
+    });
+    const parsedZip = await readBackupFile(new Blob([toBufferSource(encZip)]), {
+      password: 'pw-zip',
+    });
+    expect(parsedZip.ok).toBe(true);
+    if (parsedZip.ok) {
+      expect(parsedZip.data.file).toEqual(file);
+      expect(parsedZip.data.thumbs.size).toBe(1);
+      const t = parsedZip.data.thumbs.get('work:100');
+      expect(t?.mime).toBe('image/png');
+      expect(new Uint8Array(await t!.blob.arrayBuffer())).toEqual(thumbBytes);
+    }
+  });
+
+  it('returns newerVersion for unknown encrypted container version', async () => {
+    const future = new Uint8Array(16);
+    future.set(CONTAINER_MAGIC, 0);
+    future[4] = 9;
+    expect(await readBackupFile(new Blob([future]))).toEqual({
+      ok: false,
+      error: 'newerVersion',
+    });
   });
 });

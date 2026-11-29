@@ -173,7 +173,10 @@ function pad2(n: number): string {
 }
 
 /** `pixstash-YYYYMMDD-HHmm.{ext}` in local time. */
-export function exportFileName(now: Date, ext: 'json' | 'zip'): string {
+export function exportFileName(
+  now: Date,
+  ext: 'json' | 'zip' | 'pixstash',
+): string {
   const year = String(now.getFullYear()).padStart(4, '0');
   const month = pad2(now.getMonth() + 1);
   const day = pad2(now.getDate());

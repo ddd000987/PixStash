@@ -22,6 +22,7 @@
 
   type Phase =
     | 'reading'
+    | 'password'
     | 'parseError'
     | 'preview'
     | 'importing'
@@ -39,8 +40,14 @@
   let serverNameError = $state<PartNameError | null>(null);
   let errorTitle = $state('');
   let errorDetail = $state<string | null>(null);
+  let password = $state('');
+  let passwordError = $state<string | null>(null);
+  let unlocking = $state(false);
+  let activeRun = 0;
 
-  const busy = $derived(phase === 'reading' || phase === 'importing');
+  const busy = $derived(
+    phase === 'reading' || phase === 'importing' || unlocking,
+  );
 
   const activeNameError = $derived.by((): PartNameError | null => {
     if (serverNameError) return serverNameError;
@@ -70,12 +77,79 @@
     );
   });
 
+  async function loadFile(
+    file: File,
+    runId: number,
+    pwd?: string,
+  ): Promise<void> {
+    if (pwd !== undefined) {
+      unlocking = true;
+      passwordError = null;
+    }
+    try {
+      const res = await readBackupFile(
+        file,
+        pwd !== undefined ? { password: pwd } : undefined,
+      );
+      if (runId !== activeRun) return;
+      if (!res.ok) {
+        if (res.error === 'passwordRequired') {
+          password = '';
+          passwordError = null;
+          unlocking = false;
+          phase = 'password';
+          return;
+        }
+        if (res.error === 'wrongPassword') {
+          passwordError = app.tr('import.error.wrongPassword');
+          unlocking = false;
+          phase = 'password';
+          return;
+        }
+        errorTitle = app.tr(parseErrorKey(res.error));
+        errorDetail = res.message ?? null;
+        unlocking = false;
+        phase = 'parseError';
+        return;
+      }
+
+      password = '';
+      passwordError = null;
+      unlocking = false;
+
+      if (res.data.file.scope.type === 'all') {
+        errorTitle = app.tr('import.part.wrongScope');
+        errorDetail = null;
+        phase = 'parseError';
+        return;
+      }
+
+      const partPreview = await previewPartImport(db, res.data);
+      if (runId !== activeRun) return;
+
+      backupData = res.data;
+      preview = partPreview;
+      newName = partPreview.suggestedName;
+      phase = 'preview';
+    } catch (err) {
+      if (runId !== activeRun) return;
+      unlocking = false;
+      errorTitle = app.tr('import.error.invalidFile');
+      errorDetail = formatErrorDetail(err);
+      phase = 'parseError';
+    }
+  }
+
   $effect(() => {
     const state = app.partImportDialog;
     const el = dialogEl;
     if (!el) return;
 
     if (!state) {
+      activeRun += 1;
+      password = '';
+      passwordError = null;
+      unlocking = false;
       if (el.open) el.close();
       return;
     }
@@ -84,6 +158,7 @@
       el.showModal();
     }
 
+    const runId = ++activeRun;
     phase = 'reading';
     backupData = null;
     preview = null;
@@ -93,46 +168,22 @@
     serverNameError = null;
     errorTitle = '';
     errorDetail = null;
+    password = '';
+    passwordError = null;
+    unlocking = false;
 
-    let cancelled = false;
-
-    void (async () => {
-      try {
-        const res = await readBackupFile(state.file);
-        if (cancelled) return;
-        if (!res.ok) {
-          errorTitle = app.tr(parseErrorKey(res.error));
-          errorDetail = res.message ?? null;
-          phase = 'parseError';
-          return;
-        }
-
-        if (res.data.file.scope.type === 'all') {
-          errorTitle = app.tr('import.part.wrongScope');
-          errorDetail = null;
-          phase = 'parseError';
-          return;
-        }
-
-        const partPreview = await previewPartImport(db, res.data);
-        if (cancelled) return;
-
-        backupData = res.data;
-        preview = partPreview;
-        newName = partPreview.suggestedName;
-        phase = 'preview';
-      } catch (err) {
-        if (cancelled) return;
-        errorTitle = app.tr('import.error.invalidFile');
-        errorDetail = formatErrorDetail(err);
-        phase = 'parseError';
-      }
-    })();
+    void loadFile(state.file, runId);
 
     return () => {
-      cancelled = true;
+      activeRun += 1;
     };
   });
+
+  function submitPassword(): void {
+    const state = app.partImportDialog;
+    if (!state || unlocking || password.length < 1) return;
+    void loadFile(state.file, activeRun, password);
+  }
 
   function focusOnMount(node: HTMLInputElement): void {
     node.focus();
@@ -227,6 +278,45 @@
 
       {#if phase === 'reading'}
         <p class="dialog-body">{app.tr('import.reading')}</p>
+      {:else if phase === 'password'}
+        <p class="dialog-body">{app.tr('import.passwordPrompt')}</p>
+        <label class="password-field">
+          <span class="password-label">{app.tr('password.label')}</span>
+          <input
+            use:focusOnMount
+            type="password"
+            class="input"
+            class:invalid={passwordError !== null}
+            autocomplete="current-password"
+            disabled={unlocking}
+            bind:value={password}
+            oninput={() => {
+              passwordError = null;
+            }}
+            onkeydown={(ev) => {
+              if (ev.key === 'Enter' && password.length >= 1 && !unlocking) {
+                ev.preventDefault();
+                submitPassword();
+              }
+            }}
+          />
+        </label>
+        {#if passwordError}
+          <p class="dialog-error">{passwordError}</p>
+        {/if}
+        <div class="dialog-actions">
+          <button type="button" class="btn" disabled={unlocking} onclick={close}>
+            {app.tr('dialog.cancel')}
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            disabled={unlocking || password.length < 1}
+            onclick={submitPassword}
+          >
+            {app.tr('import.passwordOpen')}
+          </button>
+        </div>
       {:else if phase === 'parseError' || phase === 'applyError'}
         <p class="dialog-error">{errorTitle}</p>
         {#if errorDetail}
@@ -455,5 +545,17 @@
   .summary-text {
     font-size: 14px;
     line-height: 22px;
+  }
+
+  .password-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .password-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-2);
   }
 </style>

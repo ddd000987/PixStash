@@ -1,5 +1,13 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  bytesToBase64,
+  deriveKey,
+  encryptBytes,
+  randomBytes,
+  SALT_BYTES,
+  toBufferSource,
+} from '../src/lib/backup/crypto';
 import { EXPORT_FORMAT, EXPORT_VERSION, type ExportFileV1 } from '../src/lib/backup/types';
 import type { DriveFileRef, FetchPublicFileResult } from '../src/lib/cloud/drive';
 import {
@@ -361,5 +369,107 @@ describe('addFromSubscriptions', () => {
 
     // work:missing was skipped.
     expect(await db.items.get('work:missing')).toBeUndefined();
+  });
+});
+
+describe('password-protected subscriptions', () => {
+  it('requires password, rejects wrong password without storing, stores encryption, decrypts updates, handles salt mismatch, and accepts plain file', async () => {
+    const id = 'file-enc-sub-11111111';
+    const salt1 = randomBytes(SALT_BYTES);
+    const rawKey1 = await deriveKey('open-sesame', salt1, 1000);
+    const encBlob = async (
+      obj: unknown,
+      salt: Uint8Array,
+      rawKey: Uint8Array,
+    ): Promise<Blob> => {
+      const bytes = await encryptBytes(
+        new TextEncoder().encode(JSON.stringify(obj)),
+        { salt, rawKey, iterations: 1000 },
+      );
+      return new Blob([toBufferSource(bytes)], {
+        type: 'application/octet-stream',
+      });
+    };
+
+    let current: FetchPublicFileResult = {
+      ok: true,
+      name: 'pixstash.pixstash',
+      blob: await encBlob(makeFolderExport('Locked v1', [makeWork('1')]), salt1, rawKey1),
+    };
+    const fetchFile = async (ref: DriveFileRef): Promise<FetchPublicFileResult> =>
+      ref.fileId === id ? current : { ok: false, error: 'notFound' };
+
+    // Without password -> passwordRequired, nothing stored.
+    expect(await subscribe({ db, fetchFile }, id)).toEqual({
+      ok: false,
+      error: 'passwordRequired',
+    });
+    expect(await db.subscriptions.get(id)).toBeUndefined();
+
+    // Wrong password -> wrongPassword, nothing stored.
+    expect(await subscribe({ db, fetchFile }, id, 'nope')).toEqual({
+      ok: false,
+      error: 'wrongPassword',
+    });
+    expect(await db.subscriptions.get(id)).toBeUndefined();
+
+    // Correct password -> succeeds and stores encryption.
+    const subRes = await subscribe({ db, fetchFile, now: () => 1000 }, id, 'open-sesame');
+    expect(subRes).toEqual({ ok: true, id, name: 'Locked v1', kind: 'folder' });
+
+    const stored = await db.subscriptions.get(id);
+    expect(stored?.encryption).toEqual({
+      salt: bytesToBase64(salt1),
+      key: bytesToBase64(rawKey1),
+    });
+
+    // Later update encrypted with same salt/key (new iv) decrypts without password.
+    current = {
+      ok: true,
+      name: 'pixstash.pixstash',
+      blob: await encBlob(
+        makeFolderExport('Locked v2', [makeWork('1'), makeWork('2')]),
+        salt1,
+        rawKey1,
+      ),
+    };
+    const r1 = await checkSubscriptions({ db, fetchFile, now: () => 2000 });
+    expect(r1).toEqual({ checked: 1, updated: 1, failed: 0 });
+    const afterUpdate = await db.subscriptions.get(id);
+    expect(afterUpdate?.status).toBe('ok');
+    expect(afterUpdate?.name).toBe('Locked v2');
+    expect(afterUpdate?.data?.items.map((i) => i.key)).toEqual(['work:1', 'work:2']);
+
+    // Different salt in header -> status 'error', keeps last data.
+    const salt2 = randomBytes(SALT_BYTES);
+    const rawKey2 = await deriveKey('open-sesame', salt2, 1000);
+    current = {
+      ok: true,
+      name: 'pixstash.pixstash',
+      blob: await encBlob(makeFolderExport('Different Salt', [makeWork('9')]), salt2, rawKey2),
+    };
+    const r2 = await checkSubscriptions({ db, fetchFile, now: () => 3000 });
+    expect(r2).toEqual({ checked: 1, updated: 0, failed: 1 });
+    const afterMismatch = await db.subscriptions.get(id);
+    expect(afterMismatch?.status).toBe('error');
+    expect(afterMismatch?.name).toBe('Locked v2');
+    expect(afterMismatch?.data?.items.map((i) => i.key)).toEqual(['work:1', 'work:2']);
+
+    // Protected subscription receiving a plain file -> accepted, keeps encryption.
+    current = {
+      ok: true,
+      name: 'plain.json',
+      blob: jsonBlob(makeFolderExport('Plain Now', [makeWork('3')])),
+    };
+    const r3 = await checkSubscriptions({ db, fetchFile, now: () => 4000 });
+    expect(r3).toEqual({ checked: 1, updated: 1, failed: 0 });
+    const afterPlain = await db.subscriptions.get(id);
+    expect(afterPlain?.status).toBe('ok');
+    expect(afterPlain?.name).toBe('Plain Now');
+    expect(afterPlain?.data?.items.map((i) => i.key)).toEqual(['work:3']);
+    expect(afterPlain?.encryption).toEqual({
+      salt: bytesToBase64(salt1),
+      key: bytesToBase64(rawKey1),
+    });
   });
 });

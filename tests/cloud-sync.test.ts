@@ -1059,4 +1059,124 @@ describe('syncLibrary', () => {
       { id: 's-ok', kind: 'category', name: 'Good', addedAt: 100, order: 0, resourceKey: 'rk' },
     ]);
   });
+
+  it('preserves valid encryption and drops invalid encryption on publications and subscriptions', async () => {
+    const raw = JSON.stringify({
+      format: EXPORT_FORMAT,
+      version: EXPORT_VERSION,
+      exportedAt: '2026-11-26T00:00:00.000Z',
+      scope: { type: 'all' },
+      categories: [],
+      folders: [],
+      items: [],
+      folderItems: [],
+      cloud: {
+        publications: [
+          {
+            id: 'p-enc',
+            kind: 'folder',
+            sourceId: 'f1',
+            name: 'Protected',
+            includeNotes: false,
+            publishedAt: 100,
+            updatedAt: 200,
+            contentHash: 'h1',
+            encryption: { salt: 'c2FsdA==', key: 'a2V5' },
+          },
+          {
+            id: 'p-bad-enc',
+            kind: 'folder',
+            sourceId: 'f2',
+            name: 'BadEnc',
+            includeNotes: false,
+            publishedAt: 100,
+            updatedAt: 200,
+            contentHash: 'h2',
+            encryption: { salt: '', key: 'a2V5' },
+          },
+        ],
+        subscriptions: [
+          {
+            id: 's-enc',
+            kind: 'folder',
+            name: 'Protected Sub',
+            addedAt: 100,
+            order: 0,
+            encryption: { salt: 'c2FsdA==', key: 'a2V5' },
+          },
+          {
+            id: 's-bad-enc',
+            kind: 'category',
+            name: 'BadEnc Sub',
+            addedAt: 100,
+            order: 1,
+            encryption: { salt: 'c2FsdA==', key: 123 },
+          },
+        ],
+      },
+    });
+
+    const parsed = parseRemote(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.content.publications).toEqual([
+      {
+        id: 'p-enc',
+        kind: 'folder',
+        sourceId: 'f1',
+        name: 'Protected',
+        includeNotes: false,
+        publishedAt: 100,
+        updatedAt: 200,
+        contentHash: 'h1',
+        encryption: { salt: 'c2FsdA==', key: 'a2V5' },
+      },
+      {
+        id: 'p-bad-enc',
+        kind: 'folder',
+        sourceId: 'f2',
+        name: 'BadEnc',
+        includeNotes: false,
+        publishedAt: 100,
+        updatedAt: 200,
+        contentHash: 'h2',
+      },
+    ]);
+    expect(parsed.content.subscriptions).toEqual([
+      {
+        id: 's-enc',
+        kind: 'folder',
+        name: 'Protected Sub',
+        addedAt: 100,
+        order: 0,
+        encryption: { salt: 'c2FsdA==', key: 'a2V5' },
+      },
+      {
+        id: 's-bad-enc',
+        kind: 'category',
+        name: 'BadEnc Sub',
+        addedAt: 100,
+        order: 1,
+      },
+    ]);
+
+    // Sync carries encryption to pending subscriptions on another device.
+    const dbA = await openFreshDb('EncSyncA');
+    const dbB = await openFreshDb('EncSyncB');
+    const localDrive = new FakeDrive();
+    await seedDb(dbA, {
+      folders: [makeUnsorted()],
+      publications: [parsed.content.publications[0]!],
+      subscriptions: [parsed.content.subscriptions[0]!],
+    });
+    await syncLibrary({ db: dbA, drive: localDrive, now: () => 1000 });
+    await syncLibrary({ db: dbB, drive: localDrive, now: () => 1100 });
+
+    const syncedPub = await dbB.publications.get('p-enc');
+    expect(syncedPub?.encryption).toEqual({ salt: 'c2FsdA==', key: 'a2V5' });
+    const syncedSub = await dbB.subscriptions.get('s-enc');
+    expect(syncedSub?.status).toBe('pending');
+    expect(syncedSub?.encryption).toEqual({ salt: 'c2FsdA==', key: 'a2V5' });
+  });
 });

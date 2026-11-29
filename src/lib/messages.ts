@@ -295,6 +295,7 @@ export interface CloudPublishRequest {
   kind: PartKind;
   sourceId: string;
   includeNotes: boolean;
+  password?: string;
 }
 
 export type CloudPublishResult =
@@ -328,6 +329,7 @@ export interface CloudUnpublishRequest {
 export interface SubscribeRequest {
   type: 'subscribe';
   link: string;
+  password?: string;
 }
 
 export type SubscribeResult =

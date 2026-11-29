@@ -13,6 +13,8 @@
 
   let phase = $state<Phase>('input');
   let value = $state('');
+  let needsPassword = $state(false);
+  let password = $state('');
   let errorMessage = $state<string | null>(null);
   let errorDetail = $state<string | null>(null);
 
@@ -30,10 +32,14 @@
     'invalidFile',
     'newerVersion',
     'missingJson',
+    'wrongPassword',
   ]);
 
   const parsedRef = $derived(parseDriveLink(value));
   const busy = $derived(phase === 'loading');
+  const canSubmit = $derived(
+    Boolean(parsedRef) && (!needsPassword || password.length >= 1),
+  );
 
   $effect(() => {
     const state = app.subscribeDialog;
@@ -41,6 +47,8 @@
     if (!el) return;
 
     if (!state) {
+      needsPassword = false;
+      password = '';
       if (el.open) el.close();
       return;
     }
@@ -51,6 +59,8 @@
 
     phase = 'input';
     value = '';
+    needsPassword = false;
+    password = '';
     errorMessage = null;
     errorDetail = null;
   });
@@ -61,6 +71,7 @@
 
   function close(): void {
     if (busy) return;
+    password = '';
     app.closeSubscribe();
   }
 
@@ -91,7 +102,7 @@
 
   async function submit(): Promise<void> {
     if (busy) return;
-    if (!parsedRef) return;
+    if (!canSubmit) return;
     const link = value.trim();
 
     errorMessage = null;
@@ -115,14 +126,34 @@
     phase = 'loading';
 
     try {
-      const res = await sendRequest({ type: 'subscribe', link });
+      const res = await sendRequest({
+        type: 'subscribe',
+        link,
+        ...(needsPassword ? { password } : {}),
+      });
       if (!res || !res.ok) {
+        if (res?.error === 'passwordRequired') {
+          needsPassword = true;
+          password = '';
+          errorMessage = null;
+          errorDetail = null;
+          phase = 'input';
+          return;
+        }
+        if (res?.error === 'wrongPassword') {
+          needsPassword = true;
+          errorMessage = app.tr('import.error.wrongPassword');
+          errorDetail = null;
+          phase = 'input';
+          return;
+        }
         errorMessage = mapError(res?.error);
         errorDetail = res?.message ?? null;
         phase = 'input';
         return;
       }
 
+      password = '';
       app.closeSubscribe();
       app.pushToast(app.tr('subscribe.toastDone', { name: res.name }));
 
@@ -170,9 +201,13 @@
             oninput={() => {
               errorMessage = null;
               errorDetail = null;
+              if (needsPassword) {
+                needsPassword = false;
+                password = '';
+              }
             }}
             onkeydown={(ev) => {
-              if (ev.key === 'Enter' && parsedRef) {
+              if (ev.key === 'Enter' && canSubmit) {
                 ev.preventDefault();
                 void submit();
               }
@@ -180,6 +215,31 @@
           />
           <span class="dialog-hint">{app.tr('subscribe.hint')}</span>
         </label>
+
+        {#if needsPassword}
+          <p class="dialog-body">{app.tr('subscribe.passwordPrompt')}</p>
+          <label class="link-field">
+            <span class="link-label">{app.tr('password.label')}</span>
+            <input
+              use:focusOnMount
+              type="password"
+              class="input"
+              class:invalid={errorMessage !== null}
+              autocomplete="current-password"
+              bind:value={password}
+              oninput={() => {
+                errorMessage = null;
+                errorDetail = null;
+              }}
+              onkeydown={(ev) => {
+                if (ev.key === 'Enter' && canSubmit) {
+                  ev.preventDefault();
+                  void submit();
+                }
+              }}
+            />
+          </label>
+        {/if}
 
         {#if errorMessage}
           <div class="error-block">
@@ -197,7 +257,7 @@
           <button
             type="button"
             class="btn btn-primary"
-            disabled={!parsedRef}
+            disabled={!canSubmit}
             onclick={() => void submit()}
           >
             {app.tr('subscribe.action')}

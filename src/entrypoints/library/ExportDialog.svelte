@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { encryptBytes, toBufferSource } from '../../lib/backup/crypto';
   import {
     buildExport,
     collectThumbs,
@@ -8,6 +9,7 @@
   import { jsonBlob, packZip } from '../../lib/backup/zip';
   import { db } from '../../lib/db';
   import { downloadBlob, formatErrorDetail } from './backup';
+  import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
   let { app }: { app: LibraryState } = $props();
@@ -20,13 +22,28 @@
   let buildError = $state<string | null>(null);
   let format = $state<'json' | 'zip' | null>(null);
   let exporting = $state(false);
+  let protectWithPassword = $state(false);
+  let password = $state('');
+  let confirmPassword = $state('');
+
+  const passwordMismatch = $derived(
+    protectWithPassword &&
+      confirmPassword.length > 0 &&
+      password !== confirmPassword,
+  );
+
+  const passwordValid = $derived(
+    !protectWithPassword ||
+      (password.length >= 1 && password === confirmPassword),
+  );
 
   const canExport = $derived(
     !building &&
       !exporting &&
       exportFile !== null &&
       format !== null &&
-      !(format === 'zip' && countingThumbs),
+      !(format === 'zip' && countingThumbs) &&
+      passwordValid,
   );
 
   $effect(() => {
@@ -50,6 +67,9 @@
     buildError = null;
     format = null;
     exporting = false;
+    protectWithPassword = false;
+    password = '';
+    confirmPassword = '';
 
     let cancelled = false;
 
@@ -91,6 +111,8 @@
 
   function close(): void {
     if (exporting) return;
+    password = '';
+    confirmPassword = '';
     app.closeExport();
   }
 
@@ -110,13 +132,27 @@
     exporting = true;
     try {
       const ext = format;
-      const blob =
+      const plainBlob =
         ext === 'json'
           ? jsonBlob(exportFile)
           : await packZip(exportFile, thumbs ?? new Map());
-      const filename = exportFileName(new Date(), ext);
-      downloadBlob(blob, filename);
+      let outBlob: Blob;
+      let filename: string;
+      if (protectWithPassword) {
+        const plainBytes = new Uint8Array(await plainBlob.arrayBuffer());
+        const encrypted = await encryptBytes(plainBytes, { password });
+        outBlob = new Blob([toBufferSource(encrypted)], {
+          type: 'application/octet-stream',
+        });
+        filename = exportFileName(new Date(), 'pixstash');
+      } else {
+        outBlob = plainBlob;
+        filename = exportFileName(new Date(), ext);
+      }
+      downloadBlob(outBlob, filename);
       const count = exportFile.items.length;
+      password = '';
+      confirmPassword = '';
       exporting = false;
       app.closeExport();
       app.pushToast(app.tr('export.toastDone', { count }));
@@ -191,6 +227,51 @@
             </span>
           </label>
         </fieldset>
+
+        <div class="password-section">
+          <label class="switch-row">
+            <span>{app.tr('password.protect')}</span>
+            <input
+              type="checkbox"
+              class="switch"
+              bind:checked={protectWithPassword}
+              disabled={exporting}
+            />
+          </label>
+
+          {#if protectWithPassword}
+            <div class="password-fields">
+              <label class="field">
+                <span class="field-label">{app.tr('password.label')}</span>
+                <input
+                  type="password"
+                  class="input"
+                  autocomplete="new-password"
+                  disabled={exporting}
+                  bind:value={password}
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">{app.tr('password.confirm')}</span>
+                <input
+                  type="password"
+                  class="input"
+                  class:invalid={passwordMismatch}
+                  autocomplete="new-password"
+                  disabled={exporting}
+                  bind:value={confirmPassword}
+                />
+                {#if passwordMismatch}
+                  <span class="inline-error">{app.tr('password.mismatch')}</span>
+                {/if}
+              </label>
+              <div class="banner banner-warning" role="alert">
+                <Icon name="alert" size={20} class="banner-icon" />
+                <span>{app.tr('password.warning')}</span>
+              </div>
+            </div>
+          {/if}
+        </div>
       {/if}
 
       <div class="dialog-actions">
@@ -238,5 +319,40 @@
     margin-bottom: 4px;
     font-size: 14px;
     font-weight: 700;
+  }
+
+  .password-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .password-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .field-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-2);
   }
 </style>

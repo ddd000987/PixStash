@@ -725,6 +725,9 @@ export default defineBackground(() => {
                 kind: msg.kind,
                 sourceId: msg.sourceId,
                 includeNotes: msg.includeNotes,
+                ...(msg.password !== undefined
+                  ? { password: msg.password }
+                  : {}),
               },
             ),
           );
@@ -756,7 +759,7 @@ export default defineBackground(() => {
           return result;
         }
         case 'subscribe': {
-          const result = await subscribe({ db }, msg.link);
+          const result = await subscribe({ db }, msg.link, msg.password);
           if (result.ok) {
             void updateSubsAlarm();
             void scheduleSoonSync();

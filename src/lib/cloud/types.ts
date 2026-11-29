@@ -56,12 +56,12 @@ export interface DriveClient {
    *  tagged appProperties pixstash=library. */
   createLibraryFile(json: string): Promise<DriveFileInfo>;
   /** Replace the content of an existing file; the file id stays the same. */
-  updateFile(fileId: string, json: string): Promise<DriveFileInfo>;
+  updateFile(fileId: string, content: string | Uint8Array): Promise<DriveFileInfo>;
   /** Create `{name}` in `PixStash/Published` (both folders created when
    *  missing; Published tagged pixstash=published), tag the file
    *  appProperties pixstash=part, then share it "anyone with the link:
    *  reader". If sharing fails, the new file is deleted and the error thrown. */
-  createPartFile(name: string, json: string): Promise<DriveFileInfo>;
+  createPartFile(name: string, content: string | Uint8Array): Promise<DriveFileInfo>;
   /** Delete a file permanently. A missing file (404) is not an error. */
   deleteFile(fileId: string): Promise<void>;
 }
@@ -72,6 +72,14 @@ export type TokenProvider = (opts?: { forceRefresh?: boolean }) => Promise<strin
 // ---- Publish and subscribe (SPEC 13.5, 13.6) ----------------------------
 
 export type PartKind = 'category' | 'folder';
+
+/** Stored encryption parameters for a password-protected publication or subscription. */
+export interface CloudEncryption {
+  /** Base64-encoded PBKDF2 salt. */
+  salt: string;
+  /** Base64-encoded derived raw 256-bit AES key (never the password). */
+  key: string;
+}
 
 /**
  * A category or folder the user published (Dexie table `publications`).
@@ -92,6 +100,8 @@ export interface Publication {
   updatedAt: number;
   /** partContentHash() of the content last written. */
   contentHash: string;
+  /** Present when published with password protection (SPEC 13.5). */
+  encryption?: CloudEncryption;
 }
 
 export type SubscriptionStatus =
@@ -125,6 +135,8 @@ export interface Subscription {
   status: SubscriptionStatus;
   addedAt: number;
   order: number;
+  /** Present when subscribed to a password-protected publication (SPEC 13.6). */
+  encryption?: CloudEncryption;
 }
 
 /** The synced part of a subscription (13.6: only the list is synced). */
@@ -135,6 +147,7 @@ export interface SubscriptionRef {
   name: string;
   addedAt: number;
   order: number;
+  encryption?: CloudEncryption;
 }
 
 export interface SyncStateRecord {

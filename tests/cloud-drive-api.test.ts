@@ -689,5 +689,47 @@ describe('createDriveClient', () => {
         'https://www.googleapis.com/drive/v3/files/file-1',
       );
     });
+
+    it('createPartFile and updateFile upload binary Uint8Array as application/octet-stream', async () => {
+      const payload = new Uint8Array([0x50, 0x58, 0x53, 0x45, 1, 0, 0, 0, 2]);
+      const getToken = vi.fn<TokenProvider>().mockResolvedValue('tok');
+      const fakeFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ files: [{ id: 'root-1' }] }))
+        .mockResolvedValueOnce(jsonResponse({ files: [{ id: 'pub-1' }] }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            id: 'part-bin',
+            version: '1',
+            modifiedTime: '2026-11-27T00:00:00Z',
+          }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ id: 'anyoneWithLink' }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            id: 'part-bin',
+            version: '2',
+            modifiedTime: '2026-11-27T01:00:00Z',
+          }),
+        );
+
+      const client = createDriveClient(getToken, fakeFetch);
+      await client.createPartFile('pixstash.pixstash', payload);
+      await client.updateFile('part-bin', payload);
+
+      const [, createInit] = fakeFetch.mock.calls[2]!;
+      expect(createInit?.body).toBeInstanceOf(Uint8Array);
+      const createText = new TextDecoder().decode(createInit!.body as Uint8Array);
+      expect(createText).toContain('"name":"pixstash.pixstash"');
+      expect(createText).toContain('"mimeType":"application/octet-stream"');
+      expect(createText).toContain('Content-Type: application/octet-stream');
+
+      const [, updateInit] = fakeFetch.mock.calls[4]!;
+      expect(new Headers(updateInit?.headers).get('Content-Type')).toBe(
+        'application/octet-stream',
+      );
+      expect(updateInit?.body).toBeInstanceOf(Uint8Array);
+      expect(updateInit?.body).toEqual(payload);
+    });
   });
 });

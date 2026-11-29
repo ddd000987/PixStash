@@ -1,5 +1,11 @@
 // Subscriptions to published Google Drive categories and folders. See docs/SPEC.md section 13.6.
 
+import {
+  bytesToBase64,
+  decryptBytes,
+  isEncrypted,
+  toBufferSource,
+} from '../backup/crypto';
 import type { ExportFileV1 } from '../backup/types';
 import { readBackupFile } from '../backup/zip';
 import type { PixStashDB } from '../db';
@@ -7,7 +13,12 @@ import type { OkResult, SubscribeResult } from '../messages';
 import { dropUnsortedIfFiled } from '../repo';
 import type { FolderItem, Item } from '../types';
 import { fetchPublicFile, parseDriveLink, type DriveError } from './drive';
-import type { PartKind, Subscription, SubscriptionStatus } from './types';
+import type {
+  CloudEncryption,
+  PartKind,
+  Subscription,
+  SubscriptionStatus,
+} from './types';
 
 export interface SubscriptionDeps {
   db: PixStashDB;
@@ -38,6 +49,7 @@ function partNameFromFile(kind: PartKind, file: ExportFileV1): string {
 export async function subscribe(
   deps: SubscriptionDeps,
   link: string,
+  password?: string,
 ): Promise<SubscribeResult> {
   const { db } = deps;
   const fetchFile = deps.fetchFile ?? fetchPublicFile;
@@ -62,7 +74,27 @@ export async function subscribe(
     };
   }
 
-  const parsed = await readBackupFile(fetched.blob);
+  const rawBuffer = await fetched.blob.arrayBuffer();
+  const rawBytes = new Uint8Array(rawBuffer);
+  let encryption: CloudEncryption | undefined;
+  let parseBlob: Blob = fetched.blob;
+
+  if (isEncrypted(rawBytes)) {
+    const dec = await decryptBytes(
+      rawBytes,
+      password !== undefined ? { password } : undefined,
+    );
+    if (!dec.ok) {
+      return { ok: false, error: dec.error };
+    }
+    encryption = {
+      salt: dec.header.salt,
+      key: bytesToBase64(dec.rawKey),
+    };
+    parseBlob = new Blob([toBufferSource(dec.plaintext)]);
+  }
+
+  const parsed = await readBackupFile(parseBlob);
   if (!parsed.ok) {
     return {
       ok: false,
@@ -78,7 +110,7 @@ export async function subscribe(
 
   const kind: PartKind = file.scope.type;
   const name = partNameFromFile(kind, file);
-  const contentHash = await sha256HexBytes(await fetched.blob.arrayBuffer());
+  const contentHash = await sha256HexBytes(rawBuffer);
 
   return db.transaction('rw', db.subscriptions, async () => {
     const existing = await db.subscriptions.get(ref.fileId);
@@ -103,6 +135,7 @@ export async function subscribe(
       status: 'ok',
       addedAt: nowTs,
       order,
+      ...(encryption ? { encryption } : {}),
     };
     await db.subscriptions.add(record);
     return { ok: true, id: record.id, name: record.name, kind: record.kind };
@@ -152,7 +185,10 @@ export async function checkSubscriptions(
       continue;
     }
 
-    const parsed = await readBackupFile(fetched.blob);
+    const parsed = await readBackupFile(
+      fetched.blob,
+      sub.encryption ? { key: sub.encryption } : undefined,
+    );
     if (!parsed.ok || parsed.data.file.scope.type !== sub.kind) {
       await db.subscriptions.update(sub.id, {
         status: 'error',

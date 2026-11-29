@@ -24,6 +24,8 @@ export function formatErrorDetail(err: unknown): string {
 export function parseErrorKey(error: ParseError): string {
   if (error === 'newerVersion') return 'import.error.newerVersion';
   if (error === 'missingJson') return 'import.error.missingJson';
+  if (error === 'passwordRequired') return 'import.error.passwordRequired';
+  if (error === 'wrongPassword') return 'import.error.wrongPassword';
   return 'import.error.invalidFile';
 }
 

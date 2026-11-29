@@ -21,6 +21,7 @@ import {
 } from './merge';
 import {
   CloudRequestError,
+  type CloudEncryption,
   type CloudErrorCode,
   type DriveClient,
   type DriveFileInfo,
@@ -85,6 +86,20 @@ function groupMemberships(rows: readonly FolderItem[]): Map<string, FolderItem[]
   return byKey;
 }
 
+function parseEncryption(raw: unknown): CloudEncryption | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const rec = raw as Record<string, unknown>;
+  if (
+    typeof rec.salt === 'string' &&
+    rec.salt.length > 0 &&
+    typeof rec.key === 'string' &&
+    rec.key.length > 0
+  ) {
+    return { salt: rec.salt, key: rec.key };
+  }
+  return undefined;
+}
+
 function toSubscriptionRef(sub: Subscription): SubscriptionRef {
   const ref: SubscriptionRef = {
     id: sub.id,
@@ -95,6 +110,9 @@ function toSubscriptionRef(sub: Subscription): SubscriptionRef {
   };
   if (sub.resourceKey) {
     ref.resourceKey = sub.resourceKey;
+  }
+  if (sub.encryption) {
+    ref.encryption = { ...sub.encryption };
   }
   return ref;
 }
@@ -123,6 +141,7 @@ function parsePublication(raw: unknown): Publication | null {
   ) {
     return null;
   }
+  const encryption = parseEncryption(rec.encryption);
   return {
     id: rec.id,
     kind: rec.kind,
@@ -132,6 +151,7 @@ function parsePublication(raw: unknown): Publication | null {
     publishedAt: rec.publishedAt,
     updatedAt: rec.updatedAt,
     contentHash: rec.contentHash,
+    ...(encryption ? { encryption } : {}),
   };
 }
 
@@ -160,6 +180,10 @@ function parseSubscriptionRef(raw: unknown): SubscriptionRef | null {
   };
   if (rec.resourceKey) {
     ref.resourceKey = rec.resourceKey;
+  }
+  const encryption = parseEncryption(rec.encryption);
+  if (encryption) {
+    ref.encryption = encryption;
   }
   return ref;
 }
@@ -221,7 +245,9 @@ export async function writeLocalContent(
   }
   const items = content.items.map((i) => ({ ...i }));
   const folderItems = content.folderItems.map((fi) => ({ ...fi }));
-  const publications = (content.publications ?? []).map((p) => ({ ...p }));
+  const publications = (content.publications ?? []).map((p) =>
+    p.encryption ? { ...p, encryption: { ...p.encryption } } : { ...p },
+  );
   const subscriptionRefs = content.subscriptions ?? [];
 
   return db.transaction(
@@ -299,6 +325,11 @@ export async function writeLocalContent(
           } else {
             delete updated.resourceKey;
           }
+          if (ref.encryption) {
+            updated.encryption = { ...ref.encryption };
+          } else {
+            delete updated.encryption;
+          }
           subsToPut.push(updated);
         } else {
           const inserted: Subscription = {
@@ -315,6 +346,9 @@ export async function writeLocalContent(
           };
           if (ref.resourceKey) {
             inserted.resourceKey = ref.resourceKey;
+          }
+          if (ref.encryption) {
+            inserted.encryption = { ...ref.encryption };
           }
           subsToPut.push(inserted);
           pendingSubscriptions = true;

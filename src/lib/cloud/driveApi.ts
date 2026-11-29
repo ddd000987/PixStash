@@ -1,5 +1,6 @@
 // Signed-in Google Drive API client (scope drive.file). See docs/SPEC.md sections 13.2 and 13.4.
 
+import { toBufferSource } from '../backup/crypto';
 import {
   CloudRequestError,
   type CloudAccount,
@@ -244,38 +245,67 @@ export function createDriveClient(
     return created.id;
   }
 
-  async function createMultipartJsonFile(
+  async function createMultipartFile(
     name: string,
     parentId: string,
     pixstashTag: string,
-    json: string,
+    content: string | Uint8Array,
   ): Promise<DriveFileInfo> {
+    const isBinary = content instanceof Uint8Array;
+    const mimeType = isBinary ? 'application/octet-stream' : 'application/json';
     const metadata = JSON.stringify({
       name,
-      mimeType: 'application/json',
+      mimeType,
       parents: [parentId],
       appProperties: { pixstash: pixstashTag },
     });
-    const boundary = makeBoundary(metadata + json);
-    const body =
-      `--${boundary}\r\n` +
-      'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
-      `${metadata}\r\n` +
-      `--${boundary}\r\n` +
-      'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
-      `${json}\r\n` +
-      `--${boundary}--`;
 
     const url = buildUrl(DRIVE_UPLOAD_BASE, '/files', {
       uploadType: 'multipart',
       fields: FILE_INFO_FIELDS,
     });
+
+    if (!isBinary) {
+      const boundary = makeBoundary(metadata + content);
+      const body =
+        `--${boundary}\r\n` +
+        'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+        `${metadata}\r\n` +
+        `--${boundary}\r\n` +
+        'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+        `${content}\r\n` +
+        `--${boundary}--`;
+      const data = await requestJson<RawDriveFile>(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      });
+      return toDriveFileInfo(data);
+    }
+
+    const boundary = `pixstash_boundary_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    const encoder = new TextEncoder();
+    const head = encoder.encode(
+      `--${boundary}\r\n` +
+        'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+        `${metadata}\r\n` +
+        `--${boundary}\r\n` +
+        'Content-Type: application/octet-stream\r\n\r\n',
+    );
+    const tail = encoder.encode(`\r\n--${boundary}--`);
+    const body = new Uint8Array(head.length + content.length + tail.length);
+    body.set(head, 0);
+    body.set(content, head.length);
+    body.set(tail, head.length + content.length);
+
     const data = await requestJson<RawDriveFile>(url, {
       method: 'POST',
       headers: {
         'Content-Type': `multipart/related; boundary=${boundary}`,
       },
-      body,
+      body: toBufferSource(body),
     });
     return toDriveFileInfo(data);
   }
@@ -357,10 +387,13 @@ export function createDriveClient(
 
     async createLibraryFile(json: string): Promise<DriveFileInfo> {
       const folderId = await ensureRootFolder();
-      return createMultipartJsonFile('library.json', folderId, 'library', json);
+      return createMultipartFile('library.json', folderId, 'library', json);
     },
 
-    async updateFile(fileId: string, json: string): Promise<DriveFileInfo> {
+    async updateFile(
+      fileId: string,
+      content: string | Uint8Array,
+    ): Promise<DriveFileInfo> {
       const url = buildUrl(
         DRIVE_UPLOAD_BASE,
         `/files/${encodeURIComponent(fileId)}`,
@@ -369,18 +402,26 @@ export function createDriveClient(
           fields: FILE_INFO_FIELDS,
         },
       );
+      const isBinary = content instanceof Uint8Array;
       const data = await requestJson<RawDriveFile>(url, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: json,
+        headers: {
+          'Content-Type': isBinary
+            ? 'application/octet-stream'
+            : 'application/json',
+        },
+        body: isBinary ? toBufferSource(content) : content,
       });
       return toDriveFileInfo(data);
     },
 
-    async createPartFile(name: string, json: string): Promise<DriveFileInfo> {
+    async createPartFile(
+      name: string,
+      content: string | Uint8Array,
+    ): Promise<DriveFileInfo> {
       const rootId = await ensureRootFolder();
       const publishedId = await ensurePublishedFolder(rootId);
-      const info = await createMultipartJsonFile(name, publishedId, 'part', json);
+      const info = await createMultipartFile(name, publishedId, 'part', content);
 
       const permUrl = buildUrl(
         DRIVE_API_BASE,

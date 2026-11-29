@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { decryptBytes, isEncrypted } from '../src/lib/backup/crypto';
 import {
   buildPartFile,
   partContentHash,
@@ -24,7 +25,10 @@ import {
 } from '../src/lib/types';
 
 class FakeDrive implements DriveClient {
-  readonly files = new Map<string, { name: string; content: string; version: number }>();
+  readonly files = new Map<
+    string,
+    { name: string; content: string | Uint8Array; version: number }
+  >();
   readonly calls: string[] = [];
   private nextId = 1;
   failOn: Partial<Record<'createPartFile' | 'updateFile' | 'deleteFile', Error>> = {};
@@ -44,11 +48,14 @@ class FakeDrive implements DriveClient {
   async createLibraryFile(): Promise<DriveFileInfo> {
     throw new Error('not used');
   }
-  async createPartFile(name: string, json: string): Promise<DriveFileInfo> {
+  async createPartFile(
+    name: string,
+    content: string | Uint8Array,
+  ): Promise<DriveFileInfo> {
     this.calls.push(`createPartFile:${name}`);
     if (this.failOn.createPartFile) throw this.failOn.createPartFile;
     const id = `part-${this.nextId++}`;
-    this.files.set(id, { name, content: json, version: 1 });
+    this.files.set(id, { name, content, version: 1 });
     return {
       id,
       version: '1',
@@ -56,12 +63,15 @@ class FakeDrive implements DriveClient {
       trashed: false,
     };
   }
-  async updateFile(fileId: string, json: string): Promise<DriveFileInfo> {
+  async updateFile(
+    fileId: string,
+    content: string | Uint8Array,
+  ): Promise<DriveFileInfo> {
     this.calls.push(`updateFile:${fileId}`);
     if (this.failOn.updateFile) throw this.failOn.updateFile;
     const existing = this.files.get(fileId);
     if (!existing) throw new CloudRequestError('notFound', 404);
-    existing.content = json;
+    existing.content = content;
     existing.version += 1;
     return {
       id: fileId,
@@ -317,5 +327,62 @@ describe('publishPart, updatePublication, unpublish, updateChangedPublications',
     drive.failOn.updateFile = new CloudRequestError('rateLimited', 429);
     const failRes = await updateChangedPublications({ db, drive, now: () => 3000 });
     expect(failRes).toEqual({ updated: 0, failed: 1, lastError: 'rateLimited' });
+  });
+
+  it('publishes and updates a password-protected folder as pixstash.pixstash with reused salt/key and new IV', async () => {
+    await db.folders.add({
+      id: 'f1',
+      name: 'Secret Folder',
+      categoryId: null,
+      order: 1,
+      createdAt: 1000,
+    });
+    await db.items.add(makeWork('1'));
+    await db.folderItems.add({ folderId: 'f1', itemKey: 'work:1', addedAt: 1000 });
+
+    const pub = await publishPart(
+      { db, drive, now: () => 1000, pbkdf2Iterations: 1000 },
+      { kind: 'folder', sourceId: 'f1', includeNotes: false, password: 'secret!' },
+    );
+    expect(pub.ok).toBe(true);
+    if (!pub.ok) return;
+
+    expect(pub.publication.encryption).toBeDefined();
+    expect(pub.publication.encryption!.salt.length).toBeGreaterThan(0);
+    expect(pub.publication.encryption!.key.length).toBeGreaterThan(0);
+
+    const uploaded1 = drive.files.get(pub.publication.id);
+    expect(uploaded1?.name).toBe('pixstash.pixstash');
+    expect(uploaded1?.content).toBeInstanceOf(Uint8Array);
+    const bytes1 = uploaded1!.content as Uint8Array;
+    expect(isEncrypted(bytes1)).toBe(true);
+
+    const dec1 = await decryptBytes(bytes1, { password: 'secret!' });
+    expect(dec1.ok).toBe(true);
+    if (!dec1.ok) return;
+    expect(dec1.header.salt).toBe(pub.publication.encryption!.salt);
+    const parsed1 = JSON.parse(new TextDecoder().decode(dec1.plaintext));
+    expect(parsed1.folders[0].name).toBe('Secret Folder');
+
+    // Update after renaming folder: reuses salt/key, writes new IV.
+    await db.folders.update('f1', { name: 'Secret Folder v2' });
+    const upd = await updatePublication(
+      { db, drive, now: () => 2000, pbkdf2Iterations: 1000 },
+      pub.publication.id,
+    );
+    expect(upd).toEqual({ ok: true, changed: true });
+
+    const bytes2 = drive.files.get(pub.publication.id)!.content as Uint8Array;
+    expect(isEncrypted(bytes2)).toBe(true);
+    const dec2 = await decryptBytes(bytes2, {
+      salt: pub.publication.encryption!.salt,
+      rawKey: pub.publication.encryption!.key,
+    });
+    expect(dec2.ok).toBe(true);
+    if (!dec2.ok) return;
+    expect(dec2.header.salt).toBe(dec1.header.salt);
+    expect(dec2.header.iv).not.toBe(dec1.header.iv);
+    const parsed2 = JSON.parse(new TextDecoder().decode(dec2.plaintext));
+    expect(parsed2.folders[0].name).toBe('Secret Folder v2');
   });
 });

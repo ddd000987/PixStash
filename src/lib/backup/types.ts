@@ -74,10 +74,14 @@ export interface BackupData {
 export type ParseError =
   /** Not JSON, wrong `format`, bad structure for its scope. */
   | 'invalidFile'
-  /** `version` is newer than EXPORT_VERSION. */
+  /** `version` is newer than EXPORT_VERSION or unknown container version. */
   | 'newerVersion'
   /** Zip without pixstash.json. */
-  | 'missingJson';
+  | 'missingJson'
+  /** Encrypted container read without a password or key. */
+  | 'passwordRequired'
+  /** Encrypted container failed to decrypt (wrong password or damaged). */
+  | 'wrongPassword';
 
 export type ParseResult =
   | { ok: true; data: BackupData }

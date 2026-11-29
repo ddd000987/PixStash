@@ -6,6 +6,7 @@ import {
   ZipDeflate,
   ZipPassThrough,
 } from 'fflate';
+import { decryptBytes, isEncrypted } from './crypto';
 import { parseExportFile } from './format';
 import {
   ZIP_JSON_NAME,
@@ -123,9 +124,30 @@ export async function packZip(
   return new Blob(parts, { type: 'application/zip' });
 }
 
-/** Read a picked .json or .zip (detected by content, not name) and parse it. */
-export async function readBackupFile(blob: Blob): Promise<ParseResult> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+export interface ReadBackupOptions {
+  password?: string;
+  key?: { salt: string; key: string };
+}
+
+/** Read a picked .json, .zip, or encrypted .pixstash (detected by content, not name) and parse it. */
+export async function readBackupFile(
+  blob: Blob,
+  opts?: ReadBackupOptions,
+): Promise<ParseResult> {
+  let bytes: Uint8Array = new Uint8Array(await blob.arrayBuffer());
+
+  if (isEncrypted(bytes)) {
+    const keyInput = opts?.key
+      ? { salt: opts.key.salt, rawKey: opts.key.key }
+      : opts?.password !== undefined
+        ? { password: opts.password }
+        : undefined;
+    const dec = await decryptBytes(bytes, keyInput);
+    if (!dec.ok) {
+      return { ok: false, error: dec.error };
+    }
+    bytes = dec.plaintext;
+  }
 
   if (isZipMagic(bytes)) {
     let entries: Record<string, Uint8Array>;

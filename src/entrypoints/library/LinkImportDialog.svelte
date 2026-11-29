@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { decryptBytes, toBufferSource } from '../../lib/backup/crypto';
   import { readBackupFile } from '../../lib/backup/zip';
   import { fetchPublicFile, parseDriveLink } from '../../lib/cloud/drive';
   import { ensureDriveReadPermission } from '../../lib/cloud/permission';
@@ -8,16 +9,20 @@
   let { app }: { app: LibraryState } = $props();
   let dialogEl = $state<HTMLDialogElement | null>(null);
 
-  type Phase = 'input' | 'loading';
+  type Phase = 'input' | 'loading' | 'password';
 
   let phase = $state<Phase>('input');
   let value = $state('');
   let errorMessage = $state<string | null>(null);
   let errorDetail = $state<string | null>(null);
+  let downloadedFile = $state.raw<File | null>(null);
+  let password = $state('');
+  let passwordError = $state<string | null>(null);
+  let unlocking = $state(false);
   let abortController: AbortController | null = null;
 
   const parsedRef = $derived(parseDriveLink(value));
-  const busy = $derived(phase === 'loading');
+  const busy = $derived(phase === 'loading' || unlocking);
 
   $effect(() => {
     const state = app.linkImportDialog;
@@ -27,6 +32,10 @@
     if (!state) {
       abortController?.abort();
       abortController = null;
+      downloadedFile = null;
+      password = '';
+      passwordError = null;
+      unlocking = false;
       if (el.open) el.close();
       return;
     }
@@ -39,6 +48,10 @@
     value = '';
     errorMessage = null;
     errorDetail = null;
+    downloadedFile = null;
+    password = '';
+    passwordError = null;
+    unlocking = false;
 
     return () => {
       abortController?.abort();
@@ -120,6 +133,13 @@
       if (controller.signal.aborted) return;
 
       if (!parsed.ok) {
+        if (parsed.error === 'passwordRequired') {
+          downloadedFile = file;
+          password = '';
+          passwordError = null;
+          phase = 'password';
+          return;
+        }
         errorMessage = app.tr(parseErrorKey(parsed.error));
         errorDetail = parsed.message ?? null;
         phase = 'input';
@@ -147,6 +167,56 @@
       }
     }
   }
+
+  async function unlockDownloaded(): Promise<void> {
+    const file = downloadedFile;
+    if (!file || unlocking || password.length < 1) return;
+    unlocking = true;
+    passwordError = null;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const dec = await decryptBytes(bytes, { password });
+      if (!dec.ok) {
+        if (dec.error === 'wrongPassword') {
+          passwordError = app.tr('import.error.wrongPassword');
+          unlocking = false;
+          return;
+        }
+        errorMessage = app.tr(parseErrorKey(dec.error));
+        errorDetail = null;
+        downloadedFile = null;
+        password = '';
+        unlocking = false;
+        phase = 'input';
+        return;
+      }
+
+      const plainFile = new File([toBufferSource(dec.plaintext)], file.name);
+      const parsed = await readBackupFile(plainFile);
+      password = '';
+      unlocking = false;
+
+      if (!parsed.ok) {
+        errorMessage = app.tr(parseErrorKey(parsed.error));
+        errorDetail = parsed.message ?? null;
+        downloadedFile = null;
+        phase = 'input';
+        return;
+      }
+
+      downloadedFile = null;
+      app.closeLinkImport();
+      if (parsed.data.file.scope.type === 'all') {
+        app.openLibraryImport(plainFile);
+      } else {
+        app.openPartImport(plainFile);
+      }
+    } catch (err) {
+      unlocking = false;
+      passwordError = app.tr('import.error.invalidFile');
+      errorDetail = formatErrorDetail(err);
+    }
+  }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -166,6 +236,45 @@
         <div class="dialog-actions">
           <button type="button" class="btn" onclick={cancelLoading}>
             {app.tr('dialog.cancel')}
+          </button>
+        </div>
+      {:else if phase === 'password'}
+        <p class="dialog-body">{app.tr('import.passwordPrompt')}</p>
+        <label class="link-field">
+          <span class="link-label">{app.tr('password.label')}</span>
+          <input
+            use:focusOnMount
+            type="password"
+            class="input"
+            class:invalid={passwordError !== null}
+            autocomplete="current-password"
+            disabled={unlocking}
+            bind:value={password}
+            oninput={() => {
+              passwordError = null;
+            }}
+            onkeydown={(ev) => {
+              if (ev.key === 'Enter' && password.length >= 1 && !unlocking) {
+                ev.preventDefault();
+                void unlockDownloaded();
+              }
+            }}
+          />
+        </label>
+        {#if passwordError}
+          <p class="dialog-error">{passwordError}</p>
+        {/if}
+        <div class="dialog-actions">
+          <button type="button" class="btn" disabled={unlocking} onclick={close}>
+            {app.tr('dialog.cancel')}
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            disabled={unlocking || password.length < 1}
+            onclick={() => void unlockDownloaded()}
+          >
+            {app.tr('import.passwordOpen')}
           </button>
         </div>
       {:else}

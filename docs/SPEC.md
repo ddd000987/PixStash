@@ -377,6 +377,23 @@ Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing 
    - Write zip thumbnails for new items only.
 5. Show a summary.
 
+### 8.5 Password protection
+
+Exports (8.1) and publications (13.5) can be protected with a password. A protected file is encrypted: without the password nothing inside can be read (no names, items, notes or thumbnails), only that it is a PixStash encrypted file and its size. Library sync (13.4) is never encrypted.
+
+Module: `src/lib/backup/crypto.ts`, using WebCrypto only (no new dependency).
+
+- **Container**: the plain file (the `.json` or `.zip` bytes exactly as 8.1) wrapped as
+  - magic `PXSE` (4 bytes), version byte `1`, header length (uint32, big-endian), header (UTF-8 JSON), ciphertext;
+  - header: `{ "kdf": "PBKDF2-SHA256", "iterations": 600000, "salt": "<base64, 16 bytes>", "iv": "<base64, 12 bytes>" }`;
+  - cipher: AES-256-GCM with the key derived from the password with PBKDF2-SHA256, the salt and the iterations. The bytes before the ciphertext (magic to the end of the header) are the additional authenticated data, so a changed header fails to decrypt.
+  - Every encryption uses a new random iv. A new password always gets a new random salt.
+- **Reading** (`readBackupFile`): a file starting with the magic is decrypted first, then parsed exactly like a plain file. Without a password it fails with `passwordRequired`; when decryption fails (wrong password, damaged file) with `wrongPassword`. An unknown container version fails with `newerVersion`. A file can also be decrypted with a stored raw key instead of a password (13.6).
+- **Password rules**: at least 1 character, no upper limit, compared exactly (no trimming). Where a password is set (export, publish) it is typed twice and must match. Every place that sets a password warns that **a forgotten password cannot be recovered**.
+- **Export**: the export dialog (json or zip) has an optional "Protect with a password" switch with the two password fields. A protected export keeps the usual name with the `.pixstash` extension (`pixstash-YYYYMMDD-HHmm.pixstash`); file pickers also accept `.pixstash`. The password is not stored.
+- **Import** (8.3, 8.4, 13.3): reading a protected file asks for the password in the same dialog (a password field and "Open"). A wrong password shows "Wrong password" and the user can try again. The password is not stored. The rest of the import is unchanged.
+- Large files are encrypted and decrypted in memory in one piece; this is acceptable up to the 100 MB download limit (13.2).
+
 ## 9. Settings
 
 Stored in `chrome.storage.local`, edited on the library page.
@@ -537,6 +554,12 @@ Module: `src/lib/cloud/publish.ts`. Records: `Publication` in `src/lib/cloud/typ
 - **Stop publishing** (`cloudUnpublish`): after a confirmation, delete the Drive file (a missing file is fine) and the record. Subscribers then see "Source no longer available" and keep their last copy.
 - **Deleting a published category or folder**: the delete confirmation says it is published. The publication stays as "source deleted"; Settings → Cloud lists all publications (name, Copy link, Stop publishing), so it can still be stopped there.
 - **Sync**: publications are part of the synced library content (13.4), so another signed-in device of the owner shows and updates them. All publish operations run in the same queue as library sync.
+- **Password** (8.5): the publish dialog has an optional "Protect with a password" switch with the two password fields and the cannot-be-recovered warning.
+  - The password can only be set when publishing. It cannot be added, changed or removed later: to change it, stop publishing and publish again (a new link).
+  - On publish, a new salt is drawn and the AES key derived once. The publication stores `encryption: { salt, key }` (both base64; `key` is the raw 256-bit key, never the password). Every write of the file (publish, update, automatic update) encrypts the part export with that key, the stored salt in the header and a new iv. The content hash stays the hash of the plain export.
+  - A protected publication is written as `pixstash.pixstash` instead of `{name}.json`, so its name does not show in the Drive file name.
+  - `encryption` is part of the synced publication record, so the owner's other devices can update the file without the password. Library sync is not encrypted, so the key is stored in plain form in the owner's own `library.json` (readable only by PixStash and the owner).
+  - The publication shows a lock mark next to the cloud mark in the sidebar and in the Settings → Cloud list.
 
 ### 13.6 Subscriptions (phase 8)
 
@@ -553,7 +576,12 @@ Subscriptions are **kept apart from the own library**. Subscribed content never 
 - **Taking items**: selecting items in a subscription view and choosing "Add to folder", or dragging them onto an own folder, runs `addFromSubscriptions`: own keys only get the membership; other keys are copied from the subscription into the own library (without the publisher's note, `addedAt` = now) and their thumbnails are queued. "Copy as my own" on a subscription opens the category / folder import (8.4) with its data.
 - **Show subscriptions in All and search** (setting, off by default): when on, All, Users, Works and Images also list subscription items whose keys are not in the own library, so search and filters cover them.
 - **Unsubscribe** (`unsubscribe`): after a confirmation, delete the record. The own library is never touched.
-- **Sync**: only the list of subscriptions (`id`, `resourceKey`, `kind`, `name`, `addedAt`, `order`) is part of the synced library content; a subscription added by sync starts as `pending` and is downloaded by the next check, which runs right after such a sync.
+- **Sync**: only the list of subscriptions (`id`, `resourceKey`, `kind`, `name`, `addedAt`, `order`, `encryption`) is part of the synced library content; a subscription added by sync starts as `pending` and is downloaded by the next check, which runs right after such a sync.
+- **Password** (8.5): when the downloaded file is protected, `subscribe` fails with `passwordRequired` and the dialog asks for the password (the same link stays filled in); "Subscribe" again sends the password. A wrong password fails with `wrongPassword` and nothing is stored.
+  - On success the subscription stores `encryption: { salt, key }`: the header's salt and the raw key derived from the password. The password itself is not stored. The password is asked only once: every later check decrypts with the stored key, without asking.
+  - `encryption` is synced with the subscription list, so the user's other devices download and decrypt it without asking.
+  - A check whose file cannot be decrypted with the stored key (a different salt in the header, or decryption fails) keeps the last good `data` and sets `status: 'error'`. A protected subscription that receives a plain file accepts it and keeps its `encryption`.
+  - A protected subscription shows a lock mark in the sidebar.
 
 ## 14. Pixiv bookmark archive
 
