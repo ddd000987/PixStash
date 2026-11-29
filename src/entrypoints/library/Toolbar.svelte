@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import {
     hasActiveArchiveFilters,
     type ArchiveStatusFilter,
@@ -76,6 +77,15 @@
   let searchDraft = $state('');
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
+  function clearSearchTimer() {
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+  }
+
+  onDestroy(clearSearchTimer);
+
   $effect(() => {
     const ext = app.filters.text;
     if (!searchTimer && ext !== searchDraft) {
@@ -86,7 +96,7 @@
   function onSearchInput(ev: Event) {
     const val = (ev.currentTarget as HTMLInputElement).value;
     searchDraft = val;
-    if (searchTimer) clearTimeout(searchTimer);
+    clearSearchTimer();
     searchTimer = setTimeout(() => {
       searchTimer = null;
       app.filters = { ...app.filters, text: val };
@@ -183,28 +193,6 @@
   let rateBtnEl = $state<HTMLButtonElement | null>(null);
   let batchRefreshing = $state(false);
 
-  const groupedFolders = $derived.by(() => {
-    const groups: { label: string; folders: Folder[] }[] = [];
-    if (app.unsortedFolder) {
-      groups.push({ label: '', folders: [app.unsortedFolder] });
-    }
-    for (const cat of app.categories) {
-      const list = app.folders.filter(
-        (f) => f.categoryId === cat.id && f.id !== UNSORTED_FOLDER_ID,
-      );
-      if (list.length > 0) {
-        groups.push({ label: cat.name, folders: list });
-      }
-    }
-    const uncat = app.folders.filter(
-      (f) => f.categoryId === null && f.id !== UNSORTED_FOLDER_ID,
-    );
-    if (uncat.length > 0) {
-      groups.push({ label: app.tr('sidebar.noCategory'), folders: uncat });
-    }
-    return groups;
-  });
-
   const isArchiveView = $derived(app.view.kind === 'pixivBookmarks');
   const isAuthorView = $derived(app.view.kind === 'author');
   const AUTHOR_TABS: readonly AuthorTab[] = ['all', 'illust', 'manga'];
@@ -232,6 +220,30 @@
       if (!app.isOwnItem(key)) return true;
     }
     return false;
+  });
+
+  const groupedFolders = $derived.by(() => {
+    const groups: { label: string; folders: Folder[] }[] = [];
+    // Unsorted membership is automatic for own items, so only offer it when
+    // copying items from subscriptions or the Pixiv bookmarks archive.
+    if (selectionReadOnly && app.unsortedFolder) {
+      groups.push({ label: '', folders: [app.unsortedFolder] });
+    }
+    for (const cat of app.categories) {
+      const list = app.folders.filter(
+        (f) => f.categoryId === cat.id && f.id !== UNSORTED_FOLDER_ID,
+      );
+      if (list.length > 0) {
+        groups.push({ label: cat.name, folders: list });
+      }
+    }
+    const uncat = app.folders.filter(
+      (f) => f.categoryId === null && f.id !== UNSORTED_FOLDER_ID,
+    );
+    if (uncat.length > 0) {
+      groups.push({ label: app.tr('sidebar.noCategory'), folders: uncat });
+    }
+    return groups;
   });
 
   async function addSelectedToFolder(folder: Folder) {
@@ -278,13 +290,14 @@
       }
       return;
     }
+    if (folder.id === UNSORTED_FOLDER_ID) return;
     const res = await app.runRequest({
       type: 'batchMemberships',
       keys,
       add: [folder.id],
       remove: [],
     });
-    if (res) {
+    if (res && (res.added > 0 || res.removed > 0)) {
       app.pushToast(
         app.tr('sidebar.toastAddedToFolder', {
           count: keys.length,
@@ -812,6 +825,7 @@
         type="button"
         class="btn-link"
         onclick={() => {
+          clearSearchTimer();
           searchDraft = '';
           app.clearFilters();
         }}
@@ -840,6 +854,7 @@
           <button
             type="button"
             class="btn btn-sm btn-primary"
+            disabled={groupedFolders.length === 0}
             aria-expanded={addFolderMenuOpen}
             onclick={() => {
               addFolderMenuOpen = !addFolderMenuOpen;

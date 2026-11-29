@@ -435,7 +435,7 @@
             add: [targetFolder.id],
             remove: [app.view.id],
           });
-          if (res) {
+          if (res && (res.added > 0 || res.removed > 0)) {
             app.pushToast(
               app.tr('sidebar.toastMovedToFolder', {
                 count: keys.length,
@@ -451,7 +451,7 @@
             remove: [],
             removeOthers: true,
           });
-          if (res) {
+          if (res && (res.added > 0 || res.removed > 0)) {
             app.pushToast(
               app.tr('sidebar.toastMovedToFolder', {
                 count: keys.length,
@@ -461,13 +461,14 @@
           }
         }
       } else {
+        if (targetFolder.id === UNSORTED_FOLDER_ID) return;
         const res = await app.runRequest({
           type: 'batchMemberships',
           keys,
           add: [targetFolder.id],
           remove: [],
         });
-        if (res) {
+        if (res && (res.added > 0 || res.removed > 0)) {
           app.pushToast(
             app.tr('sidebar.toastAddedToFolder', {
               count: keys.length,

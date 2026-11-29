@@ -471,7 +471,6 @@
   "import.error.passwordRequired": "這個檔案有密碼保護。",
   "import.error.wrongPassword": "密碼錯誤。",
   "subscribe.passwordPrompt": "這個連結有密碼保護。",
-  "rating.label": "評分",
   "rating.n1": "1 星",
   "rating.n2": "2 星",
   "rating.n3": "3 星",

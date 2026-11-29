@@ -215,6 +215,19 @@ export class LibraryState {
   publishDialog = $state.raw<PublishDialogState | null>(null);
   subscribeDialog = $state.raw<{ open: true } | null>(null);
 
+  readonly hasOpenDialog = $derived(
+    Boolean(
+      this.confirmDialog ||
+        this.exportDialog ||
+        this.libraryImportDialog ||
+        this.partImportDialog ||
+        this.linkImportDialog ||
+        this.syncChoiceDialog ||
+        this.publishDialog ||
+        this.subscribeDialog,
+    ),
+  );
+
   thumbVersion = $state<number>(0);
   readonly thumbLoader = createThumbLoader(db, { max: 800 });
   readonly preview = new PreviewState(this);
@@ -557,13 +570,15 @@ export class LibraryState {
     ).subscribe({
       next: (rows) => {
         this.folders = rows;
-        // If currently viewing a deleted folder, return to All
+        // If currently viewing a deleted folder, return to All without closing Settings
         const currentView = this.view;
         if (
           currentView.kind === 'folder' &&
           !rows.some((f) => f.id === currentView.id)
         ) {
-          this.setView({ kind: 'all' });
+          this.view = { kind: 'all' };
+          this.clearSelection();
+          this.focusedKey = null;
         }
       },
       error: (err) => console.error('Failed to query folders:', err),
@@ -605,7 +620,9 @@ export class LibraryState {
             sub?.data?.folders.some((f) => f.id === currentView.folderId),
           );
           if (!sub || !hasFolder) {
-            this.setView({ kind: 'all' });
+            this.view = { kind: 'all' };
+            this.clearSelection();
+            this.focusedKey = null;
           }
         }
       },

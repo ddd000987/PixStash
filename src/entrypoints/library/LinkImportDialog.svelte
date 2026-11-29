@@ -93,23 +93,33 @@
     errorMessage = null;
     errorDetail = null;
 
+    const controller = new AbortController();
+    abortController = controller;
+    phase = 'loading';
+
     let granted = false;
     try {
       granted = await ensureDriveReadPermission();
     } catch (err) {
+      if (abortController === controller) abortController = null;
+      if (controller.signal.aborted || !app.linkImportDialog) return;
       errorMessage = app.tr('import.link.permissionDenied');
       errorDetail = formatErrorDetail(err);
+      phase = 'input';
+      return;
+    }
+
+    if (controller.signal.aborted || !app.linkImportDialog) {
+      if (abortController === controller) abortController = null;
       return;
     }
 
     if (!granted) {
+      if (abortController === controller) abortController = null;
       errorMessage = app.tr('import.link.permissionDenied');
+      phase = 'input';
       return;
     }
-
-    const controller = new AbortController();
-    abortController = controller;
-    phase = 'loading';
 
     try {
       const res = await fetchPublicFile(ref, {
@@ -173,6 +183,7 @@
     if (!file || unlocking || password.length < 1) return;
     unlocking = true;
     passwordError = null;
+    errorDetail = null;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const dec = await decryptBytes(bytes, { password });
@@ -252,6 +263,7 @@
             bind:value={password}
             oninput={() => {
               passwordError = null;
+              errorDetail = null;
             }}
             onkeydown={(ev) => {
               if (ev.key === 'Enter' && password.length >= 1 && !unlocking) {
@@ -262,7 +274,12 @@
           />
         </label>
         {#if passwordError}
-          <p class="dialog-error">{passwordError}</p>
+          <div class="error-block">
+            <p class="dialog-error">{passwordError}</p>
+            {#if errorDetail}
+              <p class="dialog-detail">{errorDetail}</p>
+            {/if}
+          </div>
         {/if}
         <div class="dialog-actions">
           <button type="button" class="btn" disabled={unlocking} onclick={close}>

@@ -40,6 +40,8 @@ export interface PlaceOptions {
   minSide?: number;
 }
 
+const FALLBACK_NATURAL_SIZE = 480;
+
 const IMG_PATH_RE =
   /\/img\/(\d{4}\/\d{2}\/\d{2}\/\d{2}\/\d{2}\/\d{2})\/(\d+)_p\d+[_.]/;
 
@@ -102,7 +104,7 @@ export function placePreview(opts: PlaceOptions): Placement {
   const natural: Size =
     opts.natural.width > 0 && opts.natural.height > 0
       ? opts.natural
-      : { width: 1, height: 1 };
+      : { width: FALLBACK_NATURAL_SIZE, height: FALLBACK_NATURAL_SIZE };
 
   const roomLeft = anchor.left - gap - margin;
   const roomRight = viewport.width - (anchor.left + anchor.width) - gap - margin;

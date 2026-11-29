@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { isTypingTarget } from '../../lib/hotkey';
   import DetailPanel from './DetailPanel.svelte';
   import Dialog from './Dialog.svelte';
@@ -20,7 +21,9 @@
   const app = new LibraryState();
   let toolbarRef = $state<Toolbar | null>(null);
 
-  $effect(() => app.init());
+  // init reads reactive state (settingsOpen, view) while it sets things up;
+  // untrack it so toggling Settings does not tear the whole page down.
+  $effect(() => untrack(() => app.init()));
 
   $effect(() => {
     document.title = app.tr('library.title');

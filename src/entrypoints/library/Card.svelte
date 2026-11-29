@@ -44,11 +44,13 @@
   const xRestrict = $derived(item.type === 'user' ? 0 : item.snapshot.xRestrict);
   const pageCount = $derived(item.type === 'work' ? item.snapshot.pageCount : 0);
 
+  const isUser = $derived(item.type === 'user');
+
   let thumbEl = $state<HTMLDivElement | null>(null);
 
   $effect(() => {
     const el = thumbEl;
-    if (!el || item.type === 'user') return;
+    if (!el || isUser) return;
     const onWheel = (ev: WheelEvent) => {
       app.preview.wheel(ev);
     };

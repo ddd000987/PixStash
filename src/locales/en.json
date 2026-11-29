@@ -471,7 +471,6 @@
   "import.error.passwordRequired": "This file is protected with a password.",
   "import.error.wrongPassword": "Wrong password.",
   "subscribe.passwordPrompt": "This link is protected with a password.",
-  "rating.label": "Rating",
   "rating.n1": "1 star",
   "rating.n2": "2 stars",
   "rating.n3": "3 stars",

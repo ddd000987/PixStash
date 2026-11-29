@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
   import { loadUgoiraFrames, type LoadedUgoiraFrame } from './ugoiraFrames';
@@ -42,16 +42,32 @@
 
   function scheduleNext() {
     clearTimer();
-    if (destroyed || status !== 'playing' || frames.length === 0) return;
+    if (destroyed || disabled || status !== 'playing' || frames.length === 0) {
+      return;
+    }
     const current = frames[frameIndex];
     if (!current) return;
     timer = setTimeout(() => {
       timer = null;
-      if (destroyed || status !== 'playing' || frames.length === 0) return;
+      if (destroyed || disabled || status !== 'playing' || frames.length === 0) {
+        return;
+      }
       frameIndex = (frameIndex + 1) % frames.length;
       scheduleNext();
     }, current.delay);
   }
+
+  $effect(() => {
+    if (!disabled) return;
+    loadController?.abort();
+    loadController = null;
+    clearTimer();
+    untrack(() => {
+      if (status === 'playing' || status === 'loading') {
+        status = frames.length > 0 ? 'paused' : 'idle';
+      }
+    });
+  });
 
   function revokeFrames() {
     for (const f of frames) {
@@ -78,7 +94,7 @@
     status = 'loading';
     try {
       const res = await app.runRequest({ type: 'getUgoiraMeta', illustId });
-      if (destroyed) return;
+      if (destroyed || disabled) return;
       if (!res) {
         status = 'error';
         return;
@@ -91,7 +107,7 @@
         loadController = null;
       }
 
-      if (destroyed) {
+      if (destroyed || disabled || controller.signal.aborted) {
         for (const f of loaded) URL.revokeObjectURL(f.url);
         return;
       }
@@ -101,7 +117,7 @@
       status = 'playing';
       scheduleNext();
     } catch {
-      if (destroyed) return;
+      if (destroyed || disabled) return;
       status = 'error';
     }
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
   import { itemKind } from '../../lib/library/query';
   import { sendRequest } from '../../lib/messages';
   import {
@@ -26,16 +27,22 @@
   let lastSavedNote = $state('');
   let noteSavedVisible = $state(false);
   let noteTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingNote: { key: string; value: string } | null = null;
   let savedIndicatorTimer: ReturnType<typeof setTimeout> | null = null;
-  let refreshing = $state(false);
+  let destroyed = false;
+  let refreshingKeys = $state<ReadonlySet<string>>(new Set());
   let addFolderMenuOpen = $state(false);
   let hoverRating = $state<Rating | null>(null);
 
-  const isOwn = $derived(app.isOwnItem(item.key));
+  const currentKey = $derived(item.key);
+  const serverNote = $derived(item.note ?? '');
+  const refreshing = $derived(refreshingKeys.has(currentKey));
+  const isOwn = $derived(app.isOwnItem(currentKey));
+  const canRequestThumb = $derived(isOwn || app.isArchiveItem(currentKey));
   const subscriptionName = $derived(
-    isOwn ? null : app.subscriptionOfItem(item.key),
+    isOwn ? null : app.subscriptionOfItem(currentKey),
   );
-  const archiveRecord = $derived(app.archiveOfItem(item.key));
+  const archiveRecord = $derived(app.archiveOfItem(currentKey));
   const isArchiveDetail = $derived(
     !isOwn &&
       archiveRecord !== null &&
@@ -45,22 +52,61 @@
   const isDeletedArchive = $derived(archiveRecord?.deletedAt !== undefined);
   const isGone = $derived(item.type !== 'user' && item.goneAt !== undefined);
 
-  // Sync note draft whenever focused item changes
+  // Reset per-item UI state only when the focused item key changes; flush any
+  // pending debounced note save for the previous item before switching.
   $effect(() => {
-    const key = item.key;
-    const serverNote = item.note ?? '';
-    void key;
-    noteDraft = serverNote;
-    lastSavedNote = serverNote;
+    const key = currentKey;
+    const initialNote = untrack(() => item.note ?? '');
+    noteDraft = initialNote;
+    lastSavedNote = initialNote;
     noteSavedVisible = false;
     addFolderMenuOpen = false;
     hoverRating = null;
+    if (savedIndicatorTimer) {
+      clearTimeout(savedIndicatorTimer);
+      savedIndicatorTimer = null;
+    }
+
+    return () => {
+      if (noteTimer) {
+        clearTimeout(noteTimer);
+        noteTimer = null;
+      }
+      if (pendingNote && pendingNote.key === key) {
+        const { value } = pendingNote;
+        pendingNote = null;
+        void saveNoteNow(key, value);
+      }
+    };
+  });
+
+  // Sync external note updates for the same item only when there are no unsaved edits.
+  $effect(() => {
+    const next = serverNote;
+    untrack(() => {
+      if (noteDraft === lastSavedNote) {
+        noteDraft = next;
+      }
+      lastSavedNote = next;
+    });
+  });
+
+  $effect(() => {
+    const key = currentKey;
+    if (canRequestThumb) {
+      app.thumbLoader.request([key]);
+    }
+  });
+
+  onDestroy(() => {
+    destroyed = true;
     if (noteTimer) {
       clearTimeout(noteTimer);
       noteTimer = null;
     }
-    if (app.isOwnItem(key) || app.isArchiveItem(key)) {
-      app.thumbLoader.request([key]);
+    if (savedIndicatorTimer) {
+      clearTimeout(savedIndicatorTimer);
+      savedIndicatorTimer = null;
     }
   });
 
@@ -115,6 +161,9 @@
       clearTimeout(noteTimer);
       noteTimer = null;
     }
+    if (pendingNote?.key === targetKey) {
+      pendingNote = null;
+    }
     const trimmed = value.trim();
     if (trimmed === lastSavedNote.trim()) return;
     const res = await app.runRequest({
@@ -122,11 +171,12 @@
       key: targetKey,
       note: value,
     });
-    if (res) {
+    if (res && !destroyed && currentKey === targetKey) {
       lastSavedNote = trimmed;
       noteSavedVisible = true;
       if (savedIndicatorTimer) clearTimeout(savedIndicatorTimer);
       savedIndicatorTimer = setTimeout(() => {
+        savedIndicatorTimer = null;
         noteSavedVisible = false;
       }, 2000);
     }
@@ -138,7 +188,10 @@
     noteSavedVisible = false;
     const key = item.key;
     if (noteTimer) clearTimeout(noteTimer);
+    pendingNote = { key, value: val };
     noteTimer = setTimeout(() => {
+      noteTimer = null;
+      pendingNote = null;
       void saveNoteNow(key, val);
     }, 600);
   }
@@ -163,10 +216,13 @@
   }
 
   async function refresh() {
-    if (refreshing) return;
-    refreshing = true;
+    const key = item.key;
+    if (refreshingKeys.has(key)) return;
+    const next = new Set(refreshingKeys);
+    next.add(key);
+    refreshingKeys = next;
     try {
-      const res = await sendRequest({ type: 'refreshItem', key: item.key });
+      const res = await sendRequest({ type: 'refreshItem', key });
       if (!res) {
         app.pushToast(app.tr('error.generic'), 'error');
       } else if (res.ok) {
@@ -180,7 +236,9 @@
       const message = err instanceof Error ? err.message : String(err);
       app.pushToast(app.tr('error.genericDetail', { message }), 'error');
     } finally {
-      refreshing = false;
+      const after = new Set(refreshingKeys);
+      after.delete(key);
+      refreshingKeys = after;
     }
   }
 

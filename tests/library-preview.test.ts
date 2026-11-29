@@ -127,4 +127,16 @@ describe('placePreview', () => {
     expect(p.side).toBe('over');
     expect(p.box.left).toBe(Math.round((500 - p.box.width) / 2));
   });
+
+  it('uses a non-zero square fallback when natural size is unknown', () => {
+    const p = placePreview({
+      anchor: { left: 200, top: 400, width: 200, height: 200 },
+      viewport,
+      natural: { width: 0, height: 0 },
+      footer: 0,
+    });
+    expect(p.image).toEqual({ width: 480, height: 480 });
+    expect(p.box.width).toBe(480);
+    expect(p.box.height).toBe(480);
+  });
 });

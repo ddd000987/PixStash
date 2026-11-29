@@ -103,27 +103,33 @@
   async function submit(): Promise<void> {
     if (busy) return;
     if (!canSubmit) return;
+    const dialogState = app.subscribeDialog;
+    if (!dialogState) return;
     const link = value.trim();
 
     errorMessage = null;
     errorDetail = null;
+    phase = 'loading';
 
     // Must be called synchronously inside the click gesture, before any await.
     let granted = false;
     try {
       granted = await ensureDriveReadPermission();
     } catch (err) {
+      if (app.subscribeDialog !== dialogState) return;
       errorMessage = app.tr('import.link.permissionDenied');
       errorDetail = formatErrorDetail(err);
+      phase = 'input';
       return;
     }
+
+    if (app.subscribeDialog !== dialogState) return;
 
     if (!granted) {
       errorMessage = app.tr('import.link.permissionDenied');
+      phase = 'input';
       return;
     }
-
-    phase = 'loading';
 
     try {
       const res = await sendRequest({

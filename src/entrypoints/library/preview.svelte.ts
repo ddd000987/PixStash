@@ -50,6 +50,7 @@ export class PreviewState {
   private ugoiraTimer: ReturnType<typeof setTimeout> | null = null;
   private version = 0;
   private lastWheelAt = 0;
+  private failedImageUrl: string | null = null;
 
   constructor(private readonly app: LibraryState) {}
 
@@ -162,6 +163,7 @@ export class PreviewState {
     this.pagesLoading = false;
     this.imageStatus = 'loading';
     this.loadedNatural = null;
+    this.failedImageUrl = null;
   }
 
   dispose(): void {
@@ -185,6 +187,7 @@ export class PreviewState {
 
     this.page = next;
     this.loadedNatural = null;
+    this.failedImageUrl = null;
     this.imageStatus =
       this.currentImageUrl || this.pagesLoading ? 'loading' : 'error';
   }
@@ -195,6 +198,7 @@ export class PreviewState {
       this.loadedNatural = { width: naturalWidth, height: naturalHeight };
     }
     if (!this.isUgoira) {
+      this.failedImageUrl = null;
       this.imageStatus = 'loaded';
       this.preloadNextPage();
     }
@@ -202,22 +206,11 @@ export class PreviewState {
 
   onImageError(): void {
     if (!this.open || this.isUgoira) return;
-    if (!this.pagesLoading) {
-      this.imageStatus = 'error';
+    if (this.pagesLoading) {
+      this.failedImageUrl = this.currentImageUrl;
+      return;
     }
-  }
-
-  private hasOpenDialog(): boolean {
-    return Boolean(
-      this.app.confirmDialog ||
-        this.app.exportDialog ||
-        this.app.libraryImportDialog ||
-        this.app.partImportDialog ||
-        this.app.linkImportDialog ||
-        this.app.syncChoiceDialog ||
-        this.app.publishDialog ||
-        this.app.subscribeDialog,
-    );
+    this.imageStatus = 'error';
   }
 
   private canPreview(target: PreviewTarget, buttons: number): boolean {
@@ -226,7 +219,7 @@ export class PreviewState {
     if (this.app.settings.blurR18 && target.snapshot.xRestrict > 0) {
       return false;
     }
-    if (this.hasOpenDialog()) return false;
+    if (this.app.hasOpenDialog) return false;
     if (buttons !== 0) return false;
     return true;
   }
@@ -250,6 +243,7 @@ export class PreviewState {
     this.pages = null;
     this.pagesLoading = false;
     this.loadedNatural = null;
+    this.failedImageUrl = null;
     this.imageStatus = target.gone
       ? target.posterSrc
         ? 'loaded'
@@ -277,7 +271,10 @@ export class PreviewState {
         if (this.version !== version || !this.open) return;
         this.pagesLoading = false;
         this.pages = list;
-        if (!this.currentImageUrl) {
+        const url = this.currentImageUrl;
+        const failedUrl = this.failedImageUrl;
+        this.failedImageUrl = null;
+        if (!url || (failedUrl !== null && url === failedUrl)) {
           this.imageStatus = 'error';
         } else if (this.imageStatus === 'error') {
           this.imageStatus = 'loading';

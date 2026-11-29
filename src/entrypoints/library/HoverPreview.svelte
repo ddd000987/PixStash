@@ -70,10 +70,7 @@
   $effect(() => {
     void app.view;
     void app.settingsOpen;
-    void app.confirmDialog;
-    void app.exportDialog;
-    void app.libraryImportDialog;
-    void app.partImportDialog;
+    void app.hasOpenDialog;
     // hide() reads and writes preview state; untracked so this effect only
     // depends on the values above and cannot re-trigger itself.
     untrack(() => app.preview.hide());

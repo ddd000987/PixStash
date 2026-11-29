@@ -72,6 +72,7 @@
   let totalUsageBytes = $state<number | null>(null);
   let pendingThumbs = $state(0);
   let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let disposed = false;
 
   // Cloud sync
   const cloudConfigured = hasSignIn();
@@ -342,21 +343,29 @@
   async function handleSignIn(): Promise<void> {
     if (signingIn) return;
     signInError = null;
+    signingIn = true;
 
     // Request host permission synchronously within the click gesture.
     let granted = false;
     try {
       granted = await requestGoogleApiPermission();
     } catch {
-      signInError = app.tr('settings.cloud.permissionDenied');
+      signingIn = false;
+      if (!disposed) {
+        signInError = app.tr('settings.cloud.permissionDenied');
+      }
+      return;
+    }
+    if (disposed) {
+      signingIn = false;
       return;
     }
     if (!granted) {
+      signingIn = false;
       signInError = app.tr('settings.cloud.permissionDenied');
       return;
     }
 
-    signingIn = true;
     try {
       const auth = getAuth();
       const res = await auth.signIn();
@@ -437,6 +446,7 @@
 
   async function checkQueueStatus() {
     const res = await app.runRequest({ type: 'getThumbQueueStatus' });
+    if (disposed) return;
     if (res) {
       pendingThumbs = res.pending;
       if (res.pending <= 0) {
@@ -448,7 +458,7 @@
   }
 
   function startPolling() {
-    if (pollTimer !== null) return;
+    if (disposed || pollTimer !== null) return;
     pollTimer = setInterval(() => {
       void checkQueueStatus();
     }, 1000);
@@ -456,12 +466,33 @@
 
   // Check if a thumbnail download is already running when opening settings
   $effect(() => {
+    disposed = false;
     void checkQueueStatus().then(() => {
-      if (pendingThumbs > 0) startPolling();
+      if (!disposed && pendingThumbs > 0) startPolling();
     });
     return () => {
+      disposed = true;
       stopPolling();
     };
+  });
+
+  const anyDialogOpen = $derived(
+    Boolean(
+      app.confirmDialog ||
+        app.exportDialog ||
+        app.libraryImportDialog ||
+        app.partImportDialog ||
+        app.linkImportDialog ||
+        app.syncChoiceDialog ||
+        app.publishDialog ||
+        app.subscribeDialog,
+    ),
+  );
+
+  $effect(() => {
+    if (anyDialogOpen && recordingAction !== null) {
+      recordingAction = null;
+    }
   });
 
   function canonicalizeHotkey(hk: string): string {
@@ -476,6 +507,10 @@
     if (!action) return;
 
     const onKeyDown = (ev: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) {
+        recordingAction = null;
+        return;
+      }
       ev.preventDefault();
       ev.stopPropagation();
 
@@ -551,7 +586,9 @@
       app.pushToast(
         app.tr('settings.thumbs.downloadQueued', { count: res.queued }),
       );
-      startPolling();
+      if (!disposed) {
+        startPolling();
+      }
     }
   }
 
@@ -576,17 +613,18 @@
   }
 
   async function onRequestGapChange(ev: Event) {
-    const raw = Number((ev.currentTarget as HTMLInputElement).value);
+    const input = ev.currentTarget as HTMLInputElement;
+    const raw = input.valueAsNumber;
     const clamped = Number.isFinite(raw)
       ? Math.min(10000, Math.max(200, Math.round(raw)))
       : DEFAULT_SETTINGS.requestGapMs;
-    (ev.currentTarget as HTMLInputElement).value = String(clamped);
+    input.value = String(clamped);
     await app.updateSettings({ requestGapMs: clamped });
   }
 
   async function onRadialHoldChange(ev: Event) {
     const input = ev.currentTarget as HTMLInputElement;
-    const raw = Number(input.value);
+    const raw = input.valueAsNumber;
     const clamped = clampRadialHoldMs(raw);
     input.value = String(clamped);
     await app.updateSettings({ radialHoldMs: clamped });
@@ -594,7 +632,7 @@
 
   async function onHeartHoldChange(ev: Event) {
     const input = ev.currentTarget as HTMLInputElement;
-    const raw = Number(input.value);
+    const raw = input.valueAsNumber;
     const clamped = clampHeartHoldMs(raw);
     input.value = String(clamped);
     await app.updateSettings({ heartHoldMs: clamped });
@@ -1208,7 +1246,7 @@
               {:else if syncStatus.lastSuccessAt}
                 <div class="cloud-status hint">
                   {app.tr('settings.cloud.lastSynced', {
-                    time: new Date(syncStatus.lastSuccessAt).toLocaleString(),
+                    time: formatDate(syncStatus.lastSuccessAt, app.activeLang),
                   })}
                 </div>
               {:else}
