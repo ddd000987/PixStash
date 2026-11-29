@@ -551,3 +551,103 @@ describe('planPickerChoice', () => {
     });
   });
 });
+
+describe('radial move mode', () => {
+  const single: SingleCardTarget = {
+    kind: 'single',
+    key: 'work:1',
+    illustId: '1',
+    name: 'W',
+    label: 'W',
+    exists: true,
+    folderIds: ['f1', 'f2'],
+  };
+  const group: GroupCardTarget = {
+    kind: 'group',
+    keys: ['work:1', 'work:2'],
+    ownKeys: ['work:1', 'work:2'],
+    archiveIllustIds: [],
+    name: 'G',
+    label: 'G',
+    exists: true,
+    folderIds: [],
+  };
+
+  it('moves a single item out of the viewed folder only', () => {
+    const plan = planFolderChoice(single, 'f3', { from: 'f1' });
+    expect(plan.effect).toBe('moved');
+    expect(plan.requests).toEqual([
+      { type: 'updateMemberships', key: 'work:1', add: ['f3'], remove: ['f1'] },
+    ]);
+  });
+
+  it('moves a single item out of every other folder without a viewed folder', () => {
+    const plan = planFolderChoice(single, 'f3', { from: null });
+    expect(plan.effect).toBe('moved');
+    expect(plan.requests).toEqual([
+      {
+        type: 'updateMemberships',
+        key: 'work:1',
+        add: ['f3'],
+        remove: ['f1', 'f2'],
+      },
+    ]);
+  });
+
+  it('still removes an item from a folder it is already in', () => {
+    const plan = planFolderChoice(single, 'f2', { from: 'f1' });
+    expect(plan.effect).toBe('removed');
+    expect(plan.requests).toEqual([
+      { type: 'updateMemberships', key: 'work:1', add: [], remove: ['f2'] },
+    ]);
+  });
+
+  it('copies when the viewed folder is not one of the item folders', () => {
+    const plan = planFolderChoice(single, 'f3', { from: 'f9' });
+    expect(plan.effect).toBe('added');
+  });
+
+  it('moves a group out of the viewed folder', () => {
+    const plan = planFolderChoice(group, 'f3', { from: 'f1' });
+    expect(plan.effect).toBe('moved');
+    expect(plan.requests).toEqual([
+      {
+        type: 'batchMemberships',
+        keys: ['work:1', 'work:2'],
+        add: ['f3'],
+        remove: ['f1'],
+      },
+    ]);
+  });
+
+  it('moves a group out of every other folder without a viewed folder', () => {
+    const plan = planFolderChoice(group, 'f3', { from: null });
+    expect(plan.requests).toEqual([
+      {
+        type: 'batchMemberships',
+        keys: ['work:1', 'work:2'],
+        add: ['f3'],
+        remove: [],
+        removeOthers: true,
+      },
+    ]);
+  });
+
+  it('moves when rating into a new folder', () => {
+    const plan = planRateChoice(single, 'f3', 4, { from: 'f2' });
+    expect(plan.effect).toBe('ratedAdded');
+    expect(plan.requests[0]).toEqual({
+      type: 'updateMemberships',
+      key: 'work:1',
+      add: ['f3'],
+      remove: ['f2'],
+    });
+  });
+
+  it('keeps folders when rating inside a folder the item is already in', () => {
+    const plan = planRateChoice(single, 'f1', 4, { from: null });
+    expect(plan.requests).toEqual([
+      { type: 'setRating', keys: ['work:1'], rating: 4 },
+    ]);
+  });
+});

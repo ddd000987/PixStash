@@ -10,6 +10,7 @@ import {
   handleStashWithPickerAction,
   handleStashWorkAction,
   isStashMenuOpen,
+  setRadialFolderAction,
 } from '../../content/actions';
 import { createBookmarkArchiveController } from '../../content/bookmarkArchive';
 import { handleFetchJsonInTab } from '../../content/fetchJson';
@@ -173,6 +174,7 @@ export default defineContentScript({
     const applySettings = (next: Settings) => {
       settings = next;
       setLanguage(resolveLanguage(next.language));
+      setRadialFolderAction(next.radialFolderAction);
       markers.setEnabled(next.showStashedMarkers);
       pbdBadge.setEnabled(next.showPbdBadge);
       pbdBadge.refresh();

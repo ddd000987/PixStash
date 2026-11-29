@@ -84,7 +84,9 @@ function intersectFolderIds(lists: readonly (readonly string[])[]): string[] {
   return out;
 }
 
-function commonRating(ratings: readonly (Rating | undefined)[]): Rating | undefined {
+function commonRating(
+  ratings: readonly (Rating | undefined)[],
+): Rating | undefined {
   if (ratings.length === 0) return undefined;
   const first = ratings[0];
   if (first === undefined) return undefined;
@@ -192,12 +194,58 @@ export interface ActionPlan {
 }
 
 /**
+ * Radial "move" mode: adding to a folder also takes the items out of `from`
+ * (the folder being viewed), or out of every other folder when `from` is null.
+ */
+export interface MoveOptions {
+  from: string | null;
+}
+
+/** Folder ids an item keeps after being moved into `folderId`. */
+function applyMove(
+  checked: Set<string>,
+  folderId: string,
+  move: MoveOptions,
+): void {
+  if (move.from === null) {
+    for (const id of [...checked]) if (id !== folderId) checked.delete(id);
+  } else if (move.from !== folderId) {
+    checked.delete(move.from);
+  }
+}
+
+/** Membership request that adds the group's own items to `folderId`. */
+function groupAddRequest(
+  keys: string[],
+  folderId: string,
+  move: MoveOptions | undefined,
+): BatchMembershipsRequest {
+  if (folderId === UNSORTED_FOLDER_ID || (move && move.from === null)) {
+    return {
+      type: 'batchMemberships',
+      keys,
+      add: [folderId],
+      remove: [],
+      removeOthers: true,
+    };
+  }
+  return {
+    type: 'batchMemberships',
+    keys,
+    add: [folderId],
+    remove: move?.from && move.from !== folderId ? [move.from] : [],
+  };
+}
+
+/**
  * Pure planner for choosing a single folder cell in the radial menu
- * (or after creating a new folder via `+ New`).
+ * (or after creating a new folder via `+ New`). Without `move` the item is
+ * copied into the folder; choosing a folder it is already in removes it.
  */
 export function planFolderChoice(
   target: CardTargetDescriptor,
   folderId: string,
+  move?: MoveOptions,
 ): ActionPlan {
   if (target.kind === 'single') {
     if (!target.exists) {
@@ -225,6 +273,8 @@ export function planFolderChoice(
     const initialSet = new Set(target.folderIds);
     const checked = new Set(target.folderIds);
     toggleFolderSelection(checked, folderId);
+    const adding = checked.has(folderId) && !initialSet.has(folderId);
+    if (move && adding) applyMove(checked, folderId, move);
 
     const add = [...checked].filter((id) => !initialSet.has(id));
     const remove = target.folderIds.filter((id) => !checked.has(id));
@@ -242,7 +292,7 @@ export function planFolderChoice(
         },
       ],
       effect:
-        folderId === UNSORTED_FOLDER_ID
+        folderId === UNSORTED_FOLDER_ID || (move && adding && remove.length > 0)
           ? 'moved'
           : add.includes(folderId)
             ? 'added'
@@ -278,38 +328,28 @@ export function planFolderChoice(
     });
   }
   if (target.ownKeys.length > 0) {
-    if (folderId === UNSORTED_FOLDER_ID) {
-      requests.push({
-        type: 'batchMemberships',
-        keys: target.ownKeys,
-        add: [UNSORTED_FOLDER_ID],
-        remove: [],
-        removeOthers: true,
-      });
-    } else {
-      requests.push({
-        type: 'batchMemberships',
-        keys: target.ownKeys,
-        add: [folderId],
-        remove: [],
-      });
-    }
+    requests.push(groupAddRequest(target.ownKeys, folderId, move));
   }
   if (requests.length === 0) return { requests: [], effect: 'noop' };
   return {
     requests,
-    effect: folderId === UNSORTED_FOLDER_ID ? 'moved' : 'added',
+    effect:
+      folderId === UNSORTED_FOLDER_ID || (move && target.ownKeys.length > 0)
+        ? 'moved'
+        : 'added',
   };
 }
 
 /**
  * Pure planner for choosing a rating cell (folder + 1-5 stars) in the radial
- * menu. Never removes from the folder.
+ * menu. Never removes from the chosen folder; with `move`, adding to it also
+ * takes the items out of the other folder(s) as in `planFolderChoice`.
  */
 export function planRateChoice(
   target: CardTargetDescriptor,
   folderId: string,
   rating: Rating,
+  move?: MoveOptions,
 ): ActionPlan {
   if (target.kind === 'single') {
     const requests: PlannedMutationRequest[] = [];
@@ -324,10 +364,10 @@ export function planRateChoice(
       });
       addedToFolder = true;
     } else if (!target.folderIds.includes(folderId)) {
-      const remove =
-        folderId === UNSORTED_FOLDER_ID
-          ? target.folderIds.filter((id) => id !== UNSORTED_FOLDER_ID)
-          : [];
+      const kept = new Set(target.folderIds);
+      if (folderId === UNSORTED_FOLDER_ID) kept.clear();
+      if (move) applyMove(kept, folderId, move);
+      const remove = target.folderIds.filter((id) => !kept.has(id));
       requests.push({
         type: 'updateMemberships',
         key: target.key,
@@ -363,22 +403,7 @@ export function planRateChoice(
   }
 
   if (target.ownKeys.length > 0 && !target.folderIds.includes(folderId)) {
-    if (folderId === UNSORTED_FOLDER_ID) {
-      requests.push({
-        type: 'batchMemberships',
-        keys: target.ownKeys,
-        add: [UNSORTED_FOLDER_ID],
-        remove: [],
-        removeOthers: true,
-      });
-    } else {
-      requests.push({
-        type: 'batchMemberships',
-        keys: target.ownKeys,
-        add: [folderId],
-        remove: [],
-      });
-    }
+    requests.push(groupAddRequest(target.ownKeys, folderId, move));
     addedToFolder = true;
   }
 
@@ -690,13 +715,19 @@ async function goneThumbDataUrls(
   return out;
 }
 
+/** Move options from the radial folder action setting and the open view. */
+function radialMoveOptions(app: LibraryState): MoveOptions | undefined {
+  if (app.settings.radialFolderAction !== 'move') return undefined;
+  return { from: app.view.kind === 'folder' ? app.view.id : null };
+}
+
 async function applyFolderAction(
   app: LibraryState,
   target: CardTargetDescriptor,
   folderId: string,
   extraFolder?: Folder,
 ): Promise<void> {
-  const plan = planFolderChoice(target, folderId);
+  const plan = planFolderChoice(target, folderId, radialMoveOptions(app));
   if (plan.effect === 'noop') return;
 
   const undoSnaps = snapshotForUndo(app, target);
@@ -715,7 +746,9 @@ async function applyFolderAction(
     const msg =
       plan.effect === 'added'
         ? app.tr('toast.saved', { label: target.label, folder: folderName })
-        : app.tr('toast.updated', { label: target.label });
+        : plan.effect === 'moved'
+          ? app.tr('toast.moved', { label: target.label, folder: folderName })
+          : app.tr('toast.updated', { label: target.label });
     app.pushToast(msg, 'info', 4000, undoAction);
     return;
   }
@@ -736,7 +769,9 @@ async function applyRateAction(
   folderId: string,
   rating: Rating,
 ): Promise<void> {
-  const plan = planRateChoice(target, folderId, rating);
+  const move = radialMoveOptions(app);
+  const plan = planRateChoice(target, folderId, rating, move);
+  const moved = move !== undefined && plan.effect === 'ratedAdded';
   if (plan.effect === 'noop') return;
 
   const undoSnaps = snapshotForUndo(app, target);
@@ -756,16 +791,19 @@ async function applyRateAction(
   if (target.kind === 'single') {
     baseMsg =
       plan.effect === 'ratedAdded'
-        ? app.tr('toast.saved', { label: target.label, folder: folderName })
+        ? app.tr(moved ? 'toast.moved' : 'toast.saved', {
+            label: target.label,
+            folder: folderName,
+          })
         : app.tr('toast.alreadyIn', {
             label: target.label,
             folder: folderName,
           });
   } else {
-    baseMsg = app.tr('sidebar.toastAddedToFolder', {
-      count: target.keys.length,
-      folder: folderName,
-    });
+    baseMsg = app.tr(
+      moved ? 'sidebar.toastMovedToFolder' : 'sidebar.toastAddedToFolder',
+      { count: target.keys.length, folder: folderName },
+    );
   }
 
   app.pushToast(

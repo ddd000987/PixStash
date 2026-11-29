@@ -31,6 +31,14 @@ import {
 } from './snapshots';
 import { resolveTarget, type Target } from './target';
 import { showToast, type ToastAction } from './toast';
+import type { RadialFolderAction } from '../lib/settings';
+
+// Pixiv pages have no open folder, so "move" keeps only the chosen folder.
+let radialFolderAction: RadialFolderAction = 'copy';
+
+export function setRadialFolderAction(action: RadialFolderAction): void {
+  radialFolderAction = action;
+}
 
 type StashTarget =
   | { kind: 'image'; illustId: string; page: number; pageless: boolean }
@@ -215,7 +223,12 @@ async function runDirectStash(target: StashTarget): Promise<void> {
         {
           label: t('toast.action.undo'),
           onClick: () => {
-            void undoAction(key, true, res.addedFolderIds, res.removedFolderIds);
+            void undoAction(
+              key,
+              true,
+              res.addedFolderIds,
+              res.removedFolderIds,
+            );
           },
         },
         changeFolderAction,
@@ -309,9 +322,18 @@ async function applyFolderSelection(opts: {
   exists: boolean;
   initialFolderIds: string[];
   chosenFolderIds: string[];
+  /** Set when the radial menu moved the item into this folder. */
+  movedTo?: string;
 }): Promise<void> {
-  const { target, key, prepared, exists, initialFolderIds, chosenFolderIds } =
-    opts;
+  const {
+    target,
+    key,
+    prepared,
+    exists,
+    initialFolderIds,
+    chosenFolderIds,
+    movedTo,
+  } = opts;
 
   const changeFolderAction: ToastAction = {
     label: t('toast.action.changeFolder'),
@@ -397,9 +419,13 @@ async function applyFolderSelection(opts: {
     },
     changeFolderAction,
   ];
-  showToast(t('toast.updated', { label: prepared.label }), 'success', {
-    actions,
-  });
+  const message = movedTo
+    ? t('toast.moved', {
+        label: prepared.label,
+        folder: await resolveFolderNames([movedTo]),
+      })
+    : t('toast.updated', { label: prepared.label });
+  showToast(message, 'success', { actions });
 }
 
 async function applyRateSelection(opts: {
@@ -411,6 +437,7 @@ async function applyRateSelection(opts: {
   previousRating: Rating | null;
   folderId: string;
   rating: Rating;
+  move: boolean;
 }): Promise<void> {
   const {
     target,
@@ -421,6 +448,7 @@ async function applyRateSelection(opts: {
     previousRating,
     folderId,
     rating,
+    move,
   } = opts;
 
   const changeFolderAction: ToastAction = {
@@ -457,7 +485,7 @@ async function applyRateSelection(opts: {
       type: 'updateMemberships',
       key,
       add: [folderId],
-      remove: [],
+      remove: move ? initialFolderIds : [],
     });
     if (!updateRes.ok) {
       showErrorToast(updateRes.error);
@@ -466,7 +494,10 @@ async function applyRateSelection(opts: {
     added = updateRes.added;
     removed = updateRes.removed;
     const folder = await resolveFolderNames([folderId]);
-    baseMessage = t('toast.saved', { label: prepared.label, folder });
+    baseMessage = t(move ? 'toast.moved' : 'toast.saved', {
+      label: prepared.label,
+      folder,
+    });
   } else {
     const folder = await resolveFolderNames([folderId]);
     baseMessage = t('toast.alreadyIn', { label: prepared.label, folder });
@@ -649,6 +680,7 @@ function startRadialFlow(
           previousRating: entry.rating ?? null,
           folderId: choice.folderId,
           rating: choice.rating,
+          move: radialFolderAction === 'move',
         });
         return;
       }
@@ -672,12 +704,22 @@ function startRadialFlow(
       }
 
       let chosenFolderIds: string[];
+      let movedTo: string | undefined;
       if (!entry.exists) {
         chosenFolderIds = [folderId];
       } else {
         const checked = new Set(entry.folderIds);
         toggleFolderSelection(checked, folderId);
-        chosenFolderIds = [...checked];
+        if (
+          radialFolderAction === 'move' &&
+          checked.has(folderId) &&
+          !entry.folderIds.includes(folderId)
+        ) {
+          movedTo = folderId;
+          chosenFolderIds = [folderId];
+        } else {
+          chosenFolderIds = [...checked];
+        }
       }
 
       await applyFolderSelection({
@@ -687,6 +729,7 @@ function startRadialFlow(
         exists: entry.exists,
         initialFolderIds: entry.folderIds,
         chosenFolderIds,
+        movedTo,
       });
     } catch (err) {
       showErrorToast(err);
@@ -943,9 +986,11 @@ export function handleThumbButtonClick(
 }
 
 /** Press-hold/drag on an image button: radial menu for this page or the whole work. */
-export function handleImageButtonRadial(
-  image: { illustId: string; page: number; pageless: boolean },
-): RadialGestureSession {
+export function handleImageButtonRadial(image: {
+  illustId: string;
+  page: number;
+  pageless: boolean;
+}): RadialGestureSession {
   return startRadialFlow([
     { kind: 'image', ...image },
     { kind: 'work', illustId: image.illustId },
@@ -989,9 +1034,7 @@ export function handleAuthorButtonClick(
 }
 
 /** Press-hold/drag on the author button: radial menu for the author. */
-export function handleAuthorButtonRadial(
-  userId: string,
-): RadialGestureSession {
+export function handleAuthorButtonRadial(userId: string): RadialGestureSession {
   return startRadialFlow([{ kind: 'user', userId }]);
 }
 

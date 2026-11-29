@@ -39,6 +39,7 @@
     DEFAULT_SETTINGS,
     HEART_HOLD_MS_MAX,
     HEART_HOLD_MS_MIN,
+    RADIAL_FOLDER_ACTIONS,
     RADIAL_HOLD_MS_MAX,
     RADIAL_HOLD_MS_MIN,
     type HotkeySettings,
@@ -1118,6 +1119,29 @@
               />
               ms
             </span>
+          </div>
+
+          <div class="row">
+            <div class="txt">
+              <span>{app.tr('settings.radialFolderAction')}</span>
+              <p class="hint">{app.tr('settings.radialFolderActionHint')}</p>
+            </div>
+            <div
+              class="seg small"
+              role="group"
+              aria-label={app.tr('settings.radialFolderAction')}
+            >
+              {#each RADIAL_FOLDER_ACTIONS as action (action)}
+                <button
+                  type="button"
+                  aria-pressed={app.settings.radialFolderAction === action}
+                  onclick={() =>
+                    void app.updateSettings({ radialFolderAction: action })}
+                >
+                  {app.tr(`settings.radialFolderAction.${action}`)}
+                </button>
+              {/each}
+            </div>
           </div>
 
           {#if app.settings.thumbButtonStyle === 'heart'}

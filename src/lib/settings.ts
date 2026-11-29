@@ -3,6 +3,8 @@ export type ThumbButtonStyle = 'pixstash' | 'heart';
 export type ThemeSetting = 'auto' | 'light' | 'dark';
 export type GridLayoutSetting = 'justified' | 'square';
 export type CardInfoSetting = 'always' | 'hover' | 'hidden';
+/** What choosing a folder in the radial menu does with the other folders. */
+export type RadialFolderAction = 'copy' | 'move';
 
 export interface HotkeySettings {
   stash: string;
@@ -25,6 +27,7 @@ export interface Settings {
   heartHoldMs: number;
   showAuthorStashButton: boolean;
   radialHoldMs: number;
+  radialFolderAction: RadialFolderAction;
   blurR18: boolean;
   previewOnHover: boolean;
   showCardActionButton: boolean;
@@ -69,6 +72,7 @@ export const DEFAULT_SETTINGS: Settings = {
   heartHoldMs: 350,
   showAuthorStashButton: true,
   radialHoldMs: 150,
+  radialFolderAction: 'copy',
   blurR18: false,
   previewOnHover: true,
   showCardActionButton: false,
@@ -162,6 +166,7 @@ function oneOf<T extends string>(
 const THEMES = ['auto', 'light', 'dark'] as const;
 const GRID_LAYOUTS = ['justified', 'square'] as const;
 const CARD_INFOS = ['always', 'hover', 'hidden'] as const;
+export const RADIAL_FOLDER_ACTIONS = ['copy', 'move'] as const;
 
 /** Re-validates the layout and theme fields after a merge. */
 function normalizeDisplay(next: Settings, fallback: Settings): Settings {
@@ -171,6 +176,11 @@ function normalizeDisplay(next: Settings, fallback: Settings): Settings {
     gridLayout: oneOf(next.gridLayout, GRID_LAYOUTS, fallback.gridLayout),
     gridSize: clampGridSize(next.gridSize, fallback.gridSize),
     cardInfo: oneOf(next.cardInfo, CARD_INFOS, fallback.cardInfo),
+    radialFolderAction: oneOf(
+      next.radialFolderAction,
+      RADIAL_FOLDER_ACTIONS,
+      fallback.radialFolderAction,
+    ),
     sidebarCollapsed:
       typeof next.sidebarCollapsed === 'boolean'
         ? next.sidebarCollapsed
