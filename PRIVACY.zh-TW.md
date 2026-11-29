@@ -19,7 +19,7 @@ PixStash 是一款用來將 Pixiv 作者、作品與單張圖片收藏到私人�
 
 - PixStash 會向 Pixiv 的 `ajax` 端點（`www.pixiv.net`）與圖片伺服器（`i.pximg.net`）送出 `GET` 請求，以取得您收藏或在收藏庫中檢視的作品資訊、縮圖、大圖預覽與動圖影格。
 - 取得作品與作者資訊時會使用您瀏覽器現有的 Pixiv 登入 Cookie（載入 R-18 作品所需），並透過可自訂的請求間隔限制頻率（預設 1000 毫秒）。
-- PixStash 絕不對 Pixiv 寫入任何資料：不會對 Pixiv 送出 `POST` 請求，也不會替您加入書籤、追蹤、取消追蹤或發文。
+- PixStash 絕不對 Pixiv 寫入任何資料：不會對 Pixiv 送出 `POST` 請求，也不會替您加入 Pixiv 收藏、追蹤、取消追蹤或發文。
 
 ## Google 雲端硬碟（選用）
 

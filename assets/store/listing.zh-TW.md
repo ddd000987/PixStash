@@ -36,7 +36,7 @@ PixStash 把你收藏的 Pixiv 內容存在自己的瀏覽器裡。不會寫入�
 
 隱私
 - 所有本機資料都存在你的瀏覽器裡（IndexedDB 與 chrome.storage.local）。
-- PixStash 只用你現有的登入狀態向 Pixiv 送出 GET 請求，並拉開間隔避免被限制頻率。不會在 Pixiv 上發文、加書籤或追蹤。
+- PixStash 只用你現有的登入狀態向 Pixiv 送出 GET 請求，並拉開間隔避免被限制頻率。不會在 Pixiv 上發文、加入收藏或追蹤。
 - 選用的雲端功能只會連線到你自己的 Google 雲端硬碟（僅要求 `drive.file` 權限）或直接下載公開的雲端硬碟連結。沒有 PixStash 伺服器、沒有 PixStash 帳號，也沒有分析追蹤。
 - 隱私權政策：https://github.com/ddd000987/PixStash/blob/main/PRIVACY.zh-TW.md
 

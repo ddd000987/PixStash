@@ -8,7 +8,7 @@ PixStash 是 Chrome 與 Edge 的擴充功能。你在 Pixiv 上找到的作品�
 
 <!-- ![PixStash 收藏庫](assets/screenshots/library.png) -->
 
-Pixiv 書籤是綁在帳號上的一整串清單，而且一次只能收整個作品。PixStash 讓你從 30 張的作品裡只留下喜歡的那一張，一件作品想放幾個資料夾都可以，離線時也能瀏覽整個收藏。
+Pixiv 收藏是綁在帳號上的一整串清單，而且一次只能收整個作品。PixStash 讓你從 30 張的作品裡只留下喜歡的那一張，一件作品想放幾個資料夾都可以，離線時也能瀏覽整個收藏。
 
 ## 特色
 
@@ -31,7 +31,7 @@ Pixiv 書籤是綁在帳號上的一整串清單，而且一次只能收整個�
 ### 隱私優先
 
 - 所有資料都存在你的瀏覽器裡。雲端功能是選用的，而且只用你自己的 Google 雲端硬碟。
-- PixStash 絕不會在 Pixiv 上加書籤、追蹤或發文，只會讀取作品與作者資訊。
+- PixStash 絕不會在 Pixiv 上加入收藏、追蹤或發文，只會讀取作品與作者資訊。
 - 沒有 PixStash 帳號，沒有 PixStash 伺服器，也沒有分析追蹤。
 
 ### 備份與分享
@@ -108,7 +108,7 @@ PixStash 可以單獨使用，也能和 [PixivBatchDownloader](https://github.co
 ### 隱私
 
 - 所有收藏資料與快取縮圖皆保存在瀏覽器本機的 IndexedDB 中；設定保存在 `chrome.storage.local`。
-- PixStash 絕不對 Pixiv 寫入任何資料：不會加入 Pixiv 書籤、不會在 Pixiv 上追蹤或取消追蹤作者，也不會對 Pixiv 送出任何 `POST` 請求。
+- PixStash 絕不對 Pixiv 寫入任何資料：不會加入 Pixiv 收藏、不會在 Pixiv 上追蹤或取消追蹤作者，也不會對 Pixiv 送出任何 `POST` 請求。
 - 作品與作者資訊僅透過 `GET` 請求向 Pixiv 的 `ajax` 端點取得，並使用您自己的登入 Cookie（載入 R-18 作品所需），且受可自訂的請求間隔限制（預設 `1000` 毫秒）。
 - 雲端功能只和 Google 連線：收藏庫與發布內容存到你自己的 Google 雲端硬碟，訂閱內容直接從 Google 雲端硬碟下載。登入憑證只保留到瀏覽器關閉為止。
 - 沒有遙測，也沒有任何分析追蹤。
