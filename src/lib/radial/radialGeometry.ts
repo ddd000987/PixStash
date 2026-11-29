@@ -1,4 +1,4 @@
-import type { Rating } from '../lib/types';
+import type { Rating } from '../types';
 
 export const DEAD_ZONE = 30;
 export const INNER_OUTER = 95;

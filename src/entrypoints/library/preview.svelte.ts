@@ -7,6 +7,8 @@ import {
 } from '../../lib/library/preview';
 import { sendRequest } from '../../lib/messages';
 import type { WorkPageInfo } from '../../lib/pixiv/api';
+import { isPickerOpen } from '../../lib/radial/picker';
+import { isRadialMenuOpen } from '../../lib/radial/radialMenu';
 import type { WorkSnapshot } from '../../lib/types';
 import type { LibraryState } from './state.svelte';
 import { loadUgoiraFrames, type LoadedUgoiraFrame } from './ugoiraFrames';
@@ -51,8 +53,18 @@ export class PreviewState {
   private version = 0;
   private lastWheelAt = 0;
   private failedImageUrl: string | null = null;
+  private suppressCount = 0;
 
   constructor(private readonly app: LibraryState) {}
+
+  setSuppressed(suppressed: boolean): void {
+    if (suppressed) {
+      this.suppressCount += 1;
+      this.hide();
+    } else if (this.suppressCount > 0) {
+      this.suppressCount -= 1;
+    }
+  }
 
   readonly isUgoira = $derived(this.target?.snapshot.illustType === 2);
 
@@ -215,6 +227,8 @@ export class PreviewState {
 
   private canPreview(target: PreviewTarget, buttons: number): boolean {
     if (!this.app.settings.previewOnHover) return false;
+    if (this.suppressCount > 0) return false;
+    if (isRadialMenuOpen() || isPickerOpen()) return false;
     if (target.gone && !target.posterSrc) return false;
     if (this.app.settings.blurR18 && target.snapshot.xRestrict > 0) {
       return false;

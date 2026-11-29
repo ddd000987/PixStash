@@ -240,7 +240,7 @@ Small floating panel near the target:
 
 ### 6.10 Radial menu
 
-All three stash buttons (6.7–6.9) share one press gesture. Right-click on them gets no PixStash menu.
+All three stash buttons (6.7–6.9) share one press gesture. The same radial menu and folder picker are also shared with the library page's optional card quick-action button (7.4). Right-click on them gets no PixStash menu.
 
 **Gesture**
 
@@ -350,6 +350,21 @@ The library can browse an author's works on Pixiv, like the user page on pixiv.n
 - **Cards**: works are ordinary work cards with remote thumbnails, hover preview and ugoira playback. A work already in the own library shows the own item (cached thumbnail, rating, note).
 - **Stashing**: selection, "Add to folder" (toolbar and detail panel) and drag onto a sidebar folder add the works, or the author, to an own folder with `addItems { folderId, items }`: own items just get the membership; others are created from the shown snapshot (no note or rating) and their thumbnails are queued. Only users and works with numeric ids are accepted, at most 500 per request.
 
+### 7.4 Card quick-action button
+
+An optional setting ("Show quick-action button on cards", default off) places a small round button (~26 px) in the top-right corner of each card's cover, including user cards.
+
+- **Visibility**: shown on card hover and `:focus-within`, and always visible on touch / `hover: none` devices. While visible, the multi-page badge shifts left so it does not overlap. Hidden in read-only subscription views and on subscription-only items; shown in the Pixiv bookmarks view with limited actions for items not yet in the own library.
+- **Gesture**: shares the press gesture (6.10) with the same radial hold time (`radialHoldMs`). A tap (or Enter / Space) opens the folder picker; holding or dragging past 8 px opens the shared radial menu at the press point. Pointer, click, double-click, and drag events on the button do not trigger card selection, opening, marquee, or drag. Hover preview is suppressed while the pointer is on the button or while the menu / picker is open; library hotkeys and grid wheel scrolling are ignored while the menu is open.
+- **Targets**:
+  - When the card is not part of a multi-selection of 2+ items: one target (the card itself).
+  - When the card is part of a multi-selection of 2+ items: two targets — `[this card, "N selected items"]`, starting on this card, switchable with the wheel (or target toggle in the picker). The group target shows folders that all selected items belong to, and their common rating if all share the same rating.
+- **Actions**:
+  - Single target: folder cell toggles membership with the picker's rules (Unsorted exclusive, leaving the last folder returns to Unsorted); rating cell ensures membership (never removes) and sets the rating; `+ New` creates a folder in that category and adds the item; `More…` opens the folder picker (category-filtered or all); `Remove from library` removes the item at once.
+  - Group target: folder cell removes the folder from all if every item is in it (Unsorted cannot be removed; items left with no folder return to Unsorted), otherwise adds it to all; rating cell adds all to that folder and sets their rating; `Remove from library` removes all own items in the selection at once.
+  - Pixiv bookmarks view (item not yet in own library): folder and rating cells add via `addFromArchive` (then `setRating` for rating); `Remove from library` is disabled. Items already in the own library behave like normal items.
+  - Every change shows a library toast with Undo. Undo of a removal (`restoreItems`) puts the items back exactly as they were (snapshot, note, rating, `goneAt`, added time and folder memberships; folders deleted in the meantime are skipped, and an item left without a folder goes to Unsorted). Cached thumbnails of gone items are sent back with it, since they cannot be fetched again; other thumbnails are queued again. Items stashed again in the meantime are left alone.
+
 ## 8. Import and export
 
 There are two units:
@@ -455,6 +470,7 @@ Stored in `chrome.storage.local`, edited on the library page.
 | Radial menu hold time (ms, 80–500) | 150 |
 | Blur R-18 in library | Off |
 | Preview works on hover | On |
+| Show quick-action button on cards (7.4) | Off |
 | Auto sync with Google Drive (13.4) | Off |
 | Show subscriptions in All and search (13.6) | Off |
 | Keep Pixiv bookmark info (14) | Off |

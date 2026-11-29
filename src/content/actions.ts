@@ -13,14 +13,14 @@ import {
   isPickerOpen,
   openPicker,
   toggleFolderSelection,
-} from './picker';
-import type { Point } from './radialGeometry';
+} from '../lib/radial/picker';
+import type { Point } from '../lib/radial/radialGeometry';
 import {
   isRadialMenuOpen,
   openRadialMenu,
   type RadialChoice,
   type RadialMenuController,
-} from './radialMenu';
+} from '../lib/radial/radialMenu';
 import {
   buildImageItem,
   buildUserItem,

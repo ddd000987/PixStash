@@ -1,10 +1,10 @@
-import { t } from '../lib/i18n';
+import { t } from '../i18n';
 import {
   UNSORTED_FOLDER_ID,
   type Category,
   type Folder,
   type Rating,
-} from '../lib/types';
+} from '../types';
 import {
   buildInnerSlices,
   buildOuterCells,

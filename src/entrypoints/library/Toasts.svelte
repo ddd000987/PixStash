@@ -14,6 +14,19 @@
         aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
       >
         <span class="toast-msg">{toast.message}</span>
+        {#if toast.action}
+          <button
+            type="button"
+            class="toast-action"
+            onclick={() => {
+              const fn = toast.action?.onClick;
+              app.dismissToast(toast.id);
+              fn?.();
+            }}
+          >
+            {toast.action.label}
+          </button>
+        {/if}
       </div>
     {/each}
   </div>
@@ -36,6 +49,9 @@
 
   .toast {
     pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
     padding: 12px 20px;
     border-radius: var(--radius-md);
     background: var(--toast-bg);
@@ -45,6 +61,23 @@
     box-shadow: var(--shadow-pop);
     word-break: break-word;
     animation: toast-in var(--dur-standard) var(--ease-enter);
+  }
+
+  .toast-action {
+    flex-shrink: 0;
+    cursor: pointer;
+    padding: 2px 8px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.14);
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .toast-action:hover {
+    background: rgba(255, 255, 255, 0.24);
   }
 
   .toast-error {

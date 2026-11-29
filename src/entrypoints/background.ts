@@ -83,6 +83,7 @@ import {
   listFolders,
   normalizeAllUnsorted,
   removeItems,
+  restoreItems,
   renameCategory,
   renameFolder,
   reorderCategories,
@@ -606,6 +607,39 @@ export default defineBackground(() => {
             void broadcastDbChanged(msg.keys);
           }
           return result;
+        }
+        case 'restoreItems': {
+          await ensureUnsortedFolder(db);
+          const items = Array.isArray(msg.items) ? msg.items : [];
+          const memberships = Array.isArray(msg.memberships)
+            ? msg.memberships
+            : [];
+          const { restoredKeys } = await restoreItems(db, items, memberships);
+          if (restoredKeys.length === 0) return { ok: true, restored: 0 };
+
+          const thumbUrls = msg.thumbs ?? {};
+          const thumbKeys = new Set<string>();
+          for (const key of restoredKeys) {
+            const dataUrl = thumbUrls[key];
+            if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+              continue;
+            }
+            try {
+              const blob = await (await fetch(dataUrl)).blob();
+              await db.thumbs.put({
+                itemKey: key,
+                blob,
+                mime: blob.type || 'image/jpeg',
+                savedAt: Date.now(),
+              });
+              thumbKeys.add(key);
+            } catch {
+              // Falls back to the thumbnail queue below.
+            }
+          }
+          thumbCache.enqueue(restoredKeys.filter((k) => !thumbKeys.has(k)));
+          void broadcastDbChanged(restoredKeys);
+          return { ok: true, restored: restoredKeys.length };
         }
         case 'createCategory': {
           const result = await createCategory(db, msg.name);

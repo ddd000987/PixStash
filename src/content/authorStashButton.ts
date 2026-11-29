@@ -8,7 +8,7 @@ import {
 import { DEFAULT_SETTINGS } from '../lib/settings';
 import { itemKey } from '../lib/types';
 import type { RadialGestureSession } from './actions';
-import { attachPressGesture } from './pressGesture';
+import { attachPressGesture } from '../lib/radial/pressGesture';
 
 /**
  * Pixiv's follow buttons. The label stays "follow" while following too. The

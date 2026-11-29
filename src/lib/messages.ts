@@ -14,6 +14,7 @@ import type { UgoiraMeta } from './pixiv/ugoira';
 import type {
   Category,
   Folder,
+  FolderItem,
   Item,
   PixivBookmark,
   Rating,
@@ -115,6 +116,19 @@ export interface RemoveItemsRequest {
 }
 
 export type RemoveItemsResult = { ok: true; removed: number } | ErrorResult;
+
+/** Library Undo of `removeItems`: puts the items back as they were. */
+export interface RestoreItemsRequest {
+  type: 'restoreItems';
+  items: Item[];
+  memberships: FolderItem[];
+  /** Cached thumbnails as data URLs, by item key (gone items only). */
+  thumbs?: Record<string, string>;
+}
+
+export type RestoreItemsResult =
+  | { ok: true; restored: number }
+  | ErrorResult;
 
 // ---- Library page: categories -------------------------------------------
 
@@ -522,6 +536,7 @@ export interface RequestMap {
     response: UpdateMembershipsResult;
   };
   removeItems: { request: RemoveItemsRequest; response: RemoveItemsResult };
+  restoreItems: { request: RestoreItemsRequest; response: RestoreItemsResult };
   createCategory: {
     request: CreateCategoryRequest;
     response: CreateCategoryResult;
@@ -688,6 +703,7 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   getAuthorProfile: true,
   getAuthorWorks: true,
   addItems: true,
+  restoreItems: true,
 };
 
 // ---- Background -> pixiv.net content script ------------------------------

@@ -1047,6 +1047,22 @@
                 })}
             />
           </label>
+          <label class="row toggle-row">
+            <div class="row-info">
+              <span>{app.tr('settings.showCardActionButton')}</span>
+              <span class="hint">{app.tr('settings.showCardActionButtonHint')}</span>
+            </div>
+            <input
+              type="checkbox"
+              class="switch"
+              checked={app.settings.showCardActionButton}
+              onchange={(ev) =>
+                void app.updateSettings({
+                  showCardActionButton: (ev.currentTarget as HTMLInputElement)
+                    .checked,
+                })}
+            />
+          </label>
         </div>
       </section>
 

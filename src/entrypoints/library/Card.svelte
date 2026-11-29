@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { Rect } from '../../lib/library/grid';
   import { itemKind } from '../../lib/library/query';
+  import { attachPressGesture } from '../../lib/radial/pressGesture';
+  import type { RadialMenuController } from '../../lib/radial/radialMenu';
   import type { Item } from '../../lib/types';
+  import { openCardPicker, openCardRadialMenu } from './cardRadial';
   import { isItemR18, pixivUrl, remoteThumbUrl } from './helpers';
   import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
@@ -45,8 +48,69 @@
   const pageCount = $derived(item.type === 'work' ? item.snapshot.pageCount : 0);
 
   const isUser = $derived(item.type === 'user');
+  const showActionButton = $derived(
+    app.settings.showCardActionButton &&
+      app.view.kind !== 'subscription' &&
+      (app.isOwnItem(item.key) || app.view.kind === 'pixivBookmarks'),
+  );
 
   let thumbEl = $state<HTMLDivElement | null>(null);
+  let actionBtnEl = $state<HTMLButtonElement | null>(null);
+  let actionBtnHovered = false;
+
+  $effect(() => {
+    const el = actionBtnEl;
+    if (!el) return;
+    let menu: RadialMenuController | null = null;
+
+    const detach = attachPressGesture(el, {
+      holdMs: () => app.settings.radialHoldMs,
+      onPress: () => {
+        app.preview.hide();
+      },
+      onTap: () => {
+        void openCardPicker(app, item, el.getBoundingClientRect());
+      },
+      onOpen: (point) => {
+        menu = openCardRadialMenu(app, item, point);
+      },
+      onMove: (point) => {
+        menu?.move(point);
+      },
+      onRelease: (point) => {
+        menu?.release(point);
+        menu = null;
+      },
+      onCancel: () => {
+        menu?.close();
+        menu = null;
+      },
+    });
+
+    return () => {
+      detach();
+      menu?.close();
+      menu = null;
+      if (actionBtnHovered) {
+        actionBtnHovered = false;
+        app.preview.setSuppressed(false);
+      }
+    };
+  });
+
+  function onActionBtnEnter() {
+    if (!actionBtnHovered) {
+      actionBtnHovered = true;
+      app.preview.setSuppressed(true);
+    }
+  }
+
+  function onActionBtnLeave() {
+    if (actionBtnHovered) {
+      actionBtnHovered = false;
+      app.preview.setSuppressed(false);
+    }
+  }
 
   $effect(() => {
     const el = thumbEl;
@@ -142,6 +206,7 @@
   class:focused
   class:selecting={app.selectMode || app.selection.selected.size > 0}
   class:user-card={item.type === 'user'}
+  class:has-action-btn={showActionButton}
   {href}
   target="_blank"
   rel="noopener noreferrer"
@@ -189,6 +254,31 @@
       <div class="art-badges-tr">
         <span class="badge"><Icon name="pages" size={12} />{pageCount}</span>
       </div>
+    {/if}
+
+    {#if showActionButton}
+      <button
+        bind:this={actionBtnEl}
+        type="button"
+        class="card-action-btn"
+        draggable="false"
+        aria-label={app.tr('card.quickActions')}
+        title={app.tr('card.quickActionsTitle')}
+        onmouseenter={onActionBtnEnter}
+        onmouseleave={onActionBtnLeave}
+        onpointerdown={(ev) => ev.stopPropagation()}
+        onmousedown={(ev) => ev.stopPropagation()}
+        ondblclick={(ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }}
+        ondragstart={(ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }}
+      >
+        <Icon name="more" size={14} />
+      </button>
     {/if}
 
     {#if kind === 'ugoira'}
@@ -373,5 +463,69 @@
   .user-card .art-meta {
     align-items: center;
     text-align: center;
+  }
+
+  .card.has-action-btn .art-badges-tr {
+    transition: right var(--dur-fast) var(--ease-standard);
+  }
+
+  .card-action-btn {
+    position: absolute;
+    z-index: 3;
+    top: 8px;
+    right: 8px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 50%;
+    background: rgba(17, 24, 39, 0.72);
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transform: scale(0.9);
+    pointer-events: none;
+    touch-action: none;
+    transition:
+      opacity var(--dur-fast) var(--ease-standard),
+      transform var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .card-action-btn:hover {
+    background: var(--color-brand);
+    border-color: var(--color-brand);
+  }
+
+  .card-action-btn:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  .card:hover .card-action-btn,
+  .card:focus-within .card-action-btn {
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: auto;
+  }
+
+  .card.has-action-btn:hover .art-badges-tr,
+  .card.has-action-btn:focus-within .art-badges-tr {
+    right: 40px;
+  }
+
+  @media (hover: none) {
+    .card-action-btn {
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: auto;
+    }
+
+    .card.has-action-btn .art-badges-tr {
+      right: 40px;
+    }
   }
 </style>

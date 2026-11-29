@@ -24,6 +24,7 @@ export interface Settings {
   radialHoldMs: number;
   blurR18: boolean;
   previewOnHover: boolean;
+  showCardActionButton: boolean;
   autoSync: boolean;
   /** Include subscription items in All, Users, Works, Images and search (13.6). */
   showSubscriptionsInAll: boolean;
@@ -56,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   radialHoldMs: 150,
   blurR18: false,
   previewOnHover: true,
+  showCardActionButton: false,
   autoSync: false,
   showSubscriptionsInAll: false,
   keepPixivBookmarks: false,
@@ -132,6 +134,10 @@ function mergeSettings(raw: unknown): Settings {
   return {
     ...DEFAULT_SETTINGS,
     ...obj,
+    showCardActionButton:
+      typeof obj.showCardActionButton === 'boolean'
+        ? obj.showCardActionButton
+        : DEFAULT_SETTINGS.showCardActionButton,
     thumbButtonStyle: normalizeThumbButtonStyle(obj.thumbButtonStyle),
     heartHoldMs: clampHeartHoldMs(obj.heartHoldMs),
     radialHoldMs: clampRadialHoldMs(obj.radialHoldMs),
@@ -149,6 +155,10 @@ export async function setSettings(patch: SettingsPatch): Promise<Settings> {
   const next: Settings = {
     ...current,
     ...patch,
+    showCardActionButton:
+      typeof patch.showCardActionButton === 'boolean'
+        ? patch.showCardActionButton
+        : current.showCardActionButton,
     thumbButtonStyle: normalizeThumbButtonStyle(
       patch.thumbButtonStyle ?? current.thumbButtonStyle,
       current.thumbButtonStyle,

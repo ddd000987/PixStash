@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnyRequest } from '../src/lib/messages';
 import type { Rating } from '../src/lib/types';
-import type { RadialMenuOptions } from '../src/content/radialMenu';
+import type { RadialMenuOptions } from '../src/lib/radial/radialMenu';
 import type { ToastAction } from '../src/content/toast';
 
 const sendRequestMock = vi.fn();
@@ -21,7 +21,7 @@ vi.mock('../src/content/toast', () => ({
   ) => showToastMock(message, kind, opts),
 }));
 
-vi.mock('../src/content/radialMenu', () => ({
+vi.mock('../src/lib/radial/radialMenu', () => ({
   isRadialMenuOpen: () => false,
   openRadialMenu: (opts: RadialMenuOptions) => {
     openRadialMenuMock(opts);

@@ -63,3 +63,28 @@ describe('heart mode settings', () => {
     expect(bad.heartHoldMs).toBe(HEART_HOLD_MS_MIN);
   });
 });
+
+describe('showCardActionButton setting', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+  });
+
+  it('defaults to false and parses booleans safely', async () => {
+    expect(DEFAULT_SETTINGS.showCardActionButton).toBe(false);
+    expect((await getSettings()).showCardActionButton).toBe(false);
+
+    await fakeBrowser.storage.local.set({
+      settings: { showCardActionButton: 'yes' },
+    });
+    expect((await getSettings()).showCardActionButton).toBe(false);
+
+    const saved = await setSettings({ showCardActionButton: true });
+    expect(saved.showCardActionButton).toBe(true);
+    expect((await getSettings()).showCardActionButton).toBe(true);
+
+    const invalid = await setSettings({
+      showCardActionButton: 'no' as unknown as boolean,
+    });
+    expect(invalid.showCardActionButton).toBe(true);
+  });
+});

@@ -17,7 +17,7 @@ import {
   type Point,
   type RadialCategory,
   type RadialFolder,
-} from '../src/content/radialGeometry';
+} from '../src/lib/radial/radialGeometry';
 
 function makeFolders(count: number, prefix = 'f'): RadialFolder[] {
   return Array.from({ length: count }, (_, i) => ({

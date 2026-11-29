@@ -382,6 +382,73 @@ export async function removeItems(
   );
 }
 
+/**
+ * Puts back items removed by `removeItems` (library Undo), with their own
+ * fields and folder memberships. Items that exist again are left as they are;
+ * memberships of folders that no longer exist are dropped, and an item left
+ * without a folder goes to Unsorted.
+ */
+export async function restoreItems(
+  database: PixStashDB,
+  items: readonly Item[],
+  memberships: readonly FolderItem[],
+): Promise<{ ok: true; restoredKeys: string[] }> {
+  const byKey = new Map<string, Item>();
+  for (const item of items) {
+    if (item && typeof item.key === 'string' && !byKey.has(item.key)) {
+      byKey.set(item.key, item);
+    }
+  }
+  const keys = [...byKey.keys()];
+  if (keys.length === 0) return { ok: true, restoredKeys: [] };
+
+  return database.transaction(
+    'rw',
+    [database.items, database.folderItems, database.folders],
+    async () => {
+      const existing = await database.items.bulkGet(keys);
+      const restoredKeys = keys.filter((_, i) => existing[i] === undefined);
+      if (restoredKeys.length === 0) return { ok: true, restoredKeys };
+      await database.items.bulkAdd(restoredKeys.map((k) => byKey.get(k)!));
+
+      const restoredSet = new Set(restoredKeys);
+      const folderIds = [
+        ...new Set(
+          memberships
+            .filter((m) => restoredSet.has(m.itemKey))
+            .map((m) => m.folderId),
+        ),
+      ];
+      const folders = await database.folders.bulkGet(folderIds);
+      const liveFolders = new Set(
+        folderIds.filter((_, i) => folders[i] !== undefined),
+      );
+
+      const toAdd: FolderItem[] = [];
+      const seen = new Set<string>();
+      const filed = new Set<string>();
+      for (const m of memberships) {
+        if (!restoredSet.has(m.itemKey) || !liveFolders.has(m.folderId)) continue;
+        const id = `${m.folderId}\u0000${m.itemKey}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        filed.add(m.itemKey);
+        toAdd.push({ folderId: m.folderId, itemKey: m.itemKey, addedAt: m.addedAt });
+      }
+      const now = Date.now();
+      for (const key of restoredKeys) {
+        if (!filed.has(key)) {
+          toAdd.push({ folderId: UNSORTED_FOLDER_ID, itemKey: key, addedAt: now });
+        }
+      }
+      if (toAdd.length > 0) await database.folderItems.bulkPut(toAdd);
+      await dropUnsortedIfFiled(database, restoredKeys);
+
+      return { ok: true, restoredKeys };
+    },
+  );
+}
+
 export async function createCategory(
   database: PixStashDB,
   name: string,

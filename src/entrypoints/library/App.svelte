@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { isTypingTarget } from '../../lib/hotkey';
+  import { isPickerOpen } from '../../lib/radial/picker';
+  import { isRadialMenuOpen } from '../../lib/radial/radialMenu';
   import DetailPanel from './DetailPanel.svelte';
   import Dialog from './Dialog.svelte';
   import ExportDialog from './ExportDialog.svelte';
@@ -49,6 +51,7 @@
     ) {
       return;
     }
+    if (isRadialMenuOpen() || isPickerOpen()) return;
     if (isTypingTarget(document.activeElement)) return;
 
     if ((ev.ctrlKey || ev.metaKey) && ev.code === 'KeyA' && !ev.altKey && !ev.shiftKey) {

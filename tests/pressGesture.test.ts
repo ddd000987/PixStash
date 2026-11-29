@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { attachPressGesture } from '../src/content/pressGesture';
+import { attachPressGesture } from '../src/lib/radial/pressGesture';
 
 function firePointer(
   target: Element,

@@ -4,13 +4,13 @@ import { DEFAULT_SETTINGS, type ThumbButtonStyle } from '../lib/settings';
 import type { RadialGestureSession } from './actions';
 import type { StashStateStore } from './markers';
 import { isInsidePbdPreview } from './pbd';
-import { isPickerOpen } from './picker';
+import { isPickerOpen } from '../lib/radial/picker';
 import { findPixivHeart, thumbHasHeart } from './pixivHeart';
 import {
   attachDelegatedPressGesture,
   attachPressGesture,
-} from './pressGesture';
-import { isRadialMenuOpen, onRadialMenuClose } from './radialMenu';
+} from '../lib/radial/pressGesture';
+import { isRadialMenuOpen, onRadialMenuClose } from '../lib/radial/radialMenu';
 
 /** Buttons PBD shows on hovered thumbnails (positioned under <body>). */
 export const PBD_THUMB_BUTTON_SELECTOR = 'body > button.btnOnThumb';

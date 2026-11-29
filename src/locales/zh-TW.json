@@ -507,5 +507,10 @@
   "author.nextPage": "下一頁",
   "author.loading": "正在從 Pixiv 載入作品…",
   "author.empty": "沒有作品",
-  "author.retry": "重試"
+  "author.retry": "重試",
+  "settings.showCardActionButton": "在卡片上顯示快速操作按鈕",
+  "settings.showCardActionButtonHint": "長按卡片上的按鈕開啟圓盤選單，點擊開啟資料夾選擇器",
+  "card.quickActions": "快速操作",
+  "card.quickActionsTitle": "快速操作（長按或拖曳開啟圓盤選單，點擊開啟資料夾選擇器）",
+  "card.selectedItems": "已選取 {count} 個項目"
 }

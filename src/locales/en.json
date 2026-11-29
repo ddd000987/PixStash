@@ -507,5 +507,10 @@
   "author.nextPage": "Next page",
   "author.loading": "Loading works from Pixiv…",
   "author.empty": "No works",
-  "author.retry": "Try again"
+  "author.retry": "Try again",
+  "settings.showCardActionButton": "Show quick-action button on cards",
+  "settings.showCardActionButtonHint": "Hold the button on a card for the radial menu; click for the folder picker",
+  "card.quickActions": "Quick actions",
+  "card.quickActionsTitle": "Quick actions (hold or drag for radial menu; click for folder picker)",
+  "card.selectedItems": "{count} selected items"
 }

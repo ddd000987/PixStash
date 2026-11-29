@@ -3,7 +3,7 @@ import { parseImageUrl } from '../lib/pixiv/parse';
 import { DEFAULT_SETTINGS } from '../lib/settings';
 import type { RadialGestureSession } from './actions';
 import type { StashStateStore } from './markers';
-import { attachPressGesture } from './pressGesture';
+import { attachPressGesture } from '../lib/radial/pressGesture';
 
 /** Link around each full-size image on a Pixiv artwork page. */
 export const ARTWORK_IMAGE_LINK_SELECTOR = 'a.gtm-expand-full-size-illust';

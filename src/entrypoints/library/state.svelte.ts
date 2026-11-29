@@ -81,10 +81,16 @@ export interface AuthorProfile extends AuthorWorkIds {
   user: UserSnapshot;
 }
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastItem {
   id: number;
   message: string;
   kind: 'info' | 'error';
+  action?: ToastAction;
 }
 
 export interface ConfirmOptions {
@@ -994,9 +1000,10 @@ export class LibraryState {
     message: string,
     kind: 'info' | 'error' = 'info',
     durationMs = 4000,
+    action?: ToastAction,
   ): number {
     const id = this.nextToastId++;
-    this.toasts = [...this.toasts, { id, message, kind }];
+    this.toasts = [...this.toasts, { id, message, kind, action }];
     if (durationMs > 0) {
       const timer = setTimeout(() => {
         this.dismissToast(id);

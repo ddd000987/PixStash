@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupFolders, toggleFolderSelection } from '../src/content/picker';
+import { groupFolders, toggleFolderSelection } from '../src/lib/radial/picker';
 import {
   UNSORTED_FOLDER_ID,
   type Category,

@@ -18,6 +18,7 @@ import {
   renameCategory,
   renameFolder,
   reorderCategories,
+  restoreItems,
   setRating,
   updateMemberships,
   updateNote,
@@ -381,6 +382,54 @@ describe('removeItems', () => {
       0,
     );
     expect(await db.thumbs.get('work:10')).toBeUndefined();
+  });
+});
+
+describe('restoreItems', () => {
+  it('puts removed items back with their fields and folders', async () => {
+    const f1 = await createFolder(db, 'One', null);
+    if (!f1.ok) throw new Error('createFolder failed');
+    await stashItem(db, makeWork('10'), [f1.folder.id]);
+    await setRating(db, ['work:10'], 4);
+    await updateNote(db, 'work:10', 'kept note');
+    const item = (await db.items.get('work:10'))!;
+    const memberships = await db.folderItems
+      .where('itemKey')
+      .equals('work:10')
+      .toArray();
+
+    await removeItems(db, ['work:10']);
+    const res = await restoreItems(db, [item], memberships);
+
+    expect(res.restoredKeys).toEqual(['work:10']);
+    expect(await db.items.get('work:10')).toEqual(item);
+    const folders = (
+      await db.folderItems.where('itemKey').equals('work:10').toArray()
+    ).map((m) => m.folderId);
+    expect(folders).toEqual([f1.folder.id]);
+  });
+
+  it('skips items that exist again and files orphans into Unsorted', async () => {
+    const f1 = await createFolder(db, 'Gone soon', null);
+    if (!f1.ok) throw new Error('createFolder failed');
+    await stashItem(db, makeWork('10'), [f1.folder.id]);
+    await stashItem(db, makeWork('20'), [UNSORTED_FOLDER_ID]);
+    const item10 = (await db.items.get('work:10'))!;
+    const item20 = (await db.items.get('work:20'))!;
+    const memberships = await db.folderItems
+      .where('itemKey')
+      .anyOf(['work:10', 'work:20'])
+      .toArray();
+
+    await removeItems(db, ['work:10']);
+    await deleteFolder(db, f1.folder.id);
+    const res = await restoreItems(db, [item10, item20], memberships);
+
+    expect(res.restoredKeys).toEqual(['work:10']);
+    const folders = (
+      await db.folderItems.where('itemKey').equals('work:10').toArray()
+    ).map((m) => m.folderId);
+    expect(folders).toEqual([UNSORTED_FOLDER_ID]);
   });
 });
 

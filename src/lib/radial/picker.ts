@@ -1,10 +1,10 @@
-import { t } from '../lib/i18n';
-import { sendRequest } from '../lib/messages';
+import { t } from '../i18n';
+import { sendRequest } from '../messages';
 import {
   UNSORTED_FOLDER_ID,
   type Category,
   type Folder,
-} from '../lib/types';
+} from '../types';
 
 /** One thing the picker can stash, e.g. a page or the whole work. */
 export interface PickerTarget {
