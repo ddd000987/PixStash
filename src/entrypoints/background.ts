@@ -1,3 +1,17 @@
+import {
+  BOOKMARK_ARCHIVE_LAST_SCAN_KEY,
+  PIXIV_USER_ID_STORAGE_KEY,
+  addFromArchive,
+  blobToDataUrl,
+  clearArchive,
+  deleteArchivedBookmarks,
+  getArchiveStats,
+  getArchivedBookmarks,
+  parseArchiveLastScan,
+  scanBookmarks,
+  type ArchiveLastScan,
+  type ArchiveScanMode,
+} from '../lib/bookmarkArchive';
 import { getAuth, hasSignIn } from '../lib/cloud/auth';
 import { createDriveClient } from '../lib/cloud/driveApi';
 import { DRIVE_READ_ORIGINS } from '../lib/cloud/permission';
@@ -26,6 +40,9 @@ import {
   isRequest,
   type AnyRequest,
   type AnyResponse,
+  type ArchiveProgressMessage,
+  type ArchiveScanDoneMessage,
+  type ArchivedBookmarkWithThumb,
   type DbChangedMessage,
   type FetchJsonInTabMessage,
   type FetchJsonInTabResult,
@@ -279,6 +296,7 @@ export default defineBackground(() => {
 
   const auth = getAuth();
   const drive = createDriveClient(auth.getAccessToken);
+  let archiveScanController: AbortController | null = null;
 
   async function isAutoSyncEnabled(): Promise<boolean> {
     if (!hasSignIn()) return false;
@@ -808,6 +826,130 @@ export default defineBackground(() => {
             const message = err instanceof Error ? err.message : String(err);
             return { ok: false, error: 'fetchFailed', message };
           }
+        }
+        case 'archiveScan': {
+          if (archiveScanController !== null) {
+            return { ok: false, error: 'busy' };
+          }
+          const stored = await browser.storage.local.get(
+            PIXIV_USER_ID_STORAGE_KEY,
+          );
+          const rawUserId = stored[PIXIV_USER_ID_STORAGE_KEY];
+          const userId =
+            typeof rawUserId === 'string' && /^\d+$/.test(rawUserId)
+              ? rawUserId
+              : null;
+          if (!userId) {
+            return { ok: false, error: 'noUserId' };
+          }
+
+          await settingsReady;
+          const mode: ArchiveScanMode = msg.mode === 'quick' ? 'quick' : 'full';
+          const controller = new AbortController();
+          archiveScanController = controller;
+          try {
+            const result = await scanBookmarks(userId, {
+              db,
+              getJson,
+              queue: requestQueue,
+              mode,
+              thumbFetch: fetch,
+              signal: controller.signal,
+              onProgress: (progress) => {
+                const progressMsg: ArchiveProgressMessage = {
+                  type: 'archiveProgress',
+                  phase: progress.phase,
+                  done: progress.done,
+                  total: progress.total,
+                };
+                browser.runtime.sendMessage(progressMsg).catch(() => {
+                  // Ignore when no library page is listening.
+                });
+              },
+            });
+
+            if (result.ok) {
+              const lastScan: ArchiveLastScan = {
+                at: Date.now(),
+                mode: result.mode,
+                complete: result.complete,
+                counts: result.counts,
+              };
+              await browser.storage.local.set({
+                [BOOKMARK_ARCHIVE_LAST_SCAN_KEY]: lastScan,
+              });
+            }
+
+            const doneMsg: ArchiveScanDoneMessage = {
+              type: 'archiveScanDone',
+              result,
+            };
+            browser.runtime.sendMessage(doneMsg).catch(() => {
+              // Ignore when no library page is listening.
+            });
+            return result;
+          } finally {
+            archiveScanController = null;
+          }
+        }
+        case 'archiveCancel': {
+          archiveScanController?.abort();
+          return { ok: true };
+        }
+        case 'archiveStats': {
+          const [stats, stored] = await Promise.all([
+            getArchiveStats(db),
+            browser.storage.local.get(BOOKMARK_ARCHIVE_LAST_SCAN_KEY),
+          ]);
+          const rawLast = stored[BOOKMARK_ARCHIVE_LAST_SCAN_KEY];
+          const lastScan = parseArchiveLastScan(rawLast);
+          return {
+            ok: true,
+            ...stats,
+            scanning: archiveScanController !== null,
+            lastScan,
+          };
+        }
+        case 'getArchivedBookmarks': {
+          const { records, thumbs } = await getArchivedBookmarks(db, msg.ids);
+          const bookmarks: Record<string, ArchivedBookmarkWithThumb> = {};
+          await Promise.all(
+            Object.entries(records).map(async ([id, record]) => {
+              const thumb = thumbs[id];
+              const thumbDataUrl = thumb
+                ? await blobToDataUrl(thumb.blob, thumb.mime)
+                : undefined;
+              bookmarks[id] = thumbDataUrl
+                ? { record, thumbDataUrl }
+                : { record };
+            }),
+          );
+          return { ok: true, bookmarks };
+        }
+        case 'archiveDelete': {
+          const { removed } = await deleteArchivedBookmarks(db, msg.ids);
+          return { ok: true, removed };
+        }
+        case 'archiveClear': {
+          await clearArchive(db);
+          await browser.storage.local.remove(BOOKMARK_ARCHIVE_LAST_SCAN_KEY);
+          return { ok: true };
+        }
+        case 'addFromArchive': {
+          await ensureUnsortedFolder(db);
+          const result = await addFromArchive(db, msg.folderId, msg.illustIds);
+          if (!result.ok) return result;
+          if (result.missingThumbKeys.length > 0) {
+            thumbCache.enqueue(result.missingThumbKeys);
+          }
+          if (result.targetKeys.length > 0) {
+            void broadcastDbChanged(result.targetKeys, false);
+          }
+          return {
+            ok: true,
+            added: result.added,
+            existing: result.existing,
+          };
         }
       }
     } catch (err) {

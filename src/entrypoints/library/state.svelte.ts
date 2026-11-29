@@ -16,6 +16,12 @@ import {
   type Language,
 } from '../../lib/i18n';
 import {
+  bookmarkToWorkItem,
+  DEFAULT_ARCHIVE_FILTERS,
+  queryArchiveBookmarks,
+  type ArchiveFilters,
+} from '../../lib/library/archiveQuery';
+import {
   buildMembershipIndex,
   collectAuthors,
   collectTags,
@@ -49,11 +55,14 @@ import {
   type SettingsPatch,
 } from '../../lib/settings';
 import {
+  itemKey,
   UNSORTED_FOLDER_ID,
   type Category,
   type Folder,
   type FolderItem,
   type Item,
+  type PixivBookmark,
+  type WorkItem,
 } from '../../lib/types';
 import { PreviewState } from './preview.svelte';
 
@@ -143,6 +152,8 @@ export class LibraryState {
   thumbKeys = $state.raw<string[]>([]);
   publications = $state.raw<Publication[]>([]);
   subscriptions = $state.raw<Subscription[]>([]);
+  pixivBookmarks = $state.raw<PixivBookmark[]>([]);
+  archiveThumbKeys = $state.raw<string[]>([]);
   cloudAccount = $state<CloudAccount | null>(null);
 
   settings = $state<Settings>({
@@ -157,6 +168,7 @@ export class LibraryState {
     kinds: [],
     tags: [],
   });
+  archiveFilters = $state<ArchiveFilters>({ ...DEFAULT_ARCHIVE_FILTERS });
   sort = $state<Sort>('addedDesc');
   settingsOpen = $state<boolean>(false);
 
@@ -206,8 +218,37 @@ export class LibraryState {
     return { itemByKey, nameByKey, indices };
   });
 
+  readonly archiveData = $derived.by(() => {
+    const bookmarkByKey = new Map<string, PixivBookmark>();
+    const itemByKey = new Map<string, WorkItem>();
+    if (!this.settings.keepPixivBookmarks) {
+      return { bookmarkByKey, itemByKey };
+    }
+    for (const bookmark of this.pixivBookmarks) {
+      const key = itemKey.work(bookmark.illustId);
+      bookmarkByKey.set(key, bookmark);
+      itemByKey.set(key, bookmarkToWorkItem(bookmark));
+    }
+    return { bookmarkByKey, itemByKey };
+  });
+
   readonly itemByKey = $derived.by(() => {
-    const map = new Map<string, Item>(this.subscriptionData.itemByKey);
+    const map = new Map<string, Item>();
+    if (this.view.kind === 'pixivBookmarks') {
+      for (const [key, item] of this.subscriptionData.itemByKey) {
+        map.set(key, item);
+      }
+      for (const [key, item] of this.archiveData.itemByKey) {
+        map.set(key, item);
+      }
+    } else {
+      for (const [key, item] of this.archiveData.itemByKey) {
+        map.set(key, item);
+      }
+      for (const [key, item] of this.subscriptionData.itemByKey) {
+        map.set(key, item);
+      }
+    }
     for (const item of this.items) {
       map.set(item.key, item);
     }
@@ -227,6 +268,16 @@ export class LibraryState {
 
   readonly filteredItems = $derived.by((): Item[] => {
     const view = this.view;
+    if (view.kind === 'pixivBookmarks') {
+      if (!this.settings.keepPixivBookmarks) return [];
+      return queryArchiveBookmarks(
+        this.pixivBookmarks,
+        this.ownItemByKey,
+        this.filters,
+        this.archiveFilters,
+        this.sort,
+      );
+    }
     if (view.kind === 'subscription') {
       const sub = this.subscriptions.find((s) => s.id === view.id);
       if (!sub?.data) return [];
@@ -265,6 +316,14 @@ export class LibraryState {
 
   readonly filterPoolItems = $derived.by((): readonly Item[] => {
     const view = this.view;
+    if (view.kind === 'pixivBookmarks') {
+      if (!this.settings.keepPixivBookmarks) return [];
+      return this.pixivBookmarks.map(
+        (b) =>
+          this.ownItemByKey.get(itemKey.work(b.illustId)) ??
+          bookmarkToWorkItem(b),
+      );
+    }
     if (view.kind === 'subscription') {
       const sub = this.subscriptions.find((s) => s.id === view.id);
       if (!sub?.data) return [];
@@ -320,10 +379,18 @@ export class LibraryState {
         }
         return folderName || sub.name;
       }
+      case 'pixivBookmarks':
+        return this.tr('sidebar.pixivBookmarks');
     }
   });
 
   isOwnItem = (key: string): boolean => this.ownItemByKey.has(key);
+
+  archiveOfItem = (key: string): PixivBookmark | null =>
+    this.archiveData.bookmarkByKey.get(key) ?? null;
+
+  isArchiveItem = (key: string): boolean =>
+    this.archiveData.bookmarkByKey.has(key);
 
   subscriptionOfItem = (key: string): string | null =>
     this.subscriptionData.nameByKey.get(key) ?? null;
@@ -366,6 +433,11 @@ export class LibraryState {
       const resolved = resolveLanguage(next.language);
       setLanguage(resolved);
       this.activeLang = resolved;
+      if (!next.keepPixivBookmarks && this.view.kind === 'pixivBookmarks') {
+        this.view = { kind: 'all' };
+        this.clearSelection();
+        this.focusedKey = null;
+      }
     };
     void getSettings().then((s) => {
       if (alive) applySettings(s);
@@ -462,6 +534,24 @@ export class LibraryState {
       },
       error: (err) => console.error('Failed to query subscriptions:', err),
     });
+    const subPixivBookmarks = liveQuery(() =>
+      db.pixivBookmarks.toArray(),
+    ).subscribe({
+      next: (rows) => {
+        this.pixivBookmarks = rows;
+      },
+      error: (err) => console.error('Failed to query pixivBookmarks:', err),
+    });
+    const subArchiveThumbs = liveQuery(() =>
+      db.pixivBookmarkThumbs.toCollection().primaryKeys(),
+    ).subscribe({
+      next: (keys) => {
+        this.archiveThumbKeys = keys as string[];
+        this.thumbLoader.invalidateMissing();
+      },
+      error: (err) =>
+        console.error('Failed to query pixivBookmarkThumbs:', err),
+    });
 
     // Track signed-in Google account
     if (hasSignIn()) {
@@ -502,6 +592,8 @@ export class LibraryState {
       () => subThumbs.unsubscribe(),
       () => subPublications.unsubscribe(),
       () => subSubscriptions.unsubscribe(),
+      () => subPixivBookmarks.unsubscribe(),
+      () => subArchiveThumbs.unsubscribe(),
       () => {
         alive = false;
         this.preview.dispose();
@@ -524,6 +616,11 @@ export class LibraryState {
     const resolved = resolveLanguage(next.language);
     setLanguage(resolved);
     this.activeLang = resolved;
+    if (!next.keepPixivBookmarks && this.view.kind === 'pixivBookmarks') {
+      this.view = { kind: 'all' };
+      this.clearSelection();
+      this.focusedKey = null;
+    }
   }
 
   openSettings(): void {
@@ -561,6 +658,7 @@ export class LibraryState {
       kinds: [],
       tags: [],
     };
+    this.archiveFilters = { ...DEFAULT_ARCHIVE_FILTERS };
   }
 
   addTagFilter(tag: string): void {

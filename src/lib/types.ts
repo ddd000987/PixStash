@@ -98,6 +98,24 @@ export interface Thumb {
   savedAt: number;
 }
 
+export interface PixivBookmark {
+  illustId: string;
+  bookmarkId: string;
+  private: boolean;
+  snapshot: WorkSnapshot;
+  firstSeenAt: number;
+  lastSeenAt: number;
+  deletedAt?: number;
+  removedAt?: number;
+}
+
+export interface PixivBookmarkThumb {
+  illustId: string;
+  blob: Blob;
+  mime: string;
+  savedAt: number;
+}
+
 export const itemKey = {
   user: (userId: string) => `user:${userId}`,
   work: (illustId: string) => `work:${illustId}`,

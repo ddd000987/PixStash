@@ -25,8 +25,17 @@
   const author = $derived(item.type === 'user' ? '' : item.snapshot.userName);
   const kind = $derived(itemKind(item));
   const cachedThumb = $derived(app.getThumbUrl(item.key));
+  const archiveRecord = $derived(app.archiveOfItem(item.key));
+  const showArchiveBadges = $derived(
+    app.view.kind === 'pixivBookmarks' && archiveRecord !== null,
+  );
+  const isDeletedArchive = $derived(archiveRecord?.deletedAt !== undefined);
   const thumbSrc = $derived(
-    typeof cachedThumb === 'string' ? cachedThumb : remoteThumbUrl(item),
+    typeof cachedThumb === 'string'
+      ? cachedThumb
+      : isDeletedArchive
+        ? ''
+        : remoteThumbUrl(item),
   );
   const blurred = $derived(app.settings.blurR18 && isItemR18(item));
   const isAi = $derived(item.type !== 'user' && item.snapshot.aiType === 2);
@@ -183,6 +192,17 @@
       ></span>
     {/if}
 
+    {#if showArchiveBadges && archiveRecord && (archiveRecord.deletedAt !== undefined || archiveRecord.removedAt !== undefined)}
+      <div class="art-badges-bl">
+        {#if archiveRecord.deletedAt !== undefined}
+          <span class="badge">{app.tr('badge.deleted')}</span>
+        {/if}
+        {#if archiveRecord.removedAt !== undefined}
+          <span class="badge">{app.tr('badge.removed')}</span>
+        {/if}
+      </div>
+    {/if}
+
     <span class="select-mark" aria-hidden="true">
       <Icon name="check" size={14} />
     </span>
@@ -296,6 +316,10 @@
   .card.selecting .select-mark {
     opacity: 1;
     transform: scale(1);
+  }
+
+  .card.selecting .art-badges-bl {
+    left: 38px;
   }
 
   .card.selected .select-mark {

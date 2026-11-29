@@ -1,11 +1,16 @@
-import type { Thumb } from '../types';
+import type { PixivBookmarkThumb, Thumb } from '../types';
 
 export interface ThumbTableLike {
   bulkGet(keys: string[]): Promise<(Thumb | undefined)[]>;
 }
 
+export interface ArchiveThumbTableLike {
+  bulkGet(keys: string[]): Promise<(PixivBookmarkThumb | undefined)[]>;
+}
+
 export interface ThumbDbLike {
   thumbs: ThumbTableLike;
+  pixivBookmarkThumbs?: ArchiveThumbTableLike;
 }
 
 export interface ThumbLoaderOptions {
@@ -70,8 +75,38 @@ export function createThumbLoader(
 
     void db.thumbs
       .bulkGet(batch)
-      .then((rows) => {
+      .then(async (rows) => {
         if (disposed) return;
+
+        // For missing work:* keys, fall back to the bookmark archive thumb table.
+        const archiveFallback = new Map<string, PixivBookmarkThumb>();
+        if (db.pixivBookmarkThumbs) {
+          const missingKeys: string[] = [];
+          const missingIds: string[] = [];
+          for (let i = 0; i < batch.length; i++) {
+            const key = batch[i]!;
+            const row = rows[i];
+            if (row && row.blob) continue;
+            if (key.startsWith('work:')) {
+              const illustId = key.slice(5);
+              if (illustId.length > 0) {
+                missingKeys.push(key);
+                missingIds.push(illustId);
+              }
+            }
+          }
+          if (missingIds.length > 0) {
+            const archiveRows =
+              await db.pixivBookmarkThumbs.bulkGet(missingIds);
+            if (disposed) return;
+            for (let i = 0; i < missingKeys.length; i++) {
+              const aRow = archiveRows[i];
+              if (aRow && aRow.blob) {
+                archiveFallback.set(missingKeys[i]!, aRow);
+              }
+            }
+          }
+        }
 
         let changed = false;
         for (let i = 0; i < batch.length; i++) {
@@ -83,8 +118,9 @@ export function createThumbLoader(
           const existing = cache.get(key);
           if (typeof existing === 'string') continue;
 
-          if (row && row.blob) {
-            const url = URL.createObjectURL(row.blob);
+          const blob = row?.blob ?? archiveFallback.get(key)?.blob;
+          if (blob) {
+            const url = URL.createObjectURL(blob);
             touch(key, url);
             changed = true;
           } else {

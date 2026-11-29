@@ -26,6 +26,13 @@
   const subscriptionName = $derived(
     isOwn ? null : app.subscriptionOfItem(item.key),
   );
+  const archiveRecord = $derived(app.archiveOfItem(item.key));
+  const isArchiveDetail = $derived(
+    !isOwn &&
+      archiveRecord !== null &&
+      (app.view.kind === 'pixivBookmarks' || subscriptionName === null),
+  );
+  const isDeletedArchive = $derived(archiveRecord?.deletedAt !== undefined);
 
   // Sync note draft whenever focused item changes
   $effect(() => {
@@ -40,14 +47,18 @@
       clearTimeout(noteTimer);
       noteTimer = null;
     }
-    if (app.isOwnItem(key)) {
+    if (app.isOwnItem(key) || app.isArchiveItem(key)) {
       app.thumbLoader.request([key]);
     }
   });
 
   const cachedThumb = $derived(app.getThumbUrl(item.key));
   const thumbSrc = $derived(
-    typeof cachedThumb === 'string' ? cachedThumb : remoteThumbUrl(item),
+    typeof cachedThumb === 'string'
+      ? cachedThumb
+      : isDeletedArchive
+        ? ''
+        : remoteThumbUrl(item),
   );
   const blurred = $derived(app.settings.blurR18 && isItemR18(item));
   const kind = $derived(itemKind(item));
@@ -149,11 +160,18 @@
   }
   async function addToFolder(folder: Folder) {
     addFolderMenuOpen = false;
-    const res = await app.runRequest({
-      type: 'addFromSubscriptions',
-      keys: [item.key],
-      folderId: folder.id,
-    });
+    const res =
+      isArchiveDetail && archiveRecord
+        ? await app.runRequest({
+            type: 'addFromArchive',
+            folderId: folder.id,
+            illustIds: [archiveRecord.illustId],
+          })
+        : await app.runRequest({
+            type: 'addFromSubscriptions',
+            keys: [item.key],
+            folderId: folder.id,
+          });
     if (res) {
       app.pushToast(
         app.tr('sidebar.toastAddedToFolder', {
@@ -161,6 +179,25 @@
           folder: app.folderDisplayName(folder),
         }),
       );
+    }
+  }
+
+  async function deleteFromArchive() {
+    if (!archiveRecord) return;
+    const ok = await app.confirm({
+      title: app.tr('archive.confirmDeleteTitle'),
+      body: app.tr('archive.confirmDeleteBody', { count: 1 }),
+      confirmLabel: app.tr('dialog.delete'),
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await app.runRequest({
+      type: 'archiveDelete',
+      ids: [archiveRecord.illustId],
+    });
+    if (res) {
+      app.closeDetail();
+      app.pushToast(app.tr('selection.deleted', { count: res.removed }));
     }
   }
 </script>
@@ -182,7 +219,12 @@
   </div>
 
   <div class="detail-body">
-    {#if !isOwn && subscriptionName}
+    {#if isArchiveDetail}
+      <div class="sub-origin">
+        <Icon name="bookmark" size={14} />
+        <span>{app.tr('detail.pixivBookmark')}</span>
+      </div>
+    {:else if !isOwn && subscriptionName}
       <div class="sub-origin">
         <Icon name="cloud" size={14} />
         <span>{app.tr('detail.fromSubscription', { name: subscriptionName })}</span>
@@ -243,7 +285,7 @@
       </div>
 
       <div class="heading">
-        {#if item.snapshot.xRestrict > 0 || item.snapshot.aiType === 2}
+        {#if item.snapshot.xRestrict > 0 || item.snapshot.aiType === 2 || (isArchiveDetail && archiveRecord && (archiveRecord.deletedAt !== undefined || archiveRecord.removedAt !== undefined))}
           <div class="flags-row">
             {#if item.snapshot.xRestrict === 2}
               <span class="badge badge-r18">{app.tr('badge.r18g')}</span>
@@ -252,6 +294,12 @@
             {/if}
             {#if item.snapshot.aiType === 2}
               <span class="badge ai-badge">{app.tr('badge.ai')}</span>
+            {/if}
+            {#if isArchiveDetail && archiveRecord?.deletedAt !== undefined}
+              <span class="badge ai-badge">{app.tr('badge.deleted')}</span>
+            {/if}
+            {#if isArchiveDetail && archiveRecord?.removedAt !== undefined}
+              <span class="badge ai-badge">{app.tr('badge.removed')}</span>
             {/if}
           </div>
         {/if}
@@ -301,10 +349,33 @@
             <dd>{formatDate(item.snapshot.createDate, app.activeLang)}</dd>
           </div>
         {/if}
-        <div class="meta-row">
-          <dt>{app.tr('detail.added')}</dt>
-          <dd>{formatDate(item.addedAt, app.activeLang)}</dd>
-        </div>
+        {#if isArchiveDetail && archiveRecord}
+          <div class="meta-row">
+            <dt>{app.tr('detail.firstSeen')}</dt>
+            <dd>{formatDate(archiveRecord.firstSeenAt, app.activeLang)}</dd>
+          </div>
+          <div class="meta-row">
+            <dt>{app.tr('detail.lastSeen')}</dt>
+            <dd>{formatDate(archiveRecord.lastSeenAt, app.activeLang)}</dd>
+          </div>
+          {#if archiveRecord.deletedAt !== undefined}
+            <div class="meta-row">
+              <dt>{app.tr('detail.deletedAt')}</dt>
+              <dd>{formatDate(archiveRecord.deletedAt, app.activeLang)}</dd>
+            </div>
+          {/if}
+          {#if archiveRecord.removedAt !== undefined}
+            <div class="meta-row">
+              <dt>{app.tr('detail.removedAt')}</dt>
+              <dd>{formatDate(archiveRecord.removedAt, app.activeLang)}</dd>
+            </div>
+          {/if}
+        {:else}
+          <div class="meta-row">
+            <dt>{app.tr('detail.added')}</dt>
+            <dd>{formatDate(item.addedAt, app.activeLang)}</dd>
+          </div>
+        {/if}
       </dl>
 
       {#if item.snapshot.tags.length > 0}
@@ -440,6 +511,17 @@
             </div>
           {/if}
         </div>
+
+        {#if isArchiveDetail && archiveRecord}
+          <button
+            type="button"
+            class="btn btn-sm btn-block btn-danger-soft"
+            onclick={() => void deleteFromArchive()}
+          >
+            <Icon name="trash" />
+            {app.tr('archive.deleteFromArchive')}
+          </button>
+        {/if}
       {/if}
     </div>
   </div>

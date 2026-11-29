@@ -128,7 +128,7 @@ folderItems: [folderId+itemKey], folderId, itemKey, addedAt
 thumbs:      itemKey
 ```
 
-Version 2 drops the old `follows` table.
+Version 2 drops the old `follows` table. Version 3 adds `syncState`, version 4 `publications` and `subscriptions` (13), version 5 `pixivBookmarks` and `pixivBookmarkThumbs` (14).
 
 Rules:
 
@@ -382,6 +382,7 @@ Stored in `chrome.storage.local`, edited on the library page.
 | Preview works on hover | On |
 | Auto sync with Google Drive (13.4) | Off |
 | Show subscriptions in All and search (13.6) | Off |
+| Keep Pixiv bookmark info (14) | Off |
 
 ## 10. Internationalization
 
@@ -419,6 +420,9 @@ Stored in `chrome.storage.local`, edited on the library page.
 8. **Cloud: publish and subscribe** (13.5, 13.6)
    - Publish a category or folder (with or without notes), update it, stop publishing.
    - Subscribe from a link, see the owner's updates, copy as my own, unsubscribe without touching the own library.
+9. **Pixiv bookmark archive** (14)
+   - With the setting on, "Full scan" saves every public and private Pixiv bookmark (snapshot and thumbnail).
+   - After a bookmarked work is deleted, the next scan keeps its record as deleted; Pixiv's bookmark page shows its thumbnail, title and author; the library's "Pixiv bookmarks" view lists it and can copy it to the own stash with its thumbnail.
 
 ## 12. Risks
 
@@ -534,3 +538,71 @@ Subscriptions are **kept apart from the own library**. Subscribed content never 
 - **Show subscriptions in All and search** (setting, off by default): when on, All, Users, Works and Images also list subscription items whose keys are not in the own library, so search and filters cover them.
 - **Unsubscribe** (`unsubscribe`): after a confirmation, delete the record. The own library is never touched.
 - **Sync**: only the list of subscriptions (`id`, `resourceKey`, `kind`, `name`, `addedAt`, `order`) is part of the synced library content; a subscription added by sync starts as `pending` and is downloaded by the next check, which runs right after such a sync.
+
+## 14. Pixiv bookmark archive
+
+Pixiv keeps a bookmark of a deleted (or made private) work, but shows it as an empty card: no thumbnail, title or author. The **bookmark archive** keeps that information for the user's own Pixiv bookmarks, so it stays visible after a work is gone. It is off by default (setting "Keep Pixiv bookmark info", 9) and only reads Pixiv (`GET`), like everything else (1, non-goals).
+
+Module: `src/lib/bookmarkArchive.ts`. Records live in their own Dexie tables (version 5), **apart from the own library**, like subscriptions (13.6): they are never items, folders or memberships, so the Unsorted rule, stashed markers, the thumbnail cache, export / import and cloud sync ignore them.
+
+### 14.1 Data
+
+```ts
+interface PixivBookmark {
+  illustId: string         // primary key
+  bookmarkId: string       // Pixiv's bookmarkData.id; grows with bookmark time
+  private: boolean         // from rest=hide
+  snapshot: WorkSnapshot   // as in 5; thumbUrl is the list thumbnail Pixiv returns
+  firstSeenAt: number      // first scan that saved it
+  lastSeenAt: number       // last scan that listed it (masked or not)
+  deletedAt?: number       // first scan that found it masked; cleared if it comes back
+  removedAt?: number       // a complete scan did not list it: no longer bookmarked on Pixiv
+}
+
+interface PixivBookmarkThumb { illustId: string; blob: Blob; mime: string; savedAt: number }
+```
+
+```
+pixivBookmarks:      illustId, bookmarkId, snapshot.userId, lastSeenAt
+pixivBookmarkThumbs: illustId
+```
+
+### 14.2 Own Pixiv user id
+
+The bookmark API needs the signed-in user's id. While the setting is on, the content script reads it on every pixiv.net page (`user_id:'(\d+)'` in `document.head`, else the id in the `/users/{id}/bookmarks` link of the header menu) and stores it in `chrome.storage.local` as `pixivUserId` when it changed. A scan without a known id fails with `noUserId` ("Open pixiv.net while signed in, then scan again").
+
+### 14.3 Scan
+
+Started only by hand from Settings → "Pixiv bookmarks" (`archiveScan { mode }`). It runs in the background worker; one scan at a time. There are two modes:
+
+- **Full scan** (`mode: 'full'`, the default): steps 1–5 below.
+- **Quick scan** (`mode: 'quick'`): Pixiv lists bookmarks newest first, so for each list it stops after the first page that holds a *known* work: one whose record exists with the same `bookmarkId` (a work bookmarked again gets a new `bookmarkId`, so it counts as new). Every work on the pages it reads is handled as in step 2, so a deletion on those pages is still caught. Step 3 is skipped (no `removedAt`), and step 4 downloads thumbnails for the works it saved. With an empty archive it reads everything, like a full scan without step 3.
+
+1. For `rest=show` then `rest=hide`, request `https://www.pixiv.net/ajax/user/{pixivUserId}/illusts/bookmarks?tag=&offset={n}&limit=100&rest={rest}` page by page through the request queue (4), until `offset >= total` or a page has no works. Requests go out from the background with cookies; when that fails, they run through an open pixiv.net tab's content script, as metadata refresh does (12). A not-logged-in or error response stops the scan with that error.
+2. For each work:
+   - **Not masked** (`isMasked: false`): upsert the record with a fresh snapshot (from the list data: `title`, `userId`, `userName`, `tags`, `xRestrict`, `aiType`, `illustType`, `pageCount`, `width`, `height`, `createDate`, `url` as `thumbUrl`), `bookmarkId`, `private`, `lastSeenAt = now`; clear `deletedAt` and `removedAt`. Queue its thumbnail when there is none or `thumbUrl` changed.
+   - **Masked** (`isMasked: true`): when a record exists, keep its snapshot and thumbnail, set `lastSeenAt = now`, set `deletedAt = now` if not set, clear `removedAt`. When there is none, nothing is saved; the work is counted as "deleted before it was archived".
+3. Only when both lists were read to the end: records with `lastSeenAt` older than this scan's start get `removedAt = now` (if not set). A cancelled or failed scan marks nothing removed.
+4. Thumbnails download after the lists, through the same queue, from `i.pximg.net` (Referer rule, 3), resized like cached thumbs (`resizeThumb`), into `pixivBookmarkThumbs`. A failed thumbnail is skipped and retried by the next scan.
+5. Progress (`archiveProgress { phase: 'list' | 'thumbs', done, total }`) is broadcast to library pages; the settings section shows it with a Cancel button (`archiveCancel`). The result: saved, updated, newly deleted, deleted before archived, removed, thumbnails saved / failed. `lastScan { at, mode, complete, counts }` is kept in `chrome.storage.local`.
+
+### 14.4 On Pixiv's bookmark page
+
+While the setting is on, on the signed-in user's own bookmark pages (`/users/{pixivUserId}/bookmarks/artworks[/{tag}]`, with `?p=` and `?rest=hide`):
+
+- The content script asks Pixiv for the same list the page shows (`offset = (p - 1) * 48`, `limit = 48`, same `tag` and `rest`). When the list has masked works, it asks the background (`getArchivedBookmarks { ids }`) for their records and thumbnails (as data URLs).
+- Cards of masked works are the grid cards with no link to `/artworks/{id}`. They are paired in order with the masked works of the list. When the counts differ, nothing is filled (the page changed in between).
+- A filled card shows the archived thumbnail, the title, and the author linked to `/users/{userId}`, plus a small "Deleted · kept by PixStash" label. Masked works with no record get nothing. Pixiv's own controls on the card (edit mode checkbox, remove bookmark) are left as they are.
+- A `MutationObserver` refills after Pixiv re-renders or changes page.
+
+### 14.5 Library page
+
+- **Sidebar**: while the setting is on, a "Pixiv bookmarks" entry with the record count, below the subscriptions.
+- **View**: the archive in the grid, newest bookmark first (`bookmarkId` descending, numeric), with the usual search (title / author / tags) and the type, AI and R-18 filters, plus a status filter (All / Deleted / No longer bookmarked) and a visibility filter (All / Public / Private). Cards show the archived thumbnail and a "Deleted" or "No longer bookmarked" badge. Double-click opens the work on Pixiv. The view is read-only: no rename, drop onto it, notes or refresh.
+- **Detail panel**: the snapshot read-only, labelled "Pixiv bookmark", with first seen, last seen, deleted / removed dates. An archived work that is also in the own library is shown as the own item instead, as in subscription views.
+- **Copy to my stash**: selecting archived works and "Add to folder", or dragging them onto an own folder, runs `addFromArchive`: own keys (`work:{illustId}`) only get the membership; other works are added as own work items with the archived snapshot (`addedAt` = now) and the archived thumbnail copied into `thumbs` (kept even though the work is gone; queued from Pixiv when there is no archived thumbnail and thumbnail caching is on).
+- **Delete**: selected records can be deleted from the archive ("Delete from archive", with a confirmation), e.g. entries no longer bookmarked. It never touches Pixiv or the own library.
+
+### 14.6 Settings section
+
+Settings → "Pixiv bookmarks": the switch "Keep Pixiv bookmark info", the buttons "Full scan" and "Quick scan" (each with a hover tooltip that explains what it reads and what it can detect) / progress / Cancel, the last scan time, mode and result, counts (archived, deleted, no longer bookmarked), the storage used by archived thumbnails, and "Delete archive" (confirmation; clears both tables and `lastScan`). Turning the setting off hides the sidebar entry and the Pixiv page filling but keeps the data.

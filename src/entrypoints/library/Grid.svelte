@@ -89,13 +89,16 @@
     return out;
   });
 
-  // Request thumbnails for visible own cards in one microtask batch
+  // Request thumbnails for visible own and archive cards in one microtask batch
   $effect(() => {
     void app.thumbKeys;
+    void app.archiveThumbKeys;
     const keys: string[] = [];
     for (let i = range.start; i < range.end; i++) {
       const item = app.filteredItems[i];
-      if (item && app.isOwnItem(item.key)) keys.push(item.key);
+      if (item && (app.isOwnItem(item.key) || app.isArchiveItem(item.key))) {
+        keys.push(item.key);
+      }
     }
     if (keys.length > 0) {
       app.thumbLoader.request(keys);
@@ -269,7 +272,12 @@
   onpointerup={onPointerUp}
   onpointercancel={onPointerUp}
 >
-  {#if app.allVisibleItems.length === 0 && app.view.kind !== 'subscription'}
+  {#if app.view.kind === 'pixivBookmarks' && app.pixivBookmarks.length === 0}
+    <div class="empty-state">
+      <Icon name="bookmark" size={48} class="empty-icon" />
+      <p>{app.tr('archive.empty')}</p>
+    </div>
+  {:else if app.allVisibleItems.length === 0 && app.view.kind !== 'subscription' && app.view.kind !== 'pixivBookmarks'}
     <div class="empty-state">
       <Icon name="image" size={48} class="empty-icon" />
       <p>{app.tr('library.empty')}</p>

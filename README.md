@@ -105,6 +105,18 @@ Sign-in, sync and publishing are in **Settings → Google Drive sync**. PixStash
 - **Subscribe**: Paste a published link with **+** (**Subscribe to link**) in the sidebar's **Subscriptions** section. No sign-in is needed. Subscriptions are read-only and kept apart from your own library. Drag items into your own folders to keep them, or use **Copy as my own** to import the whole category or folder. PixStash checks for updates when the library opens and every 30 minutes. If the owner stops publishing, you keep the last copy. Unsubscribing never touches your own library.
 - Your list of publications and subscriptions syncs with your library, but each computer downloads the subscribed content itself.
 
+### Pixiv bookmark archive
+
+When a work in your Pixiv bookmarks is deleted, Pixiv shows only an empty card. Turn on **Settings → Pixiv bookmarks → Keep Pixiv bookmark info** and press **Full scan** to save the title, author, tags and a small thumbnail of every public and private bookmark on this computer. Scans run only when you press the button and only read from Pixiv.
+
+- **Full scan** reads all your bookmarks: it saves new ones, updates saved info, and finds works that were deleted or are no longer bookmarked.
+- **Quick scan** reads from your newest bookmarks and stops at ones already saved, which is handy for adding new bookmarks. It does not find works that are no longer bookmarked, and finds deleted works only on the pages it reads, so run a full scan now and then.
+
+- After a work is deleted, the next scan keeps its saved info and marks it **Deleted**. Works that were already deleted before your first scan cannot be recovered.
+- On your Pixiv bookmark page, the empty cards of deleted works show the saved thumbnail, title and author.
+- The library's **Pixiv bookmarks** entry lists the archive, with filters for deleted, no longer bookmarked, public and private. Drag works into your own folders to stash them, together with the saved thumbnail.
+- The archive is kept apart from your own library: it is not part of export, import or Google Drive sync.
+
 ### Privacy
 
 - All library data and cached thumbnails stay in your browser's IndexedDB; settings are stored in `chrome.storage.local`.

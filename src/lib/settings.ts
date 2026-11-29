@@ -24,6 +24,8 @@ export interface Settings {
   autoSync: boolean;
   /** Include subscription items in All, Users, Works, Images and search (13.6). */
   showSubscriptionsInAll: boolean;
+  /** Keep Pixiv bookmark info for deleted works (14). */
+  keepPixivBookmarks: boolean;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'hotkeys'>> & {
@@ -51,6 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   previewOnHover: true,
   autoSync: false,
   showSubscriptionsInAll: false,
+  keepPixivBookmarks: false,
 };
 
 const STORAGE_KEY = 'settings';

@@ -1,5 +1,10 @@
 <script lang="ts">
   import {
+    hasActiveArchiveFilters,
+    type ArchiveStatusFilter,
+    type ArchiveVisibilityFilter,
+  } from '../../lib/library/archiveQuery';
+  import {
     hasActiveFilters,
     type ItemKind,
     type Sort,
@@ -136,10 +141,19 @@
     return groups;
   });
 
-  const filtersActive = $derived(hasActiveFilters(app.filters));
+  const isArchiveView = $derived(app.view.kind === 'pixivBookmarks');
+  const filtersActive = $derived(
+    hasActiveFilters(app.filters) ||
+      (isArchiveView && hasActiveArchiveFilters(app.archiveFilters)),
+  );
   const selectedCount = $derived(app.selection.selected.size);
   const selectionReadOnly = $derived.by(() => {
-    if (app.view.kind === 'subscription') return true;
+    if (
+      app.view.kind === 'subscription' ||
+      app.view.kind === 'pixivBookmarks'
+    ) {
+      return true;
+    }
     for (const key of app.selection.selected) {
       if (!app.isOwnItem(key)) return true;
     }
@@ -150,6 +164,26 @@
     addFolderMenuOpen = false;
     const keys = [...app.selection.selected];
     if (keys.length === 0) return;
+    if (app.view.kind === 'pixivBookmarks') {
+      const illustIds = keys
+        .map((k) => (k.startsWith('work:') ? k.slice(5) : ''))
+        .filter((id) => id.length > 0);
+      if (illustIds.length === 0) return;
+      const res = await app.runRequest({
+        type: 'addFromArchive',
+        folderId: folder.id,
+        illustIds,
+      });
+      if (res) {
+        app.pushToast(
+          app.tr('sidebar.toastAddedToFolder', {
+            count: res.added + res.existing,
+            folder: app.folderDisplayName(folder),
+          }),
+        );
+      }
+      return;
+    }
     if (selectionReadOnly) {
       const res = await app.runRequest({
         type: 'addFromSubscriptions',
@@ -230,7 +264,30 @@
     }
   }
 
+  async function deleteSelectedFromArchive() {
+    const ids = [...app.selection.selected]
+      .map((k) => (k.startsWith('work:') ? k.slice(5) : ''))
+      .filter((id) => id.length > 0);
+    if (ids.length === 0) return;
+    const ok = await app.confirm({
+      title: app.tr('archive.confirmDeleteTitle'),
+      body: app.tr('archive.confirmDeleteBody', { count: ids.length }),
+      confirmLabel: app.tr('dialog.delete'),
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await app.runRequest({ type: 'archiveDelete', ids });
+    if (res) {
+      app.clearSelection();
+      app.pushToast(app.tr('selection.deleted', { count: res.removed }));
+    }
+  }
+
   export async function deleteSelected() {
+    if (app.view.kind === 'pixivBookmarks') {
+      await deleteSelectedFromArchive();
+      return;
+    }
     if (selectionReadOnly) return;
     const keys = [...app.selection.selected];
     if (keys.length === 0) return;
@@ -360,6 +417,42 @@
       <option value="only">{app.tr('toolbar.r18.only')}</option>
       <option value="exclude">{app.tr('toolbar.r18.exclude')}</option>
     </select>
+
+    {#if isArchiveView}
+      <select
+        class="select select-sm"
+        aria-label={app.tr('archive.filter.statusAll')}
+        value={app.archiveFilters.status}
+        onchange={(ev) => {
+          app.archiveFilters = {
+            ...app.archiveFilters,
+            status: (ev.currentTarget as HTMLSelectElement)
+              .value as ArchiveStatusFilter,
+          };
+        }}
+      >
+        <option value="all">{app.tr('archive.filter.statusAll')}</option>
+        <option value="deleted">{app.tr('archive.filter.statusDeleted')}</option>
+        <option value="removed">{app.tr('archive.filter.statusRemoved')}</option>
+      </select>
+
+      <select
+        class="select select-sm"
+        aria-label={app.tr('archive.filter.visAll')}
+        value={app.archiveFilters.visibility}
+        onchange={(ev) => {
+          app.archiveFilters = {
+            ...app.archiveFilters,
+            visibility: (ev.currentTarget as HTMLSelectElement)
+              .value as ArchiveVisibilityFilter,
+          };
+        }}
+      >
+        <option value="all">{app.tr('archive.filter.visAll')}</option>
+        <option value="public">{app.tr('archive.filter.visPublic')}</option>
+        <option value="private">{app.tr('archive.filter.visPrivate')}</option>
+      </select>
+    {/if}
 
     <select
       class="select select-sm"
@@ -559,6 +652,15 @@
           >
             <Icon name="trash" />
             {app.tr('selection.delete')}
+          </button>
+        {:else if isArchiveView}
+          <button
+            type="button"
+            class="btn btn-sm sel-btn btn-danger-soft"
+            onclick={() => void deleteSelectedFromArchive()}
+          >
+            <Icon name="trash" />
+            {app.tr('archive.deleteFromArchive')}
           </button>
         {/if}
       {/if}

@@ -30,7 +30,8 @@
     | 'image'
     | 'play'
     | 'pause'
-    | 'pages';
+    | 'pages'
+    | 'bookmark';
 </script>
 
 <script lang="ts">
@@ -148,6 +149,8 @@
   {:else if name === 'pages'}
     <rect x="5" y="2.5" width="8.5" height="9" rx="1.2" />
     <path d="M3 5v7.3A1.2 1.2 0 0 0 4.2 13.5h6.3" />
+  {:else if name === 'bookmark'}
+    <path d="M4 2.5h8a1 1 0 0 1 1 1v10.5l-5-3-5 3V3.5a1 1 0 0 1 1-1Z" />
   {/if}
 </svg>
 

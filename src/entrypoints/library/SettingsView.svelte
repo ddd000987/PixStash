@@ -1,4 +1,16 @@
 <script lang="ts">
+  import type {
+    ArchiveLastScan,
+    ArchiveProgress,
+    ArchiveScanCounts,
+    ArchiveScanMode,
+    ArchiveScanResult,
+    ArchiveStats,
+  } from '../../lib/bookmarkArchive';
+  import {
+    BOOKMARK_ARCHIVE_LAST_SCAN_KEY,
+    parseArchiveLastScan,
+  } from '../../lib/bookmarkArchive';
   import {
     getAuth,
     hasSignIn,
@@ -27,7 +39,7 @@
     type HotkeySettings,
     type LanguageSetting,
   } from '../../lib/settings';
-  import { formatBytes } from './helpers';
+  import { formatBytes, formatDate } from './helpers';
   import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
@@ -69,6 +81,192 @@
   let syncStatus = $state<SyncStatus>({ running: false });
   let signingIn = $state(false);
   let signInError = $state<string | null>(null);
+
+  // Pixiv bookmark archive
+  let archiveStats = $state<ArchiveStats>({
+    archived: 0,
+    deleted: 0,
+    removed: 0,
+    thumbCount: 0,
+    thumbBytes: 0,
+  });
+  let archiveScanning = $state(false);
+  let archiveProgress = $state<ArchiveProgress | null>(null);
+  let archiveLastScan = $state<ArchiveLastScan | null>(null);
+  let archiveError = $state<string | null>(null);
+
+  async function loadArchiveStats(): Promise<void> {
+    try {
+      const res = await sendRequest({ type: 'archiveStats' });
+      if (res && res.ok) {
+        archiveStats = {
+          archived: res.archived,
+          deleted: res.deleted,
+          removed: res.removed,
+          thumbCount: res.thumbCount,
+          thumbBytes: res.thumbBytes,
+        };
+        archiveScanning = res.scanning;
+        archiveLastScan = res.lastScan;
+      }
+    } catch (err) {
+      console.error('Failed to load archive stats:', err);
+    }
+  }
+
+  function formatArchiveError(result: Extract<ArchiveScanResult, { ok: false }>): string {
+    if (result.error === 'noUserId') {
+      return app.tr('settings.archive.error.noUserId');
+    }
+    if (result.error === 'busy') {
+      return app.tr('settings.archive.error.busy');
+    }
+    return app.formatError(result);
+  }
+
+  function formatScanCounts(counts: ArchiveScanCounts): string {
+    const parts: string[] = [
+      app.tr('settings.archive.resultSaved', { count: counts.saved }),
+      app.tr('settings.archive.resultUpdated', { count: counts.updated }),
+    ];
+    if (counts.newlyDeleted > 0) {
+      parts.push(
+        app.tr('settings.archive.resultNewlyDeleted', {
+          count: counts.newlyDeleted,
+        }),
+      );
+    }
+    if (counts.deletedBeforeArchived > 0) {
+      parts.push(
+        app.tr('settings.archive.resultDeletedBefore', {
+          count: counts.deletedBeforeArchived,
+        }),
+      );
+    }
+    if (counts.removed > 0) {
+      parts.push(
+        app.tr('settings.archive.resultRemoved', { count: counts.removed }),
+      );
+    }
+    if (counts.thumbsSaved > 0) {
+      parts.push(
+        app.tr('settings.archive.resultThumbsSaved', {
+          count: counts.thumbsSaved,
+        }),
+      );
+    }
+    if (counts.thumbsFailed > 0) {
+      parts.push(
+        app.tr('settings.archive.resultThumbsFailed', {
+          count: counts.thumbsFailed,
+        }),
+      );
+    }
+    return parts.join(app.tr('list.separator'));
+  }
+
+  function handleArchiveScanDone(result: ArchiveScanResult): void {
+    archiveScanning = false;
+    archiveProgress = null;
+    if (!result.ok) {
+      if (result.error === 'busy') {
+        archiveScanning = true;
+      }
+      archiveError = formatArchiveError(result);
+      return;
+    }
+    archiveError = null;
+    void loadArchiveStats();
+  }
+
+  async function startArchiveScan(mode: ArchiveScanMode): Promise<void> {
+    if (archiveScanning) return;
+    archiveError = null;
+    archiveScanning = true;
+    archiveProgress = null;
+    try {
+      const res = await sendRequest({ type: 'archiveScan', mode });
+      if (!res) {
+        archiveScanning = false;
+        archiveError = app.tr('error.generic');
+        return;
+      }
+      handleArchiveScanDone(res);
+    } catch (err) {
+      archiveScanning = false;
+      archiveProgress = null;
+      const message = err instanceof Error ? err.message : String(err);
+      archiveError = app.tr('error.genericDetail', { message });
+    }
+  }
+
+  async function cancelArchiveScan(): Promise<void> {
+    try {
+      await sendRequest({ type: 'archiveCancel' });
+    } catch {
+      // Ignore cancel errors
+    }
+  }
+
+  async function deleteArchive(): Promise<void> {
+    const ok = await app.confirm({
+      title: app.tr('settings.archive.confirmDeleteTitle'),
+      body: app.tr('settings.archive.confirmDeleteBody'),
+      confirmLabel: app.tr('dialog.delete'),
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await app.runRequest({ type: 'archiveClear' });
+    if (res) {
+      archiveLastScan = null;
+      archiveError = null;
+      app.pushToast(app.tr('settings.archive.deleted'));
+      void loadArchiveStats();
+    }
+  }
+
+  $effect(() => {
+    if (!app.settings.keepPixivBookmarks) return;
+    void app.pixivBookmarks;
+    void app.archiveThumbKeys;
+    void loadArchiveStats();
+  });
+
+  $effect(() => {
+    if (!app.settings.keepPixivBookmarks) return;
+
+    const onMessage = (msg: unknown) => {
+      if (!msg || typeof msg !== 'object') return;
+      const rec = msg as Record<string, unknown>;
+      if (rec.type === 'archiveProgress') {
+        const phase = rec.phase === 'thumbs' ? 'thumbs' : 'list';
+        const done = typeof rec.done === 'number' ? rec.done : 0;
+        const total = typeof rec.total === 'number' ? rec.total : 0;
+        archiveScanning = true;
+        archiveProgress = { phase, done, total };
+        archiveError = null;
+      } else if (rec.type === 'archiveScanDone' && rec.result) {
+        handleArchiveScanDone(rec.result as ArchiveScanResult);
+      }
+    };
+
+    const onStorageChange = (
+      changes: Record<string, { newValue?: unknown }>,
+      areaName: string,
+    ) => {
+      if (areaName !== 'local') return;
+      if (!(BOOKMARK_ARCHIVE_LAST_SCAN_KEY in changes)) return;
+      const next = changes[BOOKMARK_ARCHIVE_LAST_SCAN_KEY]?.newValue;
+      archiveLastScan = parseArchiveLastScan(next);
+    };
+
+    browser.runtime.onMessage.addListener(onMessage);
+    browser.storage.onChanged.addListener(onStorageChange);
+    return () => {
+      browser.runtime.onMessage.removeListener(onMessage);
+      browser.storage.onChanged.removeListener(onStorageChange);
+    };
+  });
 
   const publishError = $derived(
     (syncStatus as SyncStatus & { publishError?: string }).publishError ?? null,
@@ -734,6 +932,140 @@
             />
           </label>
         </div>
+      </section>
+
+      <!-- Pixiv bookmarks archive -->
+      <section class="card-section">
+        <h3 class="card-title">{app.tr('settings.section.bookmarkArchive')}</h3>
+        <label class="row toggle-row">
+          <div class="row-info">
+            <span>{app.tr('settings.archive.keep')}</span>
+            <span class="hint">{app.tr('settings.archive.keepHint')}</span>
+          </div>
+          <input
+            type="checkbox"
+            class="switch"
+            checked={app.settings.keepPixivBookmarks}
+            onchange={(ev) =>
+              void app.updateSettings({
+                keepPixivBookmarks: (ev.currentTarget as HTMLInputElement)
+                  .checked,
+              })}
+          />
+        </label>
+
+        {#if app.settings.keepPixivBookmarks}
+          <div class="usage-info">
+            <div>
+              {app.tr('settings.archive.counts', {
+                archived: archiveStats.archived,
+                deleted: archiveStats.deleted,
+                removed: archiveStats.removed,
+              })}
+            </div>
+            <div class="hint">
+              {app.tr('settings.archive.thumbStorage', {
+                count: archiveStats.thumbCount,
+                size: formatBytes(archiveStats.thumbBytes),
+              })}
+            </div>
+          </div>
+
+          <div class="cloud-meta">
+            {#if archiveScanning}
+              <div class="cloud-status hint">
+                <span class="spinner" aria-hidden="true"></span>
+                <span>
+                  {#if archiveProgress?.phase === 'thumbs'}
+                    {app.tr('settings.archive.progressThumbs', {
+                      done: archiveProgress.done,
+                      total: archiveProgress.total,
+                    })}
+                  {:else if archiveProgress?.phase === 'list'}
+                    {app.tr('settings.archive.progressList', {
+                      done: archiveProgress.done,
+                      total: archiveProgress.total,
+                    })}
+                  {:else}
+                    {app.tr('settings.archive.scanning')}
+                  {/if}
+                </span>
+              </div>
+            {:else if archiveLastScan}
+              {@const modeLabel = app.tr(
+                archiveLastScan.mode === 'quick'
+                  ? 'settings.archive.quickScan'
+                  : 'settings.archive.fullScan',
+              )}
+              <div class="cloud-status hint">
+                {app.tr(
+                  !archiveLastScan.complete
+                    ? 'settings.archive.lastScanIncomplete'
+                    : 'settings.archive.lastScan',
+                  {
+                    mode: modeLabel,
+                    time: formatDate(archiveLastScan.at, app.activeLang),
+                  },
+                )}
+              </div>
+              <div class="hint">{formatScanCounts(archiveLastScan.counts)}</div>
+            {:else}
+              <div class="cloud-status hint">
+                {app.tr('settings.archive.neverScanned')}
+              </div>
+            {/if}
+
+            {#if archiveError}
+              <div class="cloud-status cloud-status-error">
+                <span>{archiveError}</span>
+              </div>
+            {/if}
+          </div>
+
+          <div class="btn-row">
+            <button
+              type="button"
+              class="btn btn-sm"
+              title={app.tr('settings.archive.fullScanTooltip')}
+              disabled={archiveScanning}
+              onclick={() => void startArchiveScan('full')}
+            >
+              {app.tr('settings.archive.fullScan')}
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-sm"
+              title={app.tr('settings.archive.quickScanTooltip')}
+              disabled={archiveScanning}
+              onclick={() => void startArchiveScan('quick')}
+            >
+              {app.tr('settings.archive.quickScan')}
+            </button>
+
+            {#if archiveScanning}
+              <button
+                type="button"
+                class="btn btn-sm"
+                onclick={() => void cancelArchiveScan()}
+              >
+                {app.tr('settings.archive.cancel')}
+              </button>
+            {/if}
+
+            <button
+              type="button"
+              class="btn btn-sm btn-danger-soft"
+              disabled={archiveScanning ||
+                (archiveStats.archived === 0 &&
+                  archiveStats.thumbCount === 0 &&
+                  !archiveLastScan)}
+              onclick={() => void deleteArchive()}
+            >
+              {app.tr('settings.archive.deleteArchive')}
+            </button>
+          </div>
+        {/if}
       </section>
 
       <!-- Backup -->

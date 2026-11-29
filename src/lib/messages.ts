@@ -1,11 +1,17 @@
 // Message API between content scripts / extension pages and the background worker.
 // The background worker is the only writer to the database (docs/SPEC.md section 4).
 
+import type {
+  ArchiveLastScan,
+  ArchiveScanMode,
+  ArchiveScanPhase,
+  ArchiveScanResult,
+} from './bookmarkArchive';
 import type { SyncChoice, SyncResult } from './cloud/sync';
 import type { PartKind, Publication } from './cloud/types';
 import type { WorkPageInfo } from './pixiv/api';
 import type { UgoiraMeta } from './pixiv/ugoira';
-import type { Category, Folder, Item } from './types';
+import type { Category, Folder, Item, PixivBookmark } from './types';
 
 /** `error` is a stable code; `message` is optional free text (e.g. from Pixiv). */
 export type ErrorResult = { ok: false; error: string; message?: string };
@@ -354,6 +360,69 @@ export type AddFromSubscriptionsResult =
   | { ok: true; added: number; existing: number }
   | ErrorResult;
 
+// ---- Pixiv bookmark archive (SPEC 14) -----------------------------------
+
+export interface ArchiveScanRequest {
+  type: 'archiveScan';
+  mode?: ArchiveScanMode;
+}
+
+export interface ArchiveCancelRequest {
+  type: 'archiveCancel';
+}
+
+export interface ArchiveStatsRequest {
+  type: 'archiveStats';
+}
+
+export type ArchiveStatsResult =
+  | {
+      ok: true;
+      archived: number;
+      deleted: number;
+      removed: number;
+      thumbCount: number;
+      thumbBytes: number;
+      scanning: boolean;
+      lastScan: ArchiveLastScan | null;
+    }
+  | ErrorResult;
+
+export interface ArchivedBookmarkWithThumb {
+  record: PixivBookmark;
+  thumbDataUrl?: string;
+}
+
+export interface GetArchivedBookmarksRequest {
+  type: 'getArchivedBookmarks';
+  ids: string[];
+}
+
+export type GetArchivedBookmarksResult =
+  | { ok: true; bookmarks: Record<string, ArchivedBookmarkWithThumb> }
+  | ErrorResult;
+
+export interface ArchiveDeleteRequest {
+  type: 'archiveDelete';
+  ids: string[];
+}
+
+export type ArchiveDeleteResult = { ok: true; removed: number } | ErrorResult;
+
+export interface ArchiveClearRequest {
+  type: 'archiveClear';
+}
+
+export interface AddFromArchiveRequest {
+  type: 'addFromArchive';
+  folderId: string;
+  illustIds: string[];
+}
+
+export type AddFromArchiveResult =
+  | { ok: true; added: number; existing: number }
+  | ErrorResult;
+
 /** All requests the background handles, mapped to their response type. */
 export interface RequestMap {
   stash: { request: StashRequest; response: StashResult };
@@ -424,6 +493,22 @@ export interface RequestMap {
     request: AddFromSubscriptionsRequest;
     response: AddFromSubscriptionsResult;
   };
+  archiveScan: { request: ArchiveScanRequest; response: ArchiveScanResult };
+  archiveCancel: { request: ArchiveCancelRequest; response: OkResult };
+  archiveStats: { request: ArchiveStatsRequest; response: ArchiveStatsResult };
+  getArchivedBookmarks: {
+    request: GetArchivedBookmarksRequest;
+    response: GetArchivedBookmarksResult;
+  };
+  archiveDelete: {
+    request: ArchiveDeleteRequest;
+    response: ArchiveDeleteResult;
+  };
+  archiveClear: { request: ArchiveClearRequest; response: OkResult };
+  addFromArchive: {
+    request: AddFromArchiveRequest;
+    response: AddFromArchiveResult;
+  };
 }
 
 export type RequestType = keyof RequestMap;
@@ -437,6 +522,20 @@ export interface DbChangedMessage {
   foldersChanged?: boolean;
   /** Everything may have changed (library replaced); ignore `keys`. */
   all?: boolean;
+}
+
+/** Broadcast from the background to library pages during a bookmark archive scan. */
+export interface ArchiveProgressMessage {
+  type: 'archiveProgress';
+  phase: ArchiveScanPhase;
+  done: number;
+  total: number;
+}
+
+/** Broadcast from the background to library pages when a bookmark archive scan ends. */
+export interface ArchiveScanDoneMessage {
+  type: 'archiveScanDone';
+  result: ArchiveScanResult;
 }
 
 export function isRequest(msg: unknown): msg is AnyRequest {
@@ -484,6 +583,13 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   unsubscribe: true,
   checkSubscriptions: true,
   addFromSubscriptions: true,
+  archiveScan: true,
+  archiveCancel: true,
+  archiveStats: true,
+  getArchivedBookmarks: true,
+  archiveDelete: true,
+  archiveClear: true,
+  addFromArchive: true,
 };
 
 // ---- Background -> pixiv.net content script ------------------------------

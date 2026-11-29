@@ -320,7 +320,11 @@
       ev.preventDefault();
       if (ev.dataTransfer) {
         ev.dataTransfer.dropEffect =
-          app.view.kind === 'subscription' || !ev.altKey ? 'copy' : 'move';
+          app.view.kind === 'subscription' ||
+          app.view.kind === 'pixivBookmarks' ||
+          !ev.altKey
+            ? 'copy'
+            : 'move';
       }
       itemDropFolderId = folder.id;
       folderDropTarget = null;
@@ -373,6 +377,27 @@
       if (keys.length === 0) return;
 
       const folderName = app.folderDisplayName(targetFolder);
+      if (app.view.kind === 'pixivBookmarks') {
+        const illustIds = keys
+          .map((k) => (k.startsWith('work:') ? k.slice(5) : ''))
+          .filter((id) => id.length > 0);
+        if (illustIds.length === 0) return;
+        const res = await app.runRequest({
+          type: 'addFromArchive',
+          folderId: targetFolder.id,
+          illustIds,
+        });
+        if (res) {
+          app.pushToast(
+            app.tr('sidebar.toastAddedToFolder', {
+              count: res.added + res.existing,
+              folder: folderName,
+            }),
+          );
+        }
+        return;
+      }
+
       const fromSubscriptions =
         app.view.kind === 'subscription' ||
         keys.some((k) => !app.isOwnItem(k));
@@ -1259,6 +1284,21 @@
         {/if}
       {/each}
     {/if}
+
+    {#if app.settings.keepPixivBookmarks}
+      <div class="archive-section">
+        <button
+          type="button"
+          class="nav-item"
+          class:active={!app.settingsOpen && app.view.kind === 'pixivBookmarks'}
+          onclick={() => app.setView({ kind: 'pixivBookmarks' })}
+        >
+          <Icon name="bookmark" class="nav-icon" />
+          <span class="nav-label">{app.tr('sidebar.pixivBookmarks')}</span>
+          <span class="nav-count">{app.pixivBookmarks.length}</span>
+        </button>
+      </div>
+    {/if}
   </nav>
 </aside>
 
@@ -1604,5 +1644,11 @@
   .folder-select:disabled {
     cursor: default;
     opacity: 0.6;
+  }
+
+  .archive-section {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
   }
 </style>

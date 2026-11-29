@@ -98,4 +98,23 @@ describe('createThumbLoader', () => {
 
     loader.dispose();
   });
+
+  it('falls back to pixivBookmarkThumbs for work:* keys missing from thumbs', async () => {
+    await db.pixivBookmarkThumbs.put({
+      illustId: '777',
+      blob: new Blob(['archive-img'], { type: 'image/jpeg' }),
+      mime: 'image/jpeg',
+      savedAt: 10,
+    });
+
+    const loader = createThumbLoader(db, { max: 10 });
+    loader.request(['work:777', 'work:888', 'user:1']);
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(loader.get('work:777')).toBe('blob:test-1');
+    expect(loader.get('work:888')).toBeNull();
+    expect(loader.get('user:1')).toBeNull();
+
+    loader.dispose();
+  });
 });

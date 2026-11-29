@@ -11,6 +11,7 @@ import {
   handleStashWorkAction,
   isStashMenuOpen,
 } from '../../content/actions';
+import { createBookmarkArchiveController } from '../../content/bookmarkArchive';
 import { handleFetchJsonInTab } from '../../content/fetchJson';
 import {
   createMarkersController,
@@ -152,6 +153,15 @@ export default defineContentScript({
       onRadial: handleAuthorButtonRadial,
       holdMs,
     });
+    const bookmarkArchive = createBookmarkArchiveController({
+      getArchivedBookmarks: async (ids) => {
+        const res = await sendRequest({
+          type: 'getArchivedBookmarks',
+          ids,
+        });
+        return res.ok ? res.bookmarks : {};
+      },
+    });
     const hoverTracker = createHoverTracker();
 
     const applySettings = (next: Settings) => {
@@ -168,6 +178,7 @@ export default defineContentScript({
       thumbButton.refresh();
       authorButton.setEnabled(next.showAuthorStashButton);
       authorButton.refresh();
+      bookmarkArchive.setEnabled(next.keepPixivBookmarks);
     };
 
     applySettings(settings);

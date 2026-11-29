@@ -10,6 +10,8 @@ import {
   type Folder,
   type FolderItem,
   type Item,
+  type PixivBookmark,
+  type PixivBookmarkThumb,
   type Thumb,
 } from './types';
 
@@ -22,6 +24,8 @@ export class PixStashDB extends Dexie {
   syncState!: Table<SyncStateRecord, string>;
   publications!: Table<Publication, string>;
   subscriptions!: Table<Subscription, string>;
+  pixivBookmarks!: Table<PixivBookmark, string>;
+  pixivBookmarkThumbs!: Table<PixivBookmarkThumb, string>;
 
   constructor(name = 'PixStashDB') {
     super(name);
@@ -42,6 +46,10 @@ export class PixStashDB extends Dexie {
     this.version(4).stores({
       publications: 'id, sourceId',
       subscriptions: 'id, order',
+    });
+    this.version(5).stores({
+      pixivBookmarks: 'illustId, bookmarkId, snapshot.userId, lastSeenAt',
+      pixivBookmarkThumbs: 'illustId',
     });
 
     this.on('populate', () => {
