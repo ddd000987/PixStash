@@ -208,6 +208,22 @@ describe('fetchWorkSnapshot', () => {
 });
 
 describe('mapUserBody', () => {
+  it('includes the profile background url when present', () => {
+    expect(
+      mapUserBody(
+        {
+          name: 'ArtistC',
+          image: 'a.jpg',
+          background: { url: 'https://i.pximg.net/background/bg.png' },
+        },
+        1,
+      ).backgroundUrl,
+    ).toBe('https://i.pximg.net/background/bg.png');
+    expect(
+      'backgroundUrl' in mapUserBody({ name: 'D', background: null }, 1),
+    ).toBe(false);
+  });
+
   it('prefers imageBig and includes non-empty comment', () => {
     expect(
       mapUserBody(
@@ -272,7 +288,7 @@ describe('fetchUserSnapshot', () => {
     };
 
     const snap = await fetchUserSnapshot('42', fakeFetch);
-    expect(calledUrl).toBe('https://www.pixiv.net/ajax/user/42');
+    expect(calledUrl).toBe('https://www.pixiv.net/ajax/user/42?full=1');
     expect(snap.name).toBe('U1');
     expect(snap.avatarUrl).toBe('b.jpg');
   });

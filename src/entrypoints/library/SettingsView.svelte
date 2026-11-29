@@ -837,6 +837,27 @@
 
           <div class="row">
             <div class="txt">
+              <label for="setting-author-preview-hover">
+                {app.tr('settings.authorPreviewOnHover')}
+              </label>
+            </div>
+            <input
+              id="setting-author-preview-hover"
+              type="checkbox"
+              role="switch"
+              class="switch"
+              aria-label={app.tr('settings.authorPreviewOnHover')}
+              checked={app.settings.authorPreviewOnHover}
+              onchange={(ev) =>
+                void app.updateSettings({
+                  authorPreviewOnHover: (ev.currentTarget as HTMLInputElement)
+                    .checked,
+                })}
+            />
+          </div>
+
+          <div class="row">
+            <div class="txt">
               <label for="setting-card-action">
                 {app.tr('settings.showCardActionButton')}
               </label>

@@ -137,4 +137,34 @@ describe('createRequestQueue', () => {
     await p2;
     expect(starts).toEqual([0, 5000]);
   });
+
+  it("runNow starts at once, ignoring the gap and queued tasks, but waits out a pause", async () => {
+    const queue = createRequestQueue(() => 1000);
+    const t0 = Date.now();
+    const starts: Array<{ id: string; at: number }> = [];
+
+    void queue.run(async () => {
+      starts.push({ id: "q1", at: Date.now() - t0 });
+    });
+    void queue.run(async () => {
+      starts.push({ id: "q2", at: Date.now() - t0 });
+    });
+    const now = queue.runNow(async () => {
+      starts.push({ id: "now", at: Date.now() - t0 });
+      return "fast";
+    });
+    await expect(now).resolves.toBe("fast");
+    expect(starts.find((s) => s.id === "now")?.at).toBe(0);
+
+    queue.pauseUntil(Date.now() + 5000);
+    let pausedStarted = false;
+    const paused = queue.runNow(async () => {
+      pausedStarted = true;
+    });
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(pausedStarted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1500);
+    await paused;
+    expect(pausedStarted).toBe(true);
+  });
 });

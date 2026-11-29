@@ -508,6 +508,28 @@ export type GetAuthorWorksResult =
   | { ok: true; works: Record<string, WorkSnapshot> }
   | ErrorResult;
 
+/** Author card (SPEC 7): the profile only (`/ajax/user/{id}?full=1`). Runs at
+ *  once, outside the request gap, like `getAuthorCardWorks`. */
+export interface GetAuthorCardProfileRequest {
+  type: 'getAuthorCardProfile';
+  userId: string;
+}
+
+export type GetAuthorCardProfileResult =
+  | { ok: true; user: UserSnapshot }
+  | ErrorResult;
+
+/** Author card: the newest works with thumbnails (`profile/top`), newest first. */
+export interface GetAuthorCardWorksRequest {
+  type: 'getAuthorCardWorks';
+  userId: string;
+  limit: number;
+}
+
+export type GetAuthorCardWorksResult =
+  | { ok: true; works: { id: string; snapshot: WorkSnapshot }[] }
+  | ErrorResult;
+
 /** Add users or works shown in the author view to an own folder. Items
  *  already in the own library just get the membership. Errors:
  *  'unknownFolder', 'tooMany'. */
@@ -617,6 +639,14 @@ export interface RequestMap {
     request: GetAuthorWorksRequest;
     response: GetAuthorWorksResult;
   };
+  getAuthorCardProfile: {
+    request: GetAuthorCardProfileRequest;
+    response: GetAuthorCardProfileResult;
+  };
+  getAuthorCardWorks: {
+    request: GetAuthorCardWorksRequest;
+    response: GetAuthorCardWorksResult;
+  };
   addItems: { request: AddItemsRequest; response: AddItemsResult };
 }
 
@@ -702,6 +732,8 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   addFromArchive: true,
   getAuthorProfile: true,
   getAuthorWorks: true,
+  getAuthorCardProfile: true,
+  getAuthorCardWorks: true,
   addItems: true,
   restoreItems: true,
 };

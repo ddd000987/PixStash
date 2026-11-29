@@ -46,6 +46,43 @@ function idsOf(value: unknown): string[] {
     .sort(compareIdDesc);
 }
 
+/** One request for the newest works with thumbnails (used by the author card). */
+export function userProfileTopUrl(userId: string): string {
+  return `https://www.pixiv.net/ajax/user/${encodeURIComponent(userId)}/profile/top?lang=en`;
+}
+
+/**
+ * Maps the body of `/ajax/user/{id}/profile/top`: `illusts` and `manga` are
+ * maps of id → work (same shape as bookmark list works; `[]` when empty).
+ * Returns the newest `limit` unmasked works of both, newest first by id.
+ */
+export function parseUserProfileTop(
+  body: unknown,
+  limit: number,
+  now = Date.now(),
+): { id: string; snapshot: WorkSnapshot }[] {
+  if (!body || typeof body !== 'object') {
+    throw new Error('Invalid Pixiv profile response');
+  }
+  const rec = body as { illusts?: unknown; manga?: unknown };
+  const byId = new Map<string, WorkSnapshot>();
+  for (const group of [rec.illusts, rec.manga]) {
+    if (!group || typeof group !== 'object' || Array.isArray(group)) continue;
+    for (const [key, raw] of Object.entries(group as Record<string, unknown>)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const work = raw as PixivBookmarkWorkRaw;
+      const id =
+        work.id !== undefined && work.id !== null ? String(work.id) : key;
+      if (!/^\d+$/.test(id) || work.isMasked === true || byId.has(id)) continue;
+      byId.set(id, parseBookmarkWorkSnapshot(work, now));
+    }
+  }
+  return [...byId.keys()]
+    .sort(compareIdDesc)
+    .slice(0, Math.max(0, limit))
+    .map((id) => ({ id, snapshot: byId.get(id)! }));
+}
+
 /** Maps the body of `/ajax/user/{id}/profile/all`. */
 export function parseUserProfileAll(body: unknown): AuthorWorkIds {
   if (!body || typeof body !== 'object') {

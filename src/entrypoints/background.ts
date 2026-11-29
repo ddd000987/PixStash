@@ -57,6 +57,7 @@ import {
 import { addItemsToFolder } from '../lib/authorWorks';
 import {
   mapUserBody,
+  userProfileUrl,
   parseWorkPages,
   workPagesUrl,
   type PixivUserBody,
@@ -66,8 +67,10 @@ import { parseUgoiraMeta, ugoiraMetaUrl } from '../lib/pixiv/ugoira';
 import {
   AUTHOR_WORKS_MAX_IDS,
   parseUserProfileAll,
+  parseUserProfileTop,
   parseUserWorks,
   userProfileAllUrl,
+  userProfileTopUrl,
   userWorksUrl,
 } from '../lib/pixiv/userWorks';
 import { refreshItem, refreshItems } from '../lib/refresh';
@@ -909,7 +912,7 @@ export default defineBackground(() => {
           await settingsReady;
           try {
             const userBody = await requestQueue.run(() =>
-              getJson(`https://www.pixiv.net/ajax/user/${msg.userId}`),
+              getJson(userProfileUrl(msg.userId)),
             );
             const allBody = await requestQueue.run(() =>
               getJson(userProfileAllUrl(msg.userId)),
@@ -941,6 +944,37 @@ export default defineBackground(() => {
               getJson(userWorksUrl(msg.userId, ids)),
             );
             return { ok: true, works: parseUserWorks(body) };
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: 'fetchFailed', message };
+          }
+        }
+        case 'getAuthorCardProfile': {
+          if (!/^\d+$/.test(msg.userId)) {
+            return { ok: false, error: 'fetchFailed', message: 'Invalid user id' };
+          }
+          await settingsReady;
+          try {
+            const body = await requestQueue.runNow(() =>
+              getJson(userProfileUrl(msg.userId)),
+            );
+            return { ok: true, user: mapUserBody(body as PixivUserBody) };
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: 'fetchFailed', message };
+          }
+        }
+        case 'getAuthorCardWorks': {
+          if (!/^\d+$/.test(msg.userId)) {
+            return { ok: false, error: 'fetchFailed', message: 'Invalid user id' };
+          }
+          const limit = Math.min(12, Math.max(1, Math.floor(Number(msg.limit) || 0)));
+          await settingsReady;
+          try {
+            const body = await requestQueue.runNow(() =>
+              getJson(userProfileTopUrl(msg.userId)),
+            );
+            return { ok: true, works: parseUserProfileTop(body, limit) };
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             return { ok: false, error: 'fetchFailed', message };

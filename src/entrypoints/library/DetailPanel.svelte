@@ -37,6 +37,7 @@
   let folderSearch = $state('');
   let folderSearchInput = $state<HTMLInputElement | null>(null);
   let hoverRating = $state<Rating | null>(null);
+  let hoveredAuthorEl: HTMLElement | null = null;
 
   const currentKey = $derived(item.key);
   const serverNote = $derived(item.note ?? '');
@@ -121,6 +122,10 @@
     if (savedIndicatorTimer) {
       clearTimeout(savedIndicatorTimer);
       savedIndicatorTimer = null;
+    }
+    if (hoveredAuthorEl) {
+      app.authorCard.hoverEnd(hoveredAuthorEl);
+      hoveredAuthorEl = null;
     }
   });
 
@@ -588,6 +593,21 @@
               href={pixivAuthorUrl(item.snapshot.userId)}
               target="_blank"
               rel="noopener noreferrer"
+              onmouseenter={(ev) => {
+                const el = ev.currentTarget as HTMLElement;
+                hoveredAuthorEl = el;
+                app.authorCard.hoverStart(
+                  el,
+                  item.snapshot.userId,
+                  item.snapshot.userName,
+                  ev.buttons,
+                );
+              }}
+              onmouseleave={(ev) => {
+                const el = ev.currentTarget as HTMLElement;
+                if (hoveredAuthorEl === el) hoveredAuthorEl = null;
+                app.authorCard.hoverEnd(el);
+              }}
             >
               {#if authorAvatarSrc}
                 <img class="av" src={authorAvatarSrc} alt="" />

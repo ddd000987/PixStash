@@ -74,6 +74,7 @@ import {
   type UserSnapshot,
   type WorkItem,
 } from '../../lib/types';
+import { AuthorCardState } from './authorCardState.svelte';
 import { PreviewState } from './preview.svelte';
 
 export interface AuthorProfile extends AuthorWorkIds {
@@ -249,6 +250,7 @@ export class LibraryState {
   thumbVersion = $state<number>(0);
   readonly thumbLoader = createThumbLoader(db, { max: 800 });
   readonly preview = new PreviewState(this);
+  readonly authorCard = new AuthorCardState(this);
 
   private nextToastId = 1;
   private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -709,6 +711,7 @@ export class LibraryState {
       () => {
         alive = false;
         this.preview.dispose();
+        this.authorCard.dispose();
         this.thumbLoader.dispose();
         for (const timer of this.toastTimers.values()) {
           clearTimeout(timer);

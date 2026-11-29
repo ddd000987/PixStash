@@ -27,7 +27,7 @@ Group folders into categories, and put a work in as many folders as you like. Pr
 
 ### A library that is pleasant to browse
 
-Click the PixStash toolbar icon, or the library button on Pixiv, to open the library. Rate users, works and images from 1 to 5 stars; filter by rating, type, tag, author, AI or R-18; search and sort. Hover a card for a large preview, drag items into folders, add notes, play ugoira, and blur R-18 with one click. Thumbnails are cached locally, so the library loads fast and works offline.
+Click the PixStash toolbar icon, or the library button on Pixiv, to open the library. Rate users, works and images from 1 to 5 stars; filter by rating, type, tag, author, AI or R-18; search and sort. Hover a card for a large preview, hover an author name for an author card with their newest works, drag items into folders, add notes, play ugoira, and blur R-18 with one click. Thumbnails are cached locally, so the library loads fast and works offline.
 
 ![Filters and detail panel](assets/screenshots/detail.png)
 

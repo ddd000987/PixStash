@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import type { Rect } from '../../lib/library/grid';
   import { itemKind } from '../../lib/library/query';
   import { attachPressGesture } from '../../lib/radial/pressGesture';
@@ -77,6 +78,14 @@
 
   let thumbEl = $state<HTMLDivElement | null>(null);
   let actionBtnEl = $state<HTMLButtonElement | null>(null);
+  let hoveredAuthorEl: HTMLElement | null = null;
+
+  onDestroy(() => {
+    if (hoveredAuthorEl) {
+      app.authorCard.hoverEnd(hoveredAuthorEl);
+      hoveredAuthorEl = null;
+    }
+  });
   let actionBtnHovered = false;
 
   $effect(() => {
@@ -145,6 +154,21 @@
       app.preview.leave(el);
     };
   });
+  // A stashed author: only the round avatar (not the whole box) opens the author card.
+  function onAvatarEnter(ev: MouseEvent) {
+    if (item.type !== 'user' || !item.pixivId) return;
+    const el = ev.currentTarget as HTMLElement;
+    hoveredAuthorEl = el;
+    app.authorCard.hoverStart(el, item.pixivId, title, ev.buttons);
+  }
+
+  function onAvatarLeave(ev: MouseEvent) {
+    if (item.type !== 'user') return;
+    const el = ev.currentTarget as HTMLElement;
+    if (hoveredAuthorEl === el) hoveredAuthorEl = null;
+    app.authorCard.hoverEnd(el);
+  }
+
 
   function onThumbEnter(ev: MouseEvent) {
     if (item.type === 'user') return;
@@ -190,9 +214,23 @@
     if (ev.button !== 0) return;
     ev.preventDefault();
     if (ev.shiftKey || ev.ctrlKey || ev.metaKey || app.selectMode) return;
+    app.authorCard.hide();
     ev.stopPropagation();
     app.openAuthor(authorId);
   }
+  function onAuthorEnter(ev: MouseEvent) {
+    if (isUser || !authorId) return;
+    const el = ev.currentTarget as HTMLElement;
+    hoveredAuthorEl = el;
+    app.authorCard.hoverStart(el, authorId, author, ev.buttons);
+  }
+
+  function onAuthorLeave(ev: MouseEvent) {
+    const el = ev.currentTarget as HTMLElement;
+    if (hoveredAuthorEl === el) hoveredAuthorEl = null;
+    app.authorCard.hoverEnd(el);
+  }
+
 
   function onDblClick(ev: MouseEvent) {
     ev.preventDefault();
@@ -263,10 +301,18 @@
         src={thumbSrc}
         alt={title}
         decoding="async"
+        onmouseenter={isUser ? onAvatarEnter : undefined}
+        onmouseleave={isUser ? onAvatarLeave : undefined}
         draggable="false"
       />
     {:else}
-      <div class="art-placeholder" class:avatar={isUser}></div>
+      <div
+        class="art-placeholder"
+        class:avatar={isUser}
+        role="presentation"
+        onmouseenter={isUser ? onAvatarEnter : undefined}
+        onmouseleave={isUser ? onAvatarLeave : undefined}
+      ></div>
     {/if}
 
     <button
@@ -333,9 +379,20 @@
       <div class="cap-over" class:with-action={showActionButton}>
         <div class="cap-title">{title}</div>
         <div class="cap-sub">
-          <span class="cap-author">
-            {isUser ? app.tr('type.user') : author}
-          </span>
+          {#if !isUser && author && authorId}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <span
+              class="cap-author cap-author-trigger"
+              onmouseenter={onAuthorEnter}
+              onmouseleave={onAuthorLeave}
+            >
+              {author}
+            </span>
+          {:else}
+            <span class="cap-author">
+              {isUser ? app.tr('type.user') : author}
+            </span>
+          {/if}
           {#if starsText}
             <span class="stars-mini" aria-label={app.tr(`rating.n${rating}`)}>
               {starsText}
@@ -390,6 +447,8 @@
             class="art-author author-name"
             title={app.tr('author.browseName', { name: author })}
             onclick={onAuthorClick}
+            onmouseenter={onAuthorEnter}
+            onmouseleave={onAuthorLeave}
             ondblclick={(ev) => {
               ev.preventDefault();
               ev.stopPropagation();
@@ -680,6 +739,16 @@
   }
 
   /* Incomplete metadata dot */
+  .card:hover .cap-author-trigger,
+  .card:focus-visible .cap-author-trigger,
+  .card:focus-within .cap-author-trigger {
+    pointer-events: auto;
+  }
+
+  .cap-author-trigger:hover {
+    text-decoration: underline;
+  }
+
   .refresh-dot {
     position: absolute;
     z-index: 2;

@@ -88,3 +88,28 @@ describe('showCardActionButton setting', () => {
     expect(invalid.showCardActionButton).toBe(true);
   });
 });
+
+describe('authorPreviewOnHover setting', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+  });
+
+  it('defaults to true and sanitizes non-boolean values', async () => {
+    expect(DEFAULT_SETTINGS.authorPreviewOnHover).toBe(true);
+    expect((await getSettings()).authorPreviewOnHover).toBe(true);
+
+    await fakeBrowser.storage.local.set({
+      settings: { authorPreviewOnHover: 'no' },
+    });
+    expect((await getSettings()).authorPreviewOnHover).toBe(true);
+
+    const saved = await setSettings({ authorPreviewOnHover: false });
+    expect(saved.authorPreviewOnHover).toBe(false);
+    expect((await getSettings()).authorPreviewOnHover).toBe(false);
+
+    const invalid = await setSettings({
+      authorPreviewOnHover: 'yes' as unknown as boolean,
+    });
+    expect(invalid.authorPreviewOnHover).toBe(false);
+  });
+});

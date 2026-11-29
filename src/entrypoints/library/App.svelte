@@ -4,6 +4,7 @@
   import { isPickerOpen } from '../../lib/radial/picker';
   import { isRadialMenuOpen } from '../../lib/radial/radialMenu';
   import { setOverlayTheme } from '../../lib/radial/theme';
+  import AuthorCard from './AuthorCard.svelte';
   import DetailPanel from './DetailPanel.svelte';
   import Dialog from './Dialog.svelte';
   import ExportDialog from './ExportDialog.svelte';
@@ -144,6 +145,7 @@
 <SubscribeDialog {app} />
 <Toasts {app} />
 <HoverPreview {app} />
+<AuthorCard {app} />
 
 <style>
   .shell {

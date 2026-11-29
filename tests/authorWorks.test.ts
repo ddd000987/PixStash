@@ -9,6 +9,7 @@ import {
   authorTabIds,
   pagerItems,
   parseUserProfileAll,
+  parseUserProfileTop,
   parseUserWorks,
   userWorksUrl,
 } from '../src/lib/pixiv/userWorks';
@@ -204,5 +205,43 @@ describe('addItemsToFolder', () => {
       ok: false,
       error: 'tooMany',
     });
+  });
+});
+
+describe("parseUserProfileTop", () => {
+  const work = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    title: "W" + id,
+    userId: "10",
+    userName: "A",
+    url: "https://i.pximg.net/c/250x250_80_a2/" + id + ".jpg",
+    tags: [],
+    illustType: 0,
+    xRestrict: 0,
+    aiType: 1,
+    pageCount: 1,
+    width: 100,
+    height: 100,
+    isMasked: false,
+    createDate: "2026-01-01T00:00:00+09:00",
+    ...extra,
+  });
+
+  it("merges illusts and manga, skips masked works, newest first, up to limit", () => {
+    const works = parseUserProfileTop(
+      {
+        illusts: { "100": work("100"), "1000": work("1000"), "300": work("300", { isMasked: true }) },
+        manga: { "200": work("200"), "999": work("999") },
+      },
+      3,
+      1,
+    );
+    expect(works.map((w) => w.id)).toEqual(["1000", "999", "200"]);
+    expect(works[0]?.snapshot.thumbUrl).toBe("https://i.pximg.net/c/250x250_80_a2/1000.jpg");
+  });
+
+  it("accepts [] for empty groups and rejects a bad body", () => {
+    expect(parseUserProfileTop({ illusts: [], manga: [] }, 3)).toEqual([]);
+    expect(() => parseUserProfileTop(null, 3)).toThrow();
   });
 });

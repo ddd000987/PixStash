@@ -37,6 +37,8 @@ export interface UserSnapshot {
   name: string;
   avatarUrl: string;
   comment?: string;
+  /** Profile header image (`background.url`); absent when the author has none. */
+  backgroundUrl?: string;
   fetchedAt: number;
 }
 

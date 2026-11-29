@@ -244,7 +244,7 @@ describe('refreshItem', () => {
     await stashItem(db, makePartialUser('900'), [UNSORTED_FOLDER_ID], 2000);
 
     const fetchFn = vi.fn<typeof fetch>(async (input) => {
-      expect(String(input)).toBe('https://www.pixiv.net/ajax/user/900');
+      expect(String(input)).toBe('https://www.pixiv.net/ajax/user/900?full=1');
       return jsonResponse({
         error: false,
         message: '',

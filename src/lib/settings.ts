@@ -30,6 +30,7 @@ export interface Settings {
   radialFolderAction: RadialFolderAction;
   blurR18: boolean;
   previewOnHover: boolean;
+  authorPreviewOnHover: boolean;
   showCardActionButton: boolean;
   autoSync: boolean;
   /** Include subscription items in All, Users, Works, Images and search (13.6). */
@@ -75,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
   radialFolderAction: 'copy',
   blurR18: false,
   previewOnHover: true,
+  authorPreviewOnHover: true,
   showCardActionButton: false,
   autoSync: false,
   showSubscriptionsInAll: false,
@@ -204,6 +206,10 @@ function mergeSettings(raw: unknown): Settings {
     {
       ...DEFAULT_SETTINGS,
       ...obj,
+      authorPreviewOnHover:
+        typeof obj.authorPreviewOnHover === 'boolean'
+          ? obj.authorPreviewOnHover
+          : DEFAULT_SETTINGS.authorPreviewOnHover,
       showCardActionButton:
         typeof obj.showCardActionButton === 'boolean'
           ? obj.showCardActionButton
@@ -228,6 +234,10 @@ export async function setSettings(patch: SettingsPatch): Promise<Settings> {
     {
       ...current,
       ...patch,
+      authorPreviewOnHover:
+        typeof patch.authorPreviewOnHover === 'boolean'
+          ? patch.authorPreviewOnHover
+          : current.authorPreviewOnHover,
       showCardActionButton:
         typeof patch.showCardActionButton === 'boolean'
           ? patch.showCardActionButton

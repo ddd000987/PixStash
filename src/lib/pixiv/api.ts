@@ -144,6 +144,12 @@ export interface PixivUserBody {
   image?: string | null;
   imageBig?: string | null;
   comment?: string | null;
+  background?: { url?: string | null } | null;
+}
+
+/** Profile endpoint. `full=1` is needed for `comment`; `background` comes either way. */
+export function userProfileUrl(userId: string): string {
+  return `https://www.pixiv.net/ajax/user/${encodeURIComponent(userId)}?full=1`;
 }
 
 export function mapUserBody(
@@ -151,10 +157,12 @@ export function mapUserBody(
   now = Date.now(),
 ): UserSnapshot {
   const comment = body.comment ?? '';
+  const backgroundUrl = body.background?.url ?? '';
   return {
     name: body.name ?? '',
     avatarUrl: body.imageBig || body.image || '',
     ...(comment ? { comment } : {}),
+    ...(backgroundUrl ? { backgroundUrl } : {}),
     fetchedAt: now,
   };
 }
@@ -171,7 +179,7 @@ export async function fetchUserSnapshot(
   userId: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<UserSnapshot> {
-  const url = `https://www.pixiv.net/ajax/user/${encodeURIComponent(userId)}`;
+  const url = userProfileUrl(userId);
   const res = await fetchFn(url, { credentials: 'include' });
 
   let data: PixivAjaxResponse<PixivUserBody> | null = null;
