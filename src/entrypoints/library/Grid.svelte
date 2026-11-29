@@ -105,9 +105,11 @@
     }
   });
 
-  // Reset scroll to top when view changes
+  // Reset scroll to top when view (or author page / tab) changes
   $effect(() => {
     void app.view;
+    void app.authorPage;
+    void app.authorTab;
     if (scrollerEl) {
       scrollerEl.scrollTop = 0;
       scrollTop = 0;
@@ -272,12 +274,28 @@
   onpointerup={onPointerUp}
   onpointercancel={onPointerUp}
 >
-  {#if app.view.kind === 'pixivBookmarks' && app.pixivBookmarks.length === 0}
+  {#if app.view.kind === 'author' && app.filteredItems.length === 0}
+    <div class="empty-state">
+      {#if app.authorError}
+        <Icon name="alert" size={48} class="empty-icon" />
+        <p>{app.authorError}</p>
+        <button type="button" class="btn btn-sm" onclick={() => void app.loadAuthor()}>
+          {app.tr('author.retry')}
+        </button>
+      {:else if app.authorLoading}
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{app.tr('author.loading')}</p>
+      {:else}
+        <Icon name="image" size={48} class="empty-icon" />
+        <p>{app.tr('author.empty')}</p>
+      {/if}
+    </div>
+  {:else if app.view.kind === 'pixivBookmarks' && app.pixivBookmarks.length === 0}
     <div class="empty-state">
       <Icon name="bookmark" size={48} class="empty-icon" />
       <p>{app.tr('archive.empty')}</p>
     </div>
-  {:else if app.allVisibleItems.length === 0 && app.view.kind !== 'subscription' && app.view.kind !== 'pixivBookmarks'}
+  {:else if app.allVisibleItems.length === 0 && app.view.kind !== 'subscription' && app.view.kind !== 'pixivBookmarks' && app.view.kind !== 'author'}
     <div class="empty-state">
       <Icon name="image" size={48} class="empty-icon" />
       <p>{app.tr('library.empty')}</p>

@@ -89,6 +89,8 @@ Each on-page button can be turned off in **Settings**.
 
 The library page has a sidebar tree (categories → folders) plus Users, Works and Images views, a virtualized grid, and a detail panel with notes and metadata refresh. Multi-select works with `Ctrl`/`Cmd`-click, `Shift`-click, a marquee, or Select mode. Dragging to a folder adds the items, and holding `Alt` while dragging moves them.
 
+Click a user card, or the author name on a work card, to browse that author's works from Pixiv right in the library, like their Pixiv user page: All, Illustrations and Manga tabs, 48 works per page. Works you already stashed show your own copy, and you can add any of them (or the author) to your folders. Double-click still opens the user on Pixiv.
+
 ### Works deleted from Pixiv
 
 When a stashed work is deleted from Pixiv, the library keeps its title, author, tags and cached thumbnail. PixStash sends no extra requests to Pixiv to find such works; it notices them during things you already do:

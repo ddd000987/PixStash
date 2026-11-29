@@ -17,7 +17,8 @@ export type View =
   | { kind: 'images' }
   | { kind: 'folder'; id: string }
   | { kind: 'subscription'; id: string; folderId: string }
-  | { kind: 'pixivBookmarks' };
+  | { kind: 'pixivBookmarks' }
+  | { kind: 'author'; userId: string };
 
 export type TriFilter = 'any' | 'only' | 'exclude';
 export type DeletedFilter = 'any' | 'only' | 'hide';

@@ -487,5 +487,18 @@
   "selection.rated": "Rated {count} items {rating}",
   "selection.ratingCleared": "Cleared the rating of {count} items",
   "publish.includeRatings": "Include ratings",
-  "toast.withRating": "{message} · {rating}"
+  "toast.withRating": "{message} · {rating}",
+  "author.back": "Back",
+  "author.browse": "Browse works",
+  "author.browseName": "Browse works by {name}",
+  "author.tabs": "Work types",
+  "author.tab.all": "All",
+  "author.tab.illust": "Illustrations",
+  "author.tab.manga": "Manga",
+  "author.pages": "Pages",
+  "author.prevPage": "Previous page",
+  "author.nextPage": "Next page",
+  "author.loading": "Loading works from Pixiv…",
+  "author.empty": "No works",
+  "author.retry": "Try again"
 }

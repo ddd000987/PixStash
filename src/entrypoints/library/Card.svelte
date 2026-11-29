@@ -23,6 +23,7 @@
   const href = $derived(pixivUrl(item));
   const title = $derived(app.itemTitle(item));
   const author = $derived(item.type === 'user' ? '' : item.snapshot.userName);
+  const authorId = $derived(item.type === 'user' ? '' : item.snapshot.userId);
   const kind = $derived(itemKind(item));
   const cachedThumb = $derived(app.getThumbUrl(item.key));
   const archiveRecord = $derived(app.archiveOfItem(item.key));
@@ -86,6 +87,14 @@
       shift: ev.shiftKey,
       toggle: ev.ctrlKey || ev.metaKey,
     });
+  }
+
+  function onAuthorClick(ev: MouseEvent) {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    if (ev.shiftKey || ev.ctrlKey || ev.metaKey || app.selectMode) return;
+    ev.stopPropagation();
+    app.openAuthor(authorId);
   }
 
   function onDblClick(ev: MouseEvent) {
@@ -216,7 +225,21 @@
 
   <div class="art-meta">
     <div class="art-title" {title}>{title}</div>
-    {#if author}
+    {#if author && authorId}
+      <div class="art-author">
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <span
+          class="author-name"
+          title={app.tr('author.browseName', { name: author })}
+          onclick={onAuthorClick}
+          ondblclick={(ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }}
+        >{author}</span>
+      </div>
+    {:else if author}
       <div class="art-author" title={author}>{author}</div>
     {:else if item.type === 'user'}
       <div class="art-author">{app.tr('type.user')}</div>
@@ -334,6 +357,15 @@
     border-color: var(--color-brand);
     background: var(--color-brand);
     color: #ffffff;
+  }
+
+  .author-name {
+    cursor: pointer;
+  }
+
+  .author-name:hover {
+    color: var(--text-1);
+    text-decoration: underline;
   }
 
   .user-card .art-meta {

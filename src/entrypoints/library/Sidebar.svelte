@@ -322,6 +322,7 @@
         ev.dataTransfer.dropEffect =
           app.view.kind === 'subscription' ||
           app.view.kind === 'pixivBookmarks' ||
+          app.view.kind === 'author' ||
           !ev.altKey
             ? 'copy'
             : 'move';
@@ -377,6 +378,10 @@
       if (keys.length === 0) return;
 
       const folderName = app.folderDisplayName(targetFolder);
+      if (app.view.kind === 'author') {
+        await app.addAuthorItemsToFolder(keys, targetFolder);
+        return;
+      }
       if (app.view.kind === 'pixivBookmarks') {
         const illustIds = keys
           .map((k) => (k.startsWith('work:') ? k.slice(5) : ''))

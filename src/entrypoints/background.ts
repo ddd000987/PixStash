@@ -49,9 +49,22 @@ import {
   type FetchSnapshotInTabMessage,
   type FetchSnapshotInTabResult,
 } from '../lib/messages';
-import { parseWorkPages, workPagesUrl } from '../lib/pixiv/api';
+import { addItemsToFolder } from '../lib/authorWorks';
+import {
+  mapUserBody,
+  parseWorkPages,
+  workPagesUrl,
+  type PixivUserBody,
+} from '../lib/pixiv/api';
 import { pixivAjaxGet, type GetJson } from '../lib/pixiv/ajax';
 import { parseUgoiraMeta, ugoiraMetaUrl } from '../lib/pixiv/ugoira';
+import {
+  AUTHOR_WORKS_MAX_IDS,
+  parseUserProfileAll,
+  parseUserWorks,
+  userProfileAllUrl,
+  userWorksUrl,
+} from '../lib/pixiv/userWorks';
 import { refreshItem, refreshItems } from '../lib/refresh';
 import {
   arrangeFolders,
@@ -830,6 +843,66 @@ export default defineBackground(() => {
             const message = err instanceof Error ? err.message : String(err);
             return { ok: false, error: 'fetchFailed', message };
           }
+        }
+        case 'getAuthorProfile': {
+          if (!/^\d+$/.test(msg.userId)) {
+            return { ok: false, error: 'fetchFailed', message: 'Invalid user id' };
+          }
+          await settingsReady;
+          try {
+            const userBody = await requestQueue.run(() =>
+              getJson(`https://www.pixiv.net/ajax/user/${msg.userId}`),
+            );
+            const allBody = await requestQueue.run(() =>
+              getJson(userProfileAllUrl(msg.userId)),
+            );
+            return {
+              ok: true,
+              user: mapUserBody(userBody as PixivUserBody),
+              ...parseUserProfileAll(allBody),
+            };
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: 'fetchFailed', message };
+          }
+        }
+        case 'getAuthorWorks': {
+          const ids = Array.isArray(msg.ids)
+            ? msg.ids.filter((id) => typeof id === 'string' && /^\d+$/.test(id))
+            : [];
+          if (!/^\d+$/.test(msg.userId)) {
+            return { ok: false, error: 'fetchFailed', message: 'Invalid user id' };
+          }
+          if (ids.length > AUTHOR_WORKS_MAX_IDS) {
+            return { ok: false, error: 'tooMany' };
+          }
+          if (ids.length === 0) return { ok: true, works: {} };
+          await settingsReady;
+          try {
+            const body = await requestQueue.run(() =>
+              getJson(userWorksUrl(msg.userId, ids)),
+            );
+            return { ok: true, works: parseUserWorks(body) };
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: 'fetchFailed', message };
+          }
+        }
+        case 'addItems': {
+          await ensureUnsortedFolder(db);
+          const result = await addItemsToFolder(
+            db,
+            msg.folderId,
+            Array.isArray(msg.items) ? msg.items : [],
+          );
+          if (!result.ok) return result;
+          if (result.addedKeys.length > 0) {
+            thumbCache.enqueue(result.addedKeys);
+          }
+          if (result.targetKeys.length > 0) {
+            void broadcastDbChanged(result.targetKeys, false);
+          }
+          return { ok: true, added: result.added, existing: result.existing };
         }
         case 'getUgoiraMeta': {
           if (!/^\d+$/.test(msg.illustId)) {

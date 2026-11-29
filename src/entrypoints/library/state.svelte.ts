@@ -41,6 +41,14 @@ import {
 } from '../../lib/library/selection';
 import { createThumbLoader } from '../../lib/library/thumbs';
 import {
+  AUTHOR_PAGE_SIZE,
+  authorPageCount,
+  authorPageIds,
+  authorTabIds,
+  type AuthorTab,
+  type AuthorWorkIds,
+} from '../../lib/pixiv/userWorks';
+import {
   sendRequest,
   type AnyRequest,
   type ErrorResult,
@@ -62,9 +70,16 @@ import {
   type FolderItem,
   type Item,
   type PixivBookmark,
+  type UserItem,
+  type UserSnapshot,
   type WorkItem,
 } from '../../lib/types';
 import { PreviewState } from './preview.svelte';
+
+export interface AuthorProfile extends AuthorWorkIds {
+  userId: string;
+  user: UserSnapshot;
+}
 
 export interface ToastItem {
   id: number;
@@ -173,6 +188,18 @@ export class LibraryState {
   sort = $state<Sort>('addedDesc');
   settingsOpen = $state<boolean>(false);
 
+  /** Author view (SPEC 7.3): profile of the shown author, null while loading. */
+  authorProfile = $state.raw<AuthorProfile | null>(null);
+  authorTab = $state<AuthorTab>('all');
+  authorPage = $state<number>(1);
+  /** Fetched works of the shown author, by illust id. */
+  authorWorks = $state.raw<ReadonlyMap<string, WorkItem>>(new Map());
+  authorLoading = $state<boolean>(false);
+  authorError = $state<string | null>(null);
+  /** View to go back to from the author view. */
+  authorReturnView = $state.raw<View>({ kind: 'all' });
+  private authorToken = 0;
+
   selection = $state<SelectionState>(createSelection());
   focusedKey = $state<string | null>(null);
   /** When on, a plain click on a card toggles its selection. */
@@ -233,8 +260,46 @@ export class LibraryState {
     return { bookmarkByKey, itemByKey };
   });
 
+  /** The shown author as an item: the own one when stashed. */
+  readonly authorUserItem = $derived.by((): UserItem | null => {
+    const view = this.view;
+    if (view.kind !== 'author') return null;
+    const own = this.ownItemByKey.get(itemKey.user(view.userId));
+    if (own?.type === 'user') return own;
+    const profile = this.authorProfile;
+    return {
+      key: itemKey.user(view.userId),
+      type: 'user',
+      pixivId: view.userId,
+      snapshot:
+        profile?.userId === view.userId
+          ? profile.user
+          : { name: '', avatarUrl: '', fetchedAt: 0 },
+      addedAt: 0,
+    };
+  });
+
+  /** Ids of the current tab of the author view, newest first. */
+  readonly authorTabIds = $derived.by((): string[] => {
+    const view = this.view;
+    const profile = this.authorProfile;
+    if (view.kind !== 'author' || profile?.userId !== view.userId) return [];
+    return authorTabIds(profile, this.authorTab);
+  });
+
+  readonly authorPageCount = $derived(authorPageCount(this.authorTabIds.length));
+
+  readonly authorPageIds = $derived(
+    authorPageIds(this.authorTabIds, this.authorPage),
+  );
+
   readonly itemByKey = $derived.by(() => {
     const map = new Map<string, Item>();
+    if (this.view.kind === 'author') {
+      for (const item of this.authorWorks.values()) map.set(item.key, item);
+      const user = this.authorUserItem;
+      if (user) map.set(user.key, user);
+    }
     if (this.view.kind === 'pixivBookmarks') {
       for (const [key, item] of this.subscriptionData.itemByKey) {
         map.set(key, item);
@@ -269,6 +334,15 @@ export class LibraryState {
 
   readonly filteredItems = $derived.by((): Item[] => {
     const view = this.view;
+    if (view.kind === 'author') {
+      const out: Item[] = [];
+      for (const id of this.authorPageIds) {
+        const key = itemKey.work(id);
+        const item = this.ownItemByKey.get(key) ?? this.authorWorks.get(id);
+        if (item) out.push(item);
+      }
+      return out;
+    }
     if (view.kind === 'pixivBookmarks') {
       if (!this.settings.keepPixivBookmarks) return [];
       return queryArchiveBookmarks(
@@ -382,6 +456,8 @@ export class LibraryState {
       }
       case 'pixivBookmarks':
         return this.tr('sidebar.pixivBookmarks');
+      case 'author':
+        return this.authorUserItem?.snapshot.name || view.userId;
     }
   });
 
@@ -645,11 +721,151 @@ export class LibraryState {
   }
 
   setView(next: View): void {
+    if (next.kind === 'author') {
+      this.openAuthor(next.userId);
+      return;
+    }
+    this.authorToken += 1;
+    this.authorLoading = false;
     this.view = next;
     this.clearSelection();
     this.focusedKey = null;
     if (this.settingsOpen) {
       this.closeSettings();
+    }
+  }
+
+  /**
+   * Shows the author's works from Pixiv in the grid and the author in the
+   * detail panel (SPEC 7.3).
+   */
+  openAuthor(userId: string): void {
+    if (!/^\d+$/.test(userId)) return;
+    const userKey = itemKey.user(userId);
+    if (this.settingsOpen) this.closeSettings();
+    if (this.view.kind === 'author' && this.view.userId === userId) {
+      this.focusedKey = userKey;
+      return;
+    }
+    if (this.view.kind !== 'author') this.authorReturnView = this.view;
+    this.view = { kind: 'author', userId };
+    this.clearSelection();
+    this.focusedKey = userKey;
+    this.authorTab = 'all';
+    this.authorPage = 1;
+    this.authorWorks = new Map();
+    if (this.authorProfile?.userId !== userId) this.authorProfile = null;
+    void this.loadAuthor();
+  }
+
+  closeAuthor(): void {
+    if (this.view.kind !== 'author') return;
+    const back = this.authorReturnView;
+    const gone =
+      (back.kind === 'folder' && !this.folders.some((f) => f.id === back.id)) ||
+      (back.kind === 'subscription' &&
+        !this.subscriptions.some((s) => s.id === back.id));
+    this.setView(gone ? { kind: 'all' } : back);
+  }
+
+  setAuthorTab(tab: AuthorTab): void {
+    if (this.view.kind !== 'author' || this.authorTab === tab) return;
+    this.authorTab = tab;
+    this.authorPage = 1;
+    this.clearSelection();
+    void this.loadAuthor();
+  }
+
+  setAuthorPage(page: number): void {
+    if (this.view.kind !== 'author') return;
+    const next = Math.min(Math.max(1, Math.floor(page)), this.authorPageCount);
+    if (next === this.authorPage) return;
+    this.authorPage = next;
+    this.clearSelection();
+    void this.loadAuthor();
+  }
+
+  /** Loads the profile when missing, then the works of the current page. */
+  async loadAuthor(): Promise<void> {
+    const view = this.view;
+    if (view.kind !== 'author') return;
+    const userId = view.userId;
+    const token = ++this.authorToken;
+    const stale = () => token !== this.authorToken;
+    this.authorLoading = true;
+    this.authorError = null;
+    try {
+      if (this.authorProfile?.userId !== userId) {
+        const res = await sendRequest({ type: 'getAuthorProfile', userId });
+        if (stale()) return;
+        if (!res || !res.ok) {
+          this.authorError = this.formatError(res as ErrorResult | undefined);
+          return;
+        }
+        this.authorProfile = {
+          userId,
+          user: res.user,
+          illustIds: res.illustIds,
+          mangaIds: res.mangaIds,
+        };
+      }
+      const missing = this.authorPageIds.filter(
+        (id) => !this.authorWorks.has(id),
+      );
+      if (missing.length === 0) return;
+      const res = await sendRequest({
+        type: 'getAuthorWorks',
+        userId,
+        ids: missing.slice(0, AUTHOR_PAGE_SIZE),
+      });
+      if (stale()) return;
+      if (!res || !res.ok) {
+        this.authorError = this.formatError(res as ErrorResult | undefined);
+        return;
+      }
+      const next = new Map(this.authorWorks);
+      for (const [id, snapshot] of Object.entries(res.works)) {
+        next.set(id, {
+          key: itemKey.work(id),
+          type: 'work',
+          pixivId: id,
+          snapshot,
+          addedAt: 0,
+        });
+      }
+      this.authorWorks = next;
+    } catch (err) {
+      if (stale()) return;
+      const message = err instanceof Error ? err.message : String(err);
+      this.authorError = this.tr('error.genericDetail', { message });
+    } finally {
+      if (!stale()) this.authorLoading = false;
+    }
+  }
+
+  /** Adds items shown in the author view to an own folder. */
+  async addAuthorItemsToFolder(
+    keys: readonly string[],
+    folder: Folder,
+  ): Promise<void> {
+    const items: Item[] = [];
+    for (const key of keys) {
+      const item = this.itemByKey.get(key);
+      if (item) items.push($state.snapshot(item) as Item);
+    }
+    if (items.length === 0) return;
+    const res = await this.runRequest({
+      type: 'addItems',
+      folderId: folder.id,
+      items,
+    });
+    if (res) {
+      this.pushToast(
+        this.tr('sidebar.toastAddedToFolder', {
+          count: res.added + res.existing,
+          folder: this.folderDisplayName(folder),
+        }),
+      );
     }
   }
 
@@ -687,6 +903,11 @@ export class LibraryState {
     const shift = opts.shift === true;
     const toggle = opts.toggle === true;
     if (!shift && !toggle && !this.selectMode) {
+      const item = this.itemByKey.get(key);
+      if (item?.type === 'user') {
+        this.openAuthor(item.pixivId);
+        return;
+      }
       this.focusedKey = key;
       return;
     }

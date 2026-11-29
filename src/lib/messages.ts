@@ -11,7 +11,15 @@ import type { SyncChoice, SyncResult } from './cloud/sync';
 import type { PartKind, Publication } from './cloud/types';
 import type { WorkPageInfo } from './pixiv/api';
 import type { UgoiraMeta } from './pixiv/ugoira';
-import type { Category, Folder, Item, PixivBookmark, Rating } from './types';
+import type {
+  Category,
+  Folder,
+  Item,
+  PixivBookmark,
+  Rating,
+  UserSnapshot,
+  WorkSnapshot,
+} from './types';
 
 /** `error` is a stable code; `message` is optional free text (e.g. from Pixiv). */
 export type ErrorResult = { ok: false; error: string; message?: string };
@@ -442,6 +450,50 @@ export type AddFromArchiveResult =
   | { ok: true; added: number; existing: number }
   | ErrorResult;
 
+// ---- Author view (SPEC 7.3) ---------------------------------------------
+
+/** The author's profile and the ids of all their works. */
+export interface GetAuthorProfileRequest {
+  type: 'getAuthorProfile';
+  userId: string;
+}
+
+export type GetAuthorProfileResult =
+  | {
+      ok: true;
+      user: UserSnapshot;
+      /** Illustrations and ugoira, newest first. */
+      illustIds: string[];
+      /** Manga, newest first. */
+      mangaIds: string[];
+    }
+  | ErrorResult;
+
+/** Snapshots of some of the author's works (at most 100 ids). Ids Pixiv does
+ *  not return (deleted, hidden) are missing from `works`. */
+export interface GetAuthorWorksRequest {
+  type: 'getAuthorWorks';
+  userId: string;
+  ids: string[];
+}
+
+export type GetAuthorWorksResult =
+  | { ok: true; works: Record<string, WorkSnapshot> }
+  | ErrorResult;
+
+/** Add users or works shown in the author view to an own folder. Items
+ *  already in the own library just get the membership. Errors:
+ *  'unknownFolder', 'tooMany'. */
+export interface AddItemsRequest {
+  type: 'addItems';
+  folderId: string;
+  items: Item[];
+}
+
+export type AddItemsResult =
+  | { ok: true; added: number; existing: number }
+  | ErrorResult;
+
 /** All requests the background handles, mapped to their response type. */
 export interface RequestMap {
   stash: { request: StashRequest; response: StashResult };
@@ -529,6 +581,15 @@ export interface RequestMap {
     request: AddFromArchiveRequest;
     response: AddFromArchiveResult;
   };
+  getAuthorProfile: {
+    request: GetAuthorProfileRequest;
+    response: GetAuthorProfileResult;
+  };
+  getAuthorWorks: {
+    request: GetAuthorWorksRequest;
+    response: GetAuthorWorksResult;
+  };
+  addItems: { request: AddItemsRequest; response: AddItemsResult };
 }
 
 export type RequestType = keyof RequestMap;
@@ -611,6 +672,9 @@ const REQUEST_TYPES: Record<RequestType, true> = {
   archiveDelete: true,
   archiveClear: true,
   addFromArchive: true,
+  getAuthorProfile: true,
+  getAuthorWorks: true,
+  addItems: true,
 };
 
 // ---- Background -> pixiv.net content script ------------------------------

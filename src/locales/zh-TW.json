@@ -487,5 +487,18 @@
   "selection.rated": "已將 {count} 個項目評為 {rating}",
   "selection.ratingCleared": "已清除 {count} 個項目的評分",
   "publish.includeRatings": "包含評分",
-  "toast.withRating": "{message} · {rating}"
+  "toast.withRating": "{message} · {rating}",
+  "author.back": "返回",
+  "author.browse": "瀏覽作品",
+  "author.browseName": "瀏覽 {name} 的作品",
+  "author.tabs": "作品類型",
+  "author.tab.all": "全部",
+  "author.tab.illust": "插畫",
+  "author.tab.manga": "漫畫",
+  "author.pages": "頁數",
+  "author.prevPage": "上一頁",
+  "author.nextPage": "下一頁",
+  "author.loading": "正在從 Pixiv 載入作品…",
+  "author.empty": "沒有作品",
+  "author.retry": "重試"
 }

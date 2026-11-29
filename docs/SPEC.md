@@ -293,7 +293,7 @@ All three stash buttons (6.7–6.9) share one press gesture. Right-click on them
 Opened from the extension toolbar icon (`library.html`).
 
 - **Sidebar**: All, Unsorted, Users, Works (ugoira works included), Images (single stashed pages), then categories → folders tree, then "No category" folders. Drag to reorder folders and categories, drag folders between categories.
-- **Main grid**: thumbnail cards, virtualized, under a heading with the current view's name and item count. Card shows thumb, title, author, the page count of a multi-page work (image items show no page number), a centred play mark for ugoira, AI / R-18 badges. Click shows the item in the detail panel (it does not select); double-click (or middle-click) opens it on Pixiv; image items open the work.
+- **Main grid**: thumbnail cards, virtualized, under a heading with the current view's name and item count. Card shows thumb, title, author, the page count of a multi-page work (image items show no page number), a centred play mark for ugoira, AI / R-18 badges. Click shows the item in the detail panel (it does not select; a user card opens the author view, 7.3); double-click (or middle-click) opens it on Pixiv; image items open the work.
 - **Filters**: type (user / work / image / ugoira), rating (7.2), tags, author, AI, R-18, text search on title / author / tags. Sort by added time, created time.
 - **Selection**: multi-select with Ctrl/Cmd-click, Shift-click, marquee on empty space, or a "Select" mode toggle in the toolbar where a plain click toggles selection, then add to folder, remove from folder, delete.
 - **Drag and drop** items onto sidebar folders to add membership (`Alt` to move instead of add).
@@ -336,6 +336,19 @@ Every item (user, work, image) can be rated from 1 to 5 stars. `rating` is an op
 - **Rating from Pixiv**: the radial menu has a rating ring after the folder ring (6.10).
 - **Filter**: a row of toggles next to the type filter: "Not rated", 1★, 2★, 3★, 4★, 5★. Several can be on; an item is shown when its rating (or "not rated") is one of them. None on = no rating filter. The row is counted by "Clear filters" and hidden in the Pixiv bookmarks view.
 - **Import, export, sync**: `rating` is exported, imported (8.2 keeps an integer 1–5 and drops anything else) and synced (13.4) like `note`. Publications include ratings only when chosen (13.5).
+
+### 7.3 Author view
+
+The library can browse an author's works on Pixiv, like the user page on pixiv.net, without leaving the library.
+
+- **Opening**: a plain click on a user card (in any view) opens the author view for that user; double-click still opens the user on Pixiv. Clicking the author name on a work or image card opens that author (Ctrl / Shift click and select mode keep selecting the card instead). The detail panel of a user has a "Browse works" button. The author need not be stashed.
+- **Layout**: the toolbar heading shows the author's name, the number of works and a Back button (to the view the author view was opened from; All when that folder or subscription is gone). The filter rows are replaced by tabs All / Illustrations / Manga with counts, and a pager (previous, first, pages around the current one, last, next). 48 works per page, newest first, as on Pixiv. Novels and the author's bookmarks are not shown. The detail panel shows the author (the own user item when stashed).
+- **Data**: the background fetches, through the request queue with the tab fallback (12):
+  - `getAuthorProfile { userId }`: `/ajax/user/{id}` (name, avatar, comment) and `/ajax/user/{id}/profile/all` (ids of `illusts` and `manga`; Pixiv sends `[]` for none).
+  - `getAuthorWorks { userId, ids }` (at most 100 ids): `/ajax/user/{id}/profile/illusts?ids[]=…&work_category=illustManga&is_first_page=0`, mapped like bookmark list data (14.3). Masked works and ids Pixiv does not return are left out.
+  - Fetched pages are kept in memory while the author is shown; nothing is stored. Errors show in the grid with "Try again".
+- **Cards**: works are ordinary work cards with remote thumbnails, hover preview and ugoira playback. A work already in the own library shows the own item (cached thumbnail, rating, note).
+- **Stashing**: selection, "Add to folder" (toolbar and detail panel) and drag onto a sidebar folder add the works, or the author, to an own folder with `addItems { folderId, items }`: own items just get the membership; others are created from the shown snapshot (no note or rating) and their thumbnails are queued. Only users and works with numeric ids are accepted, at most 500 per request.
 
 ## 8. Import and export
 

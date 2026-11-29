@@ -39,7 +39,8 @@
   const isArchiveDetail = $derived(
     !isOwn &&
       archiveRecord !== null &&
-      (app.view.kind === 'pixivBookmarks' || subscriptionName === null),
+      (app.view.kind === 'pixivBookmarks' ||
+        (app.view.kind !== 'author' && subscriptionName === null)),
   );
   const isDeletedArchive = $derived(archiveRecord?.deletedAt !== undefined);
   const isGone = $derived(item.type !== 'user' && item.goneAt !== undefined);
@@ -199,6 +200,10 @@
   }
   async function addToFolder(folder: Folder) {
     addFolderMenuOpen = false;
+    if (app.view.kind === 'author') {
+      await app.addAuthorItemsToFolder([item.key], folder);
+      return;
+    }
     const res =
       isArchiveDetail && archiveRecord
         ? await app.runRequest({
@@ -322,12 +327,25 @@
         <p class="comment">{item.snapshot.comment}</p>
       {/if}
 
-      <dl class="meta-list">
-        <div class="meta-row">
-          <dt>{app.tr('detail.added')}</dt>
-          <dd>{formatDate(item.addedAt, app.activeLang)}</dd>
-        </div>
-      </dl>
+      {#if isOwn}
+        <dl class="meta-list">
+          <div class="meta-row">
+            <dt>{app.tr('detail.added')}</dt>
+            <dd>{formatDate(item.addedAt, app.activeLang)}</dd>
+          </div>
+        </dl>
+      {/if}
+
+      {#if !(app.view.kind === 'author' && app.view.userId === item.pixivId)}
+        <button
+          type="button"
+          class="btn btn-sm btn-block"
+          onclick={() => app.openAuthor(item.pixivId)}
+        >
+          <Icon name="users" />
+          {app.tr('author.browse')}
+        </button>
+      {/if}
     {:else}
       <div class="preview-box">
         {#if kind === 'ugoira'}
@@ -442,7 +460,7 @@
               <dd>{formatDate(archiveRecord.removedAt, app.activeLang)}</dd>
             </div>
           {/if}
-        {:else}
+        {:else if isOwn || item.addedAt > 0}
           <div class="meta-row">
             <dt>{app.tr('detail.added')}</dt>
             <dd>{formatDate(item.addedAt, app.activeLang)}</dd>

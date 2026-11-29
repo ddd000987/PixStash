@@ -12,6 +12,7 @@
     type Sort,
     type TriFilter,
   } from '../../lib/library/query';
+  import { pagerItems, type AuthorTab } from '../../lib/pixiv/userWorks';
   import { hasSignIn } from '../../lib/cloud/auth';
   import { getSyncStatus, onSyncStatusChanged } from '../../lib/cloud/status';
   import {
@@ -205,6 +206,15 @@
   });
 
   const isArchiveView = $derived(app.view.kind === 'pixivBookmarks');
+  const isAuthorView = $derived(app.view.kind === 'author');
+  const AUTHOR_TABS: readonly AuthorTab[] = ['all', 'illust', 'manga'];
+  const authorTabCounts = $derived.by(() => {
+    const p = app.authorProfile;
+    const illust = p?.illustIds.length ?? 0;
+    const manga = p?.mangaIds.length ?? 0;
+    return { all: illust + manga, illust, manga };
+  });
+  const pager = $derived(pagerItems(app.authorPage, app.authorPageCount));
   const filtersActive = $derived(
     hasActiveFilters(app.filters) ||
       (isArchiveView && hasActiveArchiveFilters(app.archiveFilters)),
@@ -213,7 +223,8 @@
   const selectionReadOnly = $derived.by(() => {
     if (
       app.view.kind === 'subscription' ||
-      app.view.kind === 'pixivBookmarks'
+      app.view.kind === 'pixivBookmarks' ||
+      app.view.kind === 'author'
     ) {
       return true;
     }
@@ -227,6 +238,10 @@
     addFolderMenuOpen = false;
     const keys = [...app.selection.selected];
     if (keys.length === 0) return;
+    if (app.view.kind === 'author') {
+      await app.addAuthorItemsToFolder(keys, folder);
+      return;
+    }
     if (app.view.kind === 'pixivBookmarks') {
       const illustIds = keys
         .map((k) => (k.startsWith('work:') ? k.slice(5) : ''))
@@ -415,9 +430,22 @@
 <header class="toolbar">
   <div class="toolbar-head">
     <div class="view-heading">
+      {#if isAuthorView}
+        <button
+          type="button"
+          class="icon-btn icon-btn-sm back-btn"
+          aria-label={app.tr('author.back')}
+          title={app.tr('author.back')}
+          onclick={() => app.closeAuthor()}
+        >
+          <Icon name="back" size={18} />
+        </button>
+      {/if}
       <h2 class="page-title" title={app.viewTitle}>{app.viewTitle}</h2>
       <span class="caption">
-        {app.tr('library.itemCount', { count: app.filteredItems.length })}
+        {app.tr('library.itemCount', {
+          count: isAuthorView ? authorTabCounts.all : app.filteredItems.length,
+        })}
       </span>
     </div>
 
@@ -470,6 +498,63 @@
     </div>
   </div>
 
+  {#if isAuthorView}
+  <div class="toolbar-row author-row">
+    <div class="kind-chips" role="group" aria-label={app.tr('author.tabs')}>
+      {#each AUTHOR_TABS as tab (tab)}
+        <button
+          type="button"
+          class="kind-chip"
+          aria-pressed={app.authorTab === tab}
+          onclick={() => app.setAuthorTab(tab)}
+        >
+          {app.tr(`author.tab.${tab}`)}
+          {#if app.authorProfile}
+            <span class="tab-count">{authorTabCounts[tab]}</span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+    {#if app.authorPageCount > 1}
+      <nav class="pager" aria-label={app.tr('author.pages')}>
+        <button
+          type="button"
+          class="icon-btn icon-btn-sm"
+          aria-label={app.tr('author.prevPage')}
+          title={app.tr('author.prevPage')}
+          disabled={app.authorPage <= 1}
+          onclick={() => app.setAuthorPage(app.authorPage - 1)}
+        >
+          <Icon name="chevronLeft" size={16} />
+        </button>
+        {#each pager as page, idx (page ?? `gap-${idx}`)}
+          {#if page === null}
+            <span class="pager-gap" aria-hidden="true">…</span>
+          {:else}
+            <button
+              type="button"
+              class="pager-btn"
+              aria-current={page === app.authorPage ? 'page' : undefined}
+              onclick={() => app.setAuthorPage(page)}
+            >
+              {page}
+            </button>
+          {/if}
+        {/each}
+        <button
+          type="button"
+          class="icon-btn icon-btn-sm"
+          aria-label={app.tr('author.nextPage')}
+          title={app.tr('author.nextPage')}
+          disabled={app.authorPage >= app.authorPageCount}
+          onclick={() => app.setAuthorPage(app.authorPage + 1)}
+        >
+          <Icon name="chevronRight" size={16} />
+        </button>
+      </nav>
+    {/if}
+  </div>
+  {:else}
   <div class="toolbar-row">
     <div class="search-field search">
       <Icon name="search" class="search-icon" />
@@ -735,6 +820,7 @@
       </button>
     {/if}
   </div>
+  {/if}
 
   {#if selectedCount > 0 || app.selectMode}
     <div class="selection-bar">
@@ -996,6 +1082,56 @@
   .kind-chip[aria-pressed='true'] {
     background: var(--color-brand);
     color: var(--color-on-brand);
+  }
+
+  .view-heading .back-btn {
+    align-self: center;
+    margin-right: -4px;
+  }
+
+  .author-row {
+    justify-content: space-between;
+  }
+
+  .tab-count {
+    margin-left: 6px;
+    font-weight: 400;
+    opacity: 0.8;
+  }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .pager-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .pager-btn:hover {
+    color: var(--text-1);
+    background: var(--fill-hover);
+  }
+
+  .pager-btn[aria-current='page'] {
+    background: var(--text-1);
+    color: var(--bg-canvas);
+  }
+
+  .pager-gap {
+    min-width: 20px;
+    text-align: center;
+    color: var(--text-3);
   }
 
   .rating-chips {

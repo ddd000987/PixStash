@@ -20,6 +20,7 @@
     | 'settings'
     | 'back'
     | 'chevronRight'
+    | 'chevronLeft'
     | 'chevronDown'
     | 'check'
     | 'selectMode'
@@ -120,6 +121,8 @@
     />
   {:else if name === 'back'}
     <path d="M13 8H3M7 4 3 8l4 4" />
+  {:else if name === 'chevronLeft'}
+    <path d="m10 4-4 4 4 4" />
   {:else if name === 'chevronRight'}
     <path d="m6 4 4 4-4 4" />
   {:else if name === 'chevronDown'}
