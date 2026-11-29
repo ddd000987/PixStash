@@ -6,7 +6,7 @@ English | [繁體中文](README.zh-TW.md)
 
 PixStash is a browser extension for Chrome and Edge. Works, single pages, ugoira and authors you find on Pixiv go into folders that you organise yourself. They stay in your browser and never touch your Pixiv account.
 
-<!-- ![PixStash library](assets/screenshots/library.png) -->
+![PixStash library](assets/screenshots/library.png)
 
 Pixiv bookmarks are a single flat list tied to your account, and a bookmark always covers the whole work. PixStash lets you keep just the one page you like out of a 30-page work, put a work in as many folders as you want, and browse the whole collection even when you are offline.
 
@@ -16,7 +16,7 @@ Pixiv bookmarks are a single flat list tied to your account, and a bookmark alwa
 
 Hover a thumbnail and press `S`. You can also click the stash button on a thumbnail, beside a full-size image, or next to an author's follow button. Press and hold one of these buttons (or press and drag) to open a radial menu: categories sit in the inner ring, and moving onto one fans out its folders, so you pick a folder by letting go on it. Keep going past the folder to the outer ring of stars to rate it at the same time (1 to 5 stars); letting go on the folder itself saves it without a rating. The menu also switches between the single page and the whole work (with the mouse wheel), removes what you already stashed, and opens the full folder picker. If you would rather keep Pixiv's own heart on thumbnails, choose **Settings → Thumbnail button → Pixiv heart**: a click on the heart bookmarks the work on Pixiv as usual, and holding it opens the radial menu (the hold time is a separate setting). Thumbnails you have stashed get a small marker, and a partially stashed work shows a count such as `3/10`.
 
-<!-- ![Folder picker on Pixiv](assets/screenshots/picker.png) -->
+![Radial menu on Pixiv](assets/screenshots/radial.png)
 
 ### Your own folders, your own way
 
@@ -26,7 +26,7 @@ Group folders into categories, and put a work in as many folders as you like. Pr
 
 Click the PixStash toolbar icon, or the library button on Pixiv, to open the library. You can rate any user, work or image from 1 to 5 stars (in the detail panel, or many at once from the selection toolbar), and filter by rating, type, tag, author, AI or R-18, search by text, and sort. Hover a card for a large preview, drag items into folders, add notes, play ugoira, and blur R-18 with one click. Thumbnails are cached locally, so the library loads fast and works offline.
 
-<!-- ![Detail panel](assets/screenshots/detail.png) -->
+![Filters and detail panel](assets/screenshots/detail.png)
 
 ### Private by design
 
@@ -41,6 +41,12 @@ Export the whole library, or a single category or folder, as a JSON file or as a
 ### Sync and share through Google Drive
 
 Sign in with Google to keep your library in your own Google Drive and sync it between computers, with one click or automatically. Publish a category or folder as a link, and anyone with PixStash can subscribe to it and see your later updates. You can also import a backup straight from a public Google Drive link without signing in.
+
+![Google Drive sync](assets/screenshots/drive.png)
+
+### English and Traditional Chinese
+
+The interface is available in English and Traditional Chinese (繁體中文). By default it follows your browser language: Traditional Chinese for `zh-TW`, `zh-HK`, `zh-MO` and `zh-Hant`, and English for everything else. You can switch it any time in **Settings → Language**.
 
 ## Using with PixivBatchDownloader
 
