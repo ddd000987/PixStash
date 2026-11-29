@@ -83,7 +83,7 @@ Each on-page button can be turned off in **Settings**.
 
 ### Unsorted
 
-**Unsorted** is the built-in folder used by direct stashing. It cannot be deleted and does not belong to any category, though it can be renamed. It holds exactly the items that are in no other folder: adding an item to any other folder removes it from Unsorted, and an item that leaves its last folder (removed, moved, or its folder deleted) goes back to Unsorted. In the folder picker Unsorted is exclusive.
+**Unsorted** is the built-in folder used by direct stashing. It cannot be deleted or renamed (its name follows the interface language) and does not belong to any category. It holds exactly the items that are in no other folder: adding an item to any other folder removes it from Unsorted, and an item that leaves its last folder (removed, moved, or its folder deleted) goes back to Unsorted. In the folder picker Unsorted is exclusive.
 
 ### Library
 
