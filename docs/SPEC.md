@@ -312,12 +312,12 @@ Opened from the extension toolbar icon (`library.html`).
   - The select circle in the top-left corner shows only in select mode or while something is selected (and on touch / `hover: none` devices); hovering a card does not show it.
   - Badges (Deleted, R-18 / R-18G, AI, ugoira) sit in one row in the top-left corner; while the select circle shows they start to its right. The page count of a multi-page work sits in the top-right corner. Badge sizes follow the grid size (`gridSize / 200`, clamped to 0.65–1.5).
   - Closes when the pointer leaves the card, on scroll, mouse down, window blur, Escape and view change. Fetch errors are silent; a failed image shows "Couldn't load preview" in the window.
-- Metadata refresh runs from the background worker (with host permissions and cookies). If a request fails because the user is not logged in, the page says so.
-
 - **Author card**: resting the pointer for 400 ms on an author name with a known `userId` (on a work or image card — under the thumbnail or in the hover caption overlay — or in the detail panel) or on the round avatar of a user card (a stashed author; only the avatar itself, not the rest of the thumbnail box) opens a floating ~320 px author card. Setting "Preview authors on hover" (`authorPreviewOnHover`), default on.
   - Suppresses the work hover preview while open or pending, and does not open while the radial menu, folder picker, or a dialog is open. Placed below the trigger (centred horizontally, 8 px gap), flipping above when there is not enough room below, kept 12 px inside the viewport.
   - Shows the profile background image as a full-width banner on top (`backgroundUrl`, 128 px, cover; a plain 56 px band when the author has none), the avatar (68 px circle) overlapping its bottom edge, name, the opening of the profile comment (line breaks collapsed, up to 3 lines, omitted when empty), "Browse works" (opens the author view and closes the card) and "Open on Pixiv" buttons — no follow button (GET only) — and a 3-thumbnail strip of the newest works (illustrations and manga merged, newest first by id; masked/missing works skipped; strip hidden when empty; clicking a thumbnail opens the work on Pixiv).
   - Data comes from two requests sent in parallel: `getAuthorCardProfile` (`/ajax/user/{id}?full=1`) and `getAuthorCardWorks` (`/ajax/user/{id}/profile/top`, newest illustrations and manga with thumbnails, masked works skipped). Both run through the request queue's `runNow`: they start at once, skipping queued tasks and the request gap (they are few and user-triggered), but still wait out a 429/503 pause, and count as a start for the next queued task's gap. Each part shows as soon as it arrives (the strip shows 3 placeholder tiles until then); when the author view already holds the profile, it is reused. Each part is cached in memory per `userId` for the page session (in-flight requests shared, failures kept for 60 s). Stays open while the pointer is over the trigger or card; closes ~200 ms after leaving both, or on Escape, scroll, outside mousedown, window blur, view change, or turning the setting off.
+- Metadata refresh runs from the background worker (with host permissions and cookies). If a request fails because the user is not logged in, the page says so.
+
 ### 7.1 Works gone from Pixiv
 
 A stashed work or image keeps its snapshot after the work is deleted (or made unavailable) on Pixiv: a failed fetch never overwrites it. PixStash marks such items with `goneAt` and protects their cached thumbnails, without any extra requests to Pixiv.
@@ -382,7 +382,7 @@ There is no selection export.
 
 ### 8.1 Format
 
-Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing `pixstash.json` and `thumbs/{encodeURIComponent(itemKey)}.{ext}`.
+Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing `pixstash.json`, `thumbs/{encodeURIComponent(itemKey)}.{ext}`, and (when the Pixiv bookmark archive is included) `pixiv-bookmarks/thumbs/{encodeURIComponent(illustId)}.{ext}`.
 
 ```json
 {
@@ -393,16 +393,20 @@ Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing 
   "categories": [],
   "folders": [],
   "items": [],
-  "folderItems": []
+  "folderItems": [],
+  "pixivBookmarks": {
+    "ownerUserId": "12345",
+    "records": []
+  }
 }
 ```
 
 `scope.type` is `all`, `category` or `folder`.
 
-- **all**: every table, ids kept, Unsorted included.
+- **all**: every library table, ids kept, Unsorted included. Optionally includes `pixivBookmarks` (`{ ownerUserId: string | null, records: PixivBookmark[] }`, records sorted by `bookmarkId` numeric descending then `illustId`). Scan progress and last-scan state are never exported.
 - **category**: exactly one category, its folders, their items and memberships.
 - **folder**: exactly one folder (never Unsorted) with `categoryId: null`, its items and memberships.
-- The exporter asks every time whether to include thumbnails (zip) or not (json).
+- The exporter asks every time whether to include thumbnails (zip) or not (json). For whole-library export, when the Pixiv bookmark archive has at least one record, an unchecked-by-default checkbox "Also export Pixiv bookmarks ({count})" lets the user include it (records only in json; records + archive thumbnails in zip). When checked and any archived bookmark is private, a hint near the password section recommends setting a password. The archive can be exported even when "Keep Pixiv bookmark info" is off.
 - Entry points:
   - Settings → Backup: "Export library", "Import library", "Import category or folder".
   - The ⋯ menu of a category or a folder: "Export".
@@ -412,16 +416,18 @@ Plain export: `pixstash-YYYYMMDD-HHmm.json`. With thumbnails: `.zip` containing 
 ### 8.2 Validation
 
 - Validate `format` and `version`. Older versions are migrated; newer versions are rejected with a message.
-- **Version history**: 1 = original; 2 = items may have `rating` (7.2). Version 1 files are read as they are (no ratings). Every file is written as version 2, so a PixStash version without ratings rejects it with "newer version" instead of silently dropping the ratings: an old device's sync stops with `newerVersion` and overwrites nothing, an old subscriber keeps its last copy with an error status. Every device has to be updated to keep syncing.
-- Invalid records are dropped and counted in the preview.
+- **Version history**: 1 = original; 2 = items may have `rating` (7.2), and `all`-scope files may include optional `pixivBookmarks`. Version 1 files are read as they are (no ratings). Every file is written as version 2, so a PixStash version without ratings rejects it with "newer version" instead of silently dropping the ratings: an old device's sync stops with `newerVersion` and overwrites nothing, an old subscriber keeps its last copy with an error status. Every device has to be updated to keep syncing.
+- Invalid records are dropped and counted in the preview. For `all` scope, if `pixivBookmarks` is present, each record is validated (invalid records dropped and counted; duplicate `illustId` keeps the one with larger `lastSeenAt`; a malformed container is treated as absent and counted as invalid) and archive thumbnails in a zip are filtered to ids with a valid record. For `category` and `folder` scopes, `pixivBookmarks` is ignored.
 - A file of the wrong unit is rejected with a hint to use the other import.
 
 ### 8.3 Library import (replace)
 
-1. Show a prominent warning that everything in the library will be deleted and replaced, with current vs file counts and an "Export current library first" button.
+1. Show a prominent warning that everything in the library will be deleted and replaced (noting that the Pixiv bookmark archive is kept/merged), with current vs file counts and an "Export current library first" button. If the file includes `pixivBookmarks`, show the archive record count (and archive thumbnail count for zips), and warn if both the file's `ownerUserId` and the stored `pixivUserId` are known and differ (import is still allowed).
 2. The replace button is enabled only after the user ticks "I understand".
-3. In one transaction, clear every table, then load the file as is (ids kept, so export → import is exact). Write zip thumbnails when thumbnail caching is on.
-4. The background then broadcasts a full refresh and queues missing thumbnails.
+3. In one transaction, clear every library table (`items`, `categories`, `folders`, `folderItems`, `thumbs`), then load the file as is (ids kept, so export → import is exact). Write zip library thumbnails when thumbnail caching is on. Never clear the Pixiv bookmark archive tables:
+   - If `pixivBookmarks` is present, merge it in the same transaction: new `illustId`s are inserted; existing `illustId`s pick the record with larger `lastSeenAt` (local wins ties), set `firstSeenAt = min(local, incoming)`, and keep the winner's `deletedAt`/`removedAt`. Archive thumbnails from a zip are written when the incoming record won or when no local thumbnail row exists (not gated on the thumbnail-caching setting). Writes happen even when "Keep Pixiv bookmark info" is off, without changing the setting.
+   - If `pixivBookmarks` is absent, the archive is untouched.
+4. The background then broadcasts a full refresh and queues missing library thumbnails. If archive records were written while "Keep Pixiv bookmark info" is off, the summary shows a hint to turn it on in Settings.
 
 ### 8.4 Category / folder import
 
@@ -476,6 +482,7 @@ Stored in `chrome.storage.local`, edited on the library page.
 | Radial menu hold time (ms, 80–500) | 150 |
 | Blur R-18 in library | Off |
 | Preview works on hover | On |
+| Preview authors on hover | On |
 | Show quick-action button on cards (7.4) | Off |
 | Auto sync with Google Drive (13.4) | Off |
 | Show subscriptions in All and search (13.6) | Off |
@@ -484,7 +491,6 @@ Stored in `chrome.storage.local`, edited on the library page.
 ## 10. Internationalization
 
 - All UI strings live in locale files `src/locales/{lang}.json`. Adding a language is adding one file.
-| Preview authors on hover | On |
 - Shipped: `en`, `zh-TW`.
 - Language is switchable at runtime on the library page; default follows `navigator.language`, fallback `en`. `chrome.i18n` is used only for the manifest name and description, because it cannot switch at runtime.
 - The content script reads the same locale files and the same language setting.
@@ -654,7 +660,7 @@ Subscriptions are **kept apart from the own library**. Subscribed content never 
 
 Pixiv keeps a bookmark of a deleted (or made private) work, but shows it as an empty card: no thumbnail, title or author. The **bookmark archive** keeps that information for the user's own Pixiv bookmarks, so it stays visible after a work is gone. It is off by default (setting "Keep Pixiv bookmark info", 9) and only reads Pixiv (`GET`), like everything else (1, non-goals).
 
-Module: `src/lib/bookmarkArchive.ts`. Records live in their own Dexie tables (version 5), **apart from the own library**, like subscriptions (13.6): they are never items, folders or memberships, so the Unsorted rule, stashed markers, the thumbnail cache, export / import and cloud sync ignore them.
+Module: `src/lib/bookmarkArchive.ts`. Records live in their own Dexie tables (version 5), **apart from the own library**, like subscriptions (13.6): they are never items, folders or memberships, so the Unsorted rule, stashed markers, the thumbnail cache and cloud sync / publish ignore them. Whole-library export and import can optionally include and merge them (8).
 
 ### 14.1 Data
 

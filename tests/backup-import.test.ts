@@ -22,6 +22,7 @@ import {
   UNSORTED_FOLDER_ID,
   type ImageItem,
   type Item,
+  type PixivBookmark,
   type UserItem,
   type WorkItem,
   type WorkSnapshot,
@@ -91,9 +92,25 @@ function makeUser(
   };
 }
 
+function makeBookmark(
+  illustId: string,
+  overrides: Partial<PixivBookmark> = {},
+): PixivBookmark {
+  return {
+    illustId,
+    bookmarkId: illustId,
+    private: false,
+    snapshot: makeWorkSnapshot({ title: `Bookmark ${illustId}` }),
+    firstSeenAt: 1000,
+    lastSeenAt: 2000,
+    ...overrides,
+  };
+}
+
 function toBackupData(
   file: Partial<ExportFile>,
   thumbs: Map<string, ThumbEntry> = new Map(),
+  archiveThumbs: Map<string, ThumbEntry> = new Map(),
 ): BackupData {
   const res = parseExportFile(
     {
@@ -108,6 +125,7 @@ function toBackupData(
       ...file,
     },
     thumbs,
+    archiveThumbs,
   );
   if (!res.ok) throw new Error(`unexpected parse error: ${res.error}`);
   return res.data;
@@ -357,6 +375,179 @@ describe('Library unit (countLibrary, countFile, replaceLibrary)', () => {
 
     const w1 = await db.folderItems.where('itemKey').equals('work:1').toArray();
     expect(w1.map((m) => m.folderId)).toEqual([UNSORTED_FOLDER_ID]);
+  });
+
+  it('leaves existing pixiv bookmark archive untouched when file has no pixivBookmarks', async () => {
+    await db.items.add(makeWork('100'));
+    await db.pixivBookmarks.add(makeBookmark('500'));
+    await db.pixivBookmarkThumbs.add({
+      illustId: '500',
+      blob: new Blob(['keep-me'], { type: 'image/webp' }),
+      mime: 'image/webp',
+      savedAt: 100,
+    });
+
+    const data = toBackupData({
+      scope: { type: 'all' },
+      items: [makeWork('200')],
+    });
+    const summary = await replaceLibrary(db, data, { writeThumbs: false });
+    expect(summary.archive).toBeUndefined();
+    expect(await db.items.get('work:100')).toBeUndefined();
+    expect(await db.items.get('work:200')).toBeDefined();
+    expect(await db.pixivBookmarks.get('500')).toBeDefined();
+    expect(await db.pixivBookmarkThumbs.get('500')).toBeDefined();
+  });
+
+  it('merges pixivBookmarks into archive while replacing library tables, applying lastSeenAt, firstSeenAt min, and thumb rules', async () => {
+    // Existing library item that should be replaced
+    await db.items.add(makeWork('100'));
+
+    // Existing archive records:
+    // 1) 'keep-local-only': not in incoming file -> must stay untouched
+    // 2) 'incoming-wins': local lastSeenAt=2000, incoming lastSeenAt=3000 -> incoming wins, min firstSeenAt=500, incoming thumb overwrites
+    // 3) 'local-wins-with-thumb': local lastSeenAt=4000, incoming lastSeenAt=3000 -> local wins, min firstSeenAt=100, local thumb kept
+    // 4) 'local-wins-no-thumb': local lastSeenAt=4000, incoming lastSeenAt=4000 (tie -> local wins), no local thumb -> incoming thumb written
+    await db.pixivBookmarks.bulkAdd([
+      makeBookmark('keep-local-only', { firstSeenAt: 100, lastSeenAt: 200 }),
+      makeBookmark('incoming-wins', {
+        firstSeenAt: 500,
+        lastSeenAt: 2000,
+        deletedAt: 1800,
+        snapshot: makeWorkSnapshot({ title: 'Local Old' }),
+      }),
+      makeBookmark('local-wins-with-thumb', {
+        firstSeenAt: 800,
+        lastSeenAt: 4000,
+        removedAt: 3500,
+        snapshot: makeWorkSnapshot({ title: 'Local New' }),
+      }),
+      makeBookmark('local-wins-no-thumb', {
+        firstSeenAt: 900,
+        lastSeenAt: 4000,
+        snapshot: makeWorkSnapshot({ title: 'Local Tie' }),
+      }),
+    ]);
+
+    const localThumbOld = new Uint8Array([1, 1, 1]);
+    const localThumbKeep = new Uint8Array([2, 2, 2]);
+    await db.pixivBookmarkThumbs.bulkAdd([
+      {
+        illustId: 'incoming-wins',
+        blob: new Blob([localThumbOld], { type: 'image/webp' }),
+        mime: 'image/webp',
+        savedAt: 10,
+      },
+      {
+        illustId: 'local-wins-with-thumb',
+        blob: new Blob([localThumbKeep], { type: 'image/webp' }),
+        mime: 'image/webp',
+        savedAt: 10,
+      },
+    ]);
+
+    const incThumbNew = new Uint8Array([9, 1]);
+    const incThumbWin = new Uint8Array([9, 2]);
+    const incThumbIgnored = new Uint8Array([9, 3]);
+    const incThumbFill = new Uint8Array([9, 4]);
+
+    const data = toBackupData(
+      {
+        scope: { type: 'all' },
+        items: [makeWork('200')],
+        pixivBookmarks: {
+          ownerUserId: '123',
+          records: [
+            makeBookmark('brand-new', { firstSeenAt: 300, lastSeenAt: 500 }),
+            makeBookmark('incoming-wins', {
+              firstSeenAt: 1000,
+              lastSeenAt: 3000,
+              removedAt: 2900,
+              snapshot: makeWorkSnapshot({ title: 'Incoming Newer' }),
+            }),
+            makeBookmark('local-wins-with-thumb', {
+              firstSeenAt: 100,
+              lastSeenAt: 3000,
+              deletedAt: 2500,
+              snapshot: makeWorkSnapshot({ title: 'Incoming Older' }),
+            }),
+            makeBookmark('local-wins-no-thumb', {
+              firstSeenAt: 950,
+              lastSeenAt: 4000,
+              snapshot: makeWorkSnapshot({ title: 'Incoming Tie' }),
+            }),
+          ],
+        },
+      },
+      new Map(),
+      new Map([
+        ['brand-new', { blob: new Blob([incThumbNew], { type: 'image/jpeg' }), mime: 'image/jpeg' }],
+        ['incoming-wins', { blob: new Blob([incThumbWin], { type: 'image/png' }), mime: 'image/png' }],
+        ['local-wins-with-thumb', { blob: new Blob([incThumbIgnored], { type: 'image/png' }), mime: 'image/png' }],
+        ['local-wins-no-thumb', { blob: new Blob([incThumbFill], { type: 'image/webp' }), mime: 'image/webp' }],
+      ]),
+    );
+
+    // writeThumbs: false must NOT block archive thumbs
+    const summary = await replaceLibrary(db, data, {
+      writeThumbs: false,
+      now: () => 9999,
+    });
+
+    // Library tables replaced
+    expect(await db.items.get('work:100')).toBeUndefined();
+    expect(await db.items.get('work:200')).toBeDefined();
+
+    // Archive summary
+    expect(summary.archive).toEqual({
+      added: 1,
+      updated: 1,
+      kept: 2,
+      thumbsWritten: 3,
+    });
+
+    // Local-only record still present
+    expect(await db.pixivBookmarks.get('keep-local-only')).toBeDefined();
+
+    // Brand new inserted
+    expect((await db.pixivBookmarks.get('brand-new'))?.firstSeenAt).toBe(300);
+
+    // Incoming won: winner's fields + deletedAt/removedAt, min(firstSeenAt)
+    const incWin = await db.pixivBookmarks.get('incoming-wins');
+    expect(incWin?.snapshot.title).toBe('Incoming Newer');
+    expect(incWin?.firstSeenAt).toBe(500);
+    expect(incWin?.lastSeenAt).toBe(3000);
+    expect(incWin?.deletedAt).toBeUndefined();
+    expect(incWin?.removedAt).toBe(2900);
+
+    // Local won with thumb: local's fields + deletedAt/removedAt, min(firstSeenAt)
+    const locWin = await db.pixivBookmarks.get('local-wins-with-thumb');
+    expect(locWin?.snapshot.title).toBe('Local New');
+    expect(locWin?.firstSeenAt).toBe(100);
+    expect(locWin?.lastSeenAt).toBe(4000);
+    expect(locWin?.removedAt).toBe(3500);
+    expect(locWin?.deletedAt).toBeUndefined();
+
+    // Tie: local won
+    const locTie = await db.pixivBookmarks.get('local-wins-no-thumb');
+    expect(locTie?.snapshot.title).toBe('Local Tie');
+    expect(locTie?.firstSeenAt).toBe(900);
+
+    // Archive thumbs checks
+    const tNew = await db.pixivBookmarkThumbs.get('brand-new');
+    expect(new Uint8Array(await tNew!.blob.arrayBuffer())).toEqual(incThumbNew);
+    expect(tNew?.savedAt).toBe(9999);
+
+    const tWin = await db.pixivBookmarkThumbs.get('incoming-wins');
+    expect(new Uint8Array(await tWin!.blob.arrayBuffer())).toEqual(incThumbWin);
+    expect(tWin?.mime).toBe('image/png');
+
+    const tKept = await db.pixivBookmarkThumbs.get('local-wins-with-thumb');
+    expect(new Uint8Array(await tKept!.blob.arrayBuffer())).toEqual(localThumbKeep);
+    expect(tKept?.savedAt).toBe(10);
+
+    const tFill = await db.pixivBookmarkThumbs.get('local-wins-no-thumb');
+    expect(new Uint8Array(await tFill!.blob.arrayBuffer())).toEqual(incThumbFill);
   });
 });
 
@@ -681,5 +872,33 @@ describe('Part unit (previewPartImport, importPart)', () => {
       .equals('work:1')
       .toArray();
     expect(memberships.map((m) => m.folderId)).toEqual([importedFolder.id]);
+  });
+
+  it('part import ignores pixivBookmarks and leaves existing archive untouched', async () => {
+    await db.pixivBookmarks.add(makeBookmark('existing-1'));
+
+    const folderData = toBackupData(
+      {
+        scope: { type: 'folder' },
+        folders: [{ id: 'ff1', name: 'Pack', categoryId: null, order: 0, createdAt: 10 }],
+        items: [makeWork('1')],
+        folderItems: [{ folderId: 'ff1', itemKey: 'work:1', addedAt: 100 }],
+        pixivBookmarks: {
+          ownerUserId: '1',
+          records: [makeBookmark('should-be-ignored')],
+        },
+      },
+      new Map(),
+      new Map([
+        ['should-be-ignored', { blob: new Blob(['x']), mime: 'image/webp' }],
+      ]),
+    );
+
+    const res = await importPart(db, folderData, 'Pack', { writeThumbs: true });
+    expect(res.ok).toBe(true);
+    expect(await db.pixivBookmarks.count()).toBe(1);
+    expect(await db.pixivBookmarks.get('existing-1')).toBeDefined();
+    expect(await db.pixivBookmarks.get('should-be-ignored')).toBeUndefined();
+    expect(await db.pixivBookmarkThumbs.count()).toBe(0);
   });
 });

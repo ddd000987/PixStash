@@ -10,6 +10,8 @@ import {
   type Folder,
   type FolderItem,
   type Item,
+  type PixivBookmark,
+  type PixivBookmarkThumb,
   type Thumb,
 } from '../types';
 import type {
@@ -19,6 +21,7 @@ import type {
   PartImportResult,
   PartKind,
   PartPreview,
+  ReplaceArchiveSummary,
   ReplaceSummary,
 } from './types';
 
@@ -80,6 +83,16 @@ export function countFile(data: BackupData): LibraryCounts {
   };
 }
 
+function clonePixivBookmark(record: PixivBookmark): PixivBookmark {
+  return {
+    ...record,
+    snapshot: {
+      ...record.snapshot,
+      tags: [...record.snapshot.tags],
+    },
+  };
+}
+
 /** Wipe the library and load a scope 'all' file, in one transaction. */
 export async function replaceLibrary(
   database: PixStashDB,
@@ -115,6 +128,7 @@ export async function replaceLibrary(
       });
     }
   }
+  const incomingArchive = data.file.pixivBookmarks;
 
   return database.transaction(
     'rw',
@@ -124,6 +138,8 @@ export async function replaceLibrary(
       database.folders,
       database.folderItems,
       database.thumbs,
+      database.pixivBookmarks,
+      database.pixivBookmarkThumbs,
     ],
     async () => {
       await Promise.all([
@@ -159,8 +175,79 @@ export async function replaceLibrary(
         items.map((i) => i.key),
       );
 
+      let archive: ReplaceArchiveSummary | undefined;
+      if (incomingArchive !== undefined) {
+        const records = incomingArchive.records;
+        let added = 0;
+        let updated = 0;
+        let kept = 0;
+        let thumbsWritten = 0;
+
+        if (records.length > 0) {
+          const ids = records.map((r) => r.illustId);
+          const [existingRecords, existingThumbs] = await Promise.all([
+            database.pixivBookmarks.bulkGet(ids),
+            database.pixivBookmarkThumbs.bulkGet(ids),
+          ]);
+
+          const recordsToPut: PixivBookmark[] = [];
+          const thumbsToPut: PixivBookmarkThumb[] = [];
+
+          for (let i = 0; i < records.length; i += 1) {
+            const incoming = records[i]!;
+            const local = existingRecords[i];
+            const localThumb = existingThumbs[i];
+            let incomingWon = false;
+
+            if (!local) {
+              recordsToPut.push(clonePixivBookmark(incoming));
+              added += 1;
+              incomingWon = true;
+            } else {
+              const firstSeenAt = Math.min(
+                local.firstSeenAt,
+                incoming.firstSeenAt,
+              );
+              if (incoming.lastSeenAt > local.lastSeenAt) {
+                recordsToPut.push({
+                  ...clonePixivBookmark(incoming),
+                  firstSeenAt,
+                });
+                updated += 1;
+                incomingWon = true;
+              } else {
+                if (firstSeenAt !== local.firstSeenAt) {
+                  recordsToPut.push({ ...local, firstSeenAt });
+                }
+                kept += 1;
+              }
+            }
+
+            const incomingThumb = data.archiveThumbs.get(incoming.illustId);
+            if (incomingThumb && (incomingWon || !localThumb)) {
+              thumbsToPut.push({
+                illustId: incoming.illustId,
+                blob: incomingThumb.blob,
+                mime: incomingThumb.mime,
+                savedAt: now,
+              });
+              thumbsWritten += 1;
+            }
+          }
+
+          if (recordsToPut.length > 0) {
+            await database.pixivBookmarks.bulkPut(recordsToPut);
+          }
+          if (thumbsToPut.length > 0) {
+            await database.pixivBookmarkThumbs.bulkPut(thumbsToPut);
+          }
+        }
+
+        archive = { added, updated, kept, thumbsWritten };
+      }
+
       const counts = await readLibraryCounts(database);
-      return { counts };
+      return archive ? { counts, archive } : { counts };
     },
   );
 }

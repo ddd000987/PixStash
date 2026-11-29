@@ -613,5 +613,168 @@ describe('parseExportFile', () => {
     expect(res.data.file.version).toBe(2);
     expect(res.data.file.items).toHaveLength(1);
     expect('rating' in res.data.file.items[0]!).toBe(false);
+    expect(res.data.file.pixivBookmarks).toBeUndefined();
+    expect(res.data.archiveThumbs.size).toBe(0);
+  });
+
+  it('validates pixivBookmarks for all scope, drops invalid records, deduplicates by larger lastSeenAt, and filters archiveThumbs', () => {
+    const validSnap = {
+      title: 'Title',
+      userId: '10',
+      userName: 'Author',
+      tags: ['t1'],
+    };
+    const raw = validBase({
+      pixivBookmarks: {
+        ownerUserId: '42',
+        records: [
+          {
+            illustId: '100',
+            bookmarkId: '1000',
+            private: false,
+            snapshot: validSnap,
+            firstSeenAt: 100,
+            lastSeenAt: 200,
+            deletedAt: 150,
+          },
+          // Duplicate illustId with newer lastSeenAt -> replaces the one above, +1 invalid
+          {
+            illustId: '100',
+            bookmarkId: '1001',
+            private: true,
+            snapshot: { ...validSnap, title: 'Newer' },
+            firstSeenAt: 120,
+            lastSeenAt: 300,
+            removedAt: 280,
+          },
+          // Duplicate illustId with older lastSeenAt -> dropped, +1 invalid
+          {
+            illustId: '100',
+            bookmarkId: '999',
+            private: false,
+            snapshot: { ...validSnap, title: 'Older' },
+            firstSeenAt: 50,
+            lastSeenAt: 150,
+          },
+          // Invalid: missing private boolean
+          {
+            illustId: '200',
+            bookmarkId: '2000',
+            snapshot: validSnap,
+            firstSeenAt: 100,
+            lastSeenAt: 200,
+          },
+          // Invalid: bad snapshot
+          {
+            illustId: '201',
+            bookmarkId: '2001',
+            private: false,
+            snapshot: { title: 123 },
+            firstSeenAt: 100,
+            lastSeenAt: 200,
+          },
+          // Invalid: non-numeric lastSeenAt
+          {
+            illustId: '202',
+            bookmarkId: '2002',
+            private: false,
+            snapshot: validSnap,
+            firstSeenAt: 100,
+            lastSeenAt: 'bad',
+          },
+        ],
+      },
+    });
+
+    const archiveThumbs = new Map<string, ThumbEntry>([
+      ['100', { blob: new Blob(['ok']), mime: 'image/webp' }],
+      ['200', { blob: new Blob(['dropped']), mime: 'image/webp' }],
+    ]);
+
+    const res = parseExportFile(raw, new Map(), archiveThumbs);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.data.invalid).toBe(5);
+    expect(res.data.file.pixivBookmarks?.ownerUserId).toBe('42');
+    expect(res.data.file.pixivBookmarks?.records).toHaveLength(1);
+    const rec = res.data.file.pixivBookmarks!.records[0]!;
+    expect(rec.illustId).toBe('100');
+    expect(rec.bookmarkId).toBe('1001');
+    expect(rec.private).toBe(true);
+    expect(rec.snapshot.title).toBe('Newer');
+    expect(rec.lastSeenAt).toBe(300);
+    expect(rec.deletedAt).toBeUndefined();
+    expect(rec.removedAt).toBe(280);
+    expect([...res.data.archiveThumbs.keys()]).toEqual(['100']);
+  });
+
+  it('treats malformed pixivBookmarks container as absent and counts it as invalid', () => {
+    const res1 = parseExportFile(validBase({ pixivBookmarks: 'nope' }));
+    expect(res1.ok).toBe(true);
+    if (res1.ok) {
+      expect(res1.data.file.pixivBookmarks).toBeUndefined();
+      expect(res1.data.invalid).toBe(1);
+    }
+
+    const res2 = parseExportFile(
+      validBase({ pixivBookmarks: { ownerUserId: '1', records: 'not-array' } }),
+    );
+    expect(res2.ok).toBe(true);
+    if (res2.ok) {
+      expect(res2.data.file.pixivBookmarks).toBeUndefined();
+      expect(res2.data.invalid).toBe(1);
+    }
+  });
+
+  it('ignores pixivBookmarks and archiveThumbs for category and folder scopes', () => {
+    const archive = {
+      ownerUserId: '42',
+      records: [
+        {
+          illustId: '100',
+          bookmarkId: '1000',
+          private: false,
+          snapshot: { title: 'T', userId: '1', userName: 'A', tags: [] },
+          firstSeenAt: 100,
+          lastSeenAt: 200,
+        },
+      ],
+    };
+    const archiveThumbs = new Map<string, ThumbEntry>([
+      ['100', { blob: new Blob(['a']), mime: 'image/webp' }],
+    ]);
+
+    const catRes = parseExportFile(
+      validBase({
+        scope: { type: 'category' },
+        categories: [{ id: 'c1', name: 'Cat', order: 0, createdAt: 1 }],
+        pixivBookmarks: archive,
+      }),
+      new Map(),
+      archiveThumbs,
+    );
+    expect(catRes.ok).toBe(true);
+    if (catRes.ok) {
+      expect(catRes.data.file.pixivBookmarks).toBeUndefined();
+      expect(catRes.data.archiveThumbs.size).toBe(0);
+      expect(catRes.data.invalid).toBe(0);
+    }
+
+    const folderRes = parseExportFile(
+      validBase({
+        scope: { type: 'folder' },
+        folders: [{ id: 'f1', name: 'Fol', categoryId: null, order: 0, createdAt: 1 }],
+        pixivBookmarks: archive,
+      }),
+      new Map(),
+      archiveThumbs,
+    );
+    expect(folderRes.ok).toBe(true);
+    if (folderRes.ok) {
+      expect(folderRes.data.file.pixivBookmarks).toBeUndefined();
+      expect(folderRes.data.archiveThumbs.size).toBe(0);
+      expect(folderRes.data.invalid).toBe(0);
+    }
   });
 });

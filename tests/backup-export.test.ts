@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   buildExport,
+  collectArchiveThumbs,
   collectThumbs,
   exportFileName,
 } from '../src/lib/backup/export';
@@ -10,6 +11,7 @@ import { ensureUnsortedFolder, PixStashDB } from '../src/lib/db';
 import {
   UNSORTED_FOLDER_ID,
   type Item,
+  type PixivBookmark,
   type WorkSnapshot,
 } from '../src/lib/types';
 
@@ -182,6 +184,113 @@ describe('buildExport', () => {
     await expect(
       buildExport(db, { type: 'folder', folderId: UNSORTED_FOLDER_ID }),
     ).rejects.toThrow('unknownFolder');
+  });
+
+  it('excludes pixivBookmarks by default and includes it only for all scope with option', async () => {
+    const bookmarks: PixivBookmark[] = [
+      {
+        illustId: '200',
+        bookmarkId: '9',
+        private: false,
+        snapshot: makeWorkSnapshot('B200'),
+        firstSeenAt: 100,
+        lastSeenAt: 200,
+      },
+      {
+        illustId: '100',
+        bookmarkId: '100',
+        private: true,
+        snapshot: makeWorkSnapshot('B100'),
+        firstSeenAt: 100,
+        lastSeenAt: 300,
+        deletedAt: 250,
+      },
+      {
+        illustId: '150',
+        bookmarkId: '100',
+        private: false,
+        snapshot: makeWorkSnapshot('B150'),
+        firstSeenAt: 100,
+        lastSeenAt: 250,
+      },
+    ];
+    await db.pixivBookmarks.bulkAdd(bookmarks);
+
+    // Default: excluded
+    const defaultExport = await buildExport(db, { type: 'all' }, fixedNow);
+    expect(defaultExport.pixivBookmarks).toBeUndefined();
+
+    // Included for all scope with option: sorted by bookmarkId numeric desc then illustId asc
+    const withArchive = await buildExport(db, { type: 'all' }, fixedNow, {
+      includePixivBookmarks: true,
+      pixivOwnerUserId: '777',
+    });
+    expect(withArchive.pixivBookmarks?.ownerUserId).toBe('777');
+    expect(withArchive.pixivBookmarks?.records.map((r) => r.illustId)).toEqual([
+      '100',
+      '150',
+      '200',
+    ]);
+
+    // ownerUserId defaults to null
+    const withNullOwner = await buildExport(db, { type: 'all' }, fixedNow, {
+      includePixivBookmarks: true,
+    });
+    expect(withNullOwner.pixivBookmarks?.ownerUserId).toBeNull();
+
+    // Ignored for category and folder scopes even when option is true
+    const catExport = await buildExport(
+      db,
+      { type: 'category', categoryId: 'cat-a' },
+      fixedNow,
+      { includePixivBookmarks: true, pixivOwnerUserId: '777' },
+    );
+    expect(catExport.pixivBookmarks).toBeUndefined();
+
+    const folderExport = await buildExport(
+      db,
+      { type: 'folder', folderId: 'f-a1' },
+      fixedNow,
+      { includePixivBookmarks: true, pixivOwnerUserId: '777' },
+    );
+    expect(folderExport.pixivBookmarks).toBeUndefined();
+  });
+});
+
+describe('collectArchiveThumbs', () => {
+  it('collects archive thumbs only when pixivBookmarks are present in the export file', async () => {
+    await db.pixivBookmarks.add({
+      illustId: '500',
+      bookmarkId: '10',
+      private: false,
+      snapshot: makeWorkSnapshot('B500'),
+      firstSeenAt: 10,
+      lastSeenAt: 20,
+    });
+    await db.pixivBookmarkThumbs.bulkAdd([
+      {
+        illustId: '500',
+        blob: new Blob(['a500'], { type: 'image/webp' }),
+        mime: 'image/webp',
+        savedAt: 100,
+      },
+      {
+        illustId: '999',
+        blob: new Blob(['orphan'], { type: 'image/jpeg' }),
+        mime: 'image/jpeg',
+        savedAt: 100,
+      },
+    ]);
+
+    const withoutArchive = await buildExport(db, { type: 'all' });
+    expect((await collectArchiveThumbs(db, withoutArchive)).size).toBe(0);
+
+    const withArchive = await buildExport(db, { type: 'all' }, new Date(), {
+      includePixivBookmarks: true,
+    });
+    const thumbs = await collectArchiveThumbs(db, withArchive);
+    expect([...thumbs.keys()]).toEqual(['500']);
+    expect(thumbs.get('500')?.mime).toBe('image/webp');
   });
 });
 

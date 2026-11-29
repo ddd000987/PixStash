@@ -10,6 +10,7 @@
     ReplaceSummary,
   } from '../../lib/backup/types';
   import { readBackupFile } from '../../lib/backup/zip';
+  import { PIXIV_USER_ID_STORAGE_KEY } from '../../lib/bookmarkArchive';
   import { db } from '../../lib/db';
   import { sendRequest } from '../../lib/messages';
   import { formatErrorDetail, parseErrorKey } from './backup';
@@ -40,6 +41,7 @@
   let password = $state('');
   let passwordError = $state<string | null>(null);
   let unlocking = $state(false);
+  let localPixivUserId = $state<string | null>(null);
   let activeRun = 0;
 
   const busy = $derived(
@@ -47,6 +49,27 @@
   );
   const canReplace = $derived(
     phase === 'warning' && acknowledged && backupData !== null,
+  );
+  const archiveCount = $derived(
+    backupData?.file.pixivBookmarks?.records.length ?? 0,
+  );
+  const archiveThumbCount = $derived(backupData?.archiveThumbs.size ?? 0);
+  const archiveOwnerMismatch = $derived.by(() => {
+    const fileOwner = backupData?.file.pixivBookmarks?.ownerUserId;
+    return Boolean(
+      archiveCount > 0 &&
+        fileOwner &&
+        localPixivUserId &&
+        fileOwner !== localPixivUserId,
+    );
+  });
+  const archiveWroteRecords = $derived(
+    Boolean(
+      summary?.archive &&
+        (summary.archive.added > 0 ||
+          summary.archive.updated > 0 ||
+          summary.archive.thumbsWritten > 0),
+    ),
   );
 
   function focusOnMount(node: HTMLInputElement): void {
@@ -100,12 +123,22 @@
         return;
       }
 
-      const current = await countLibrary(db);
+      const [current, storedUserId] = await Promise.all([
+        countLibrary(db),
+        browser.storage.local
+          .get(PIXIV_USER_ID_STORAGE_KEY)
+          .then((stored) => {
+            const rawId = stored[PIXIV_USER_ID_STORAGE_KEY];
+            return typeof rawId === 'string' && rawId.length > 0 ? rawId : null;
+          })
+          .catch(() => null),
+      ]);
       if (runId !== activeRun) return;
 
       backupData = res.data;
       currentCounts = current;
       fileCounts = countFile(res.data);
+      localPixivUserId = storedUserId;
       phase = 'warning';
     } catch (err) {
       if (runId !== activeRun) return;
@@ -146,6 +179,7 @@
     password = '';
     passwordError = null;
     unlocking = false;
+    localPixivUserId = null;
 
     void loadFile(state.file, runId);
 
@@ -321,6 +355,28 @@
           </tbody>
         </table>
 
+        {#if archiveCount > 0}
+          <div class="archive-preview">
+            <p class="archive-preview-line">
+              {app.tr('import.library.archivePreview', { count: archiveCount })}
+            </p>
+            {#if archiveThumbCount > 0}
+              <p class="dialog-hint">
+                {app.tr('import.library.archiveThumbs', {
+                  count: archiveThumbCount,
+                })}
+              </p>
+            {/if}
+          </div>
+        {/if}
+
+        {#if archiveOwnerMismatch}
+          <div class="banner banner-warning" role="alert">
+            <Icon name="alert" size={20} class="banner-icon" />
+            <span>{app.tr('import.library.archiveOwnerMismatch')}</span>
+          </div>
+        {/if}
+
         <div class="meta-bar">
           <span>
             {app.tr('import.meta.exportedAt', {
@@ -385,6 +441,18 @@
             folders: summary.counts.folders,
           })}
         </p>
+        {#if summary.archive && (summary.archive.added > 0 || summary.archive.updated > 0 || summary.archive.kept > 0)}
+          <p class="summary-text">
+            {app.tr('import.library.archiveSummary', {
+              added: summary.archive.added,
+              updated: summary.archive.updated,
+              kept: summary.archive.kept,
+            })}
+          </p>
+        {/if}
+        {#if archiveWroteRecords && !app.settings.keepPixivBookmarks}
+          <p class="dialog-hint">{app.tr('import.library.archiveOffHint')}</p>
+        {/if}
         <div class="dialog-actions">
           <button type="button" class="btn btn-primary" onclick={close}>
             {app.tr('dialog.close')}
@@ -445,6 +513,21 @@
     width: 110px;
     text-align: right;
     font-variant-numeric: tabular-nums;
+  }
+
+  .archive-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+  }
+
+  .archive-preview-line {
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text-1);
   }
 
   .meta-bar {

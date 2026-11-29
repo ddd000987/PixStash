@@ -1,19 +1,29 @@
 import type { PixStashDB } from '../db';
+import { compareNumericIdAsc } from '../library/archiveQuery';
 import {
   UNSORTED_FOLDER_ID,
   type Category,
   type Folder,
   type FolderItem,
   type Item,
+  type PixivBookmark,
 } from '../types';
 import {
   EXPORT_FORMAT,
   EXPORT_VERSION,
   type ExportFile,
+  type ExportPixivBookmarks,
   type ExportRequest,
   type ExportScope,
   type ThumbEntry,
 } from './types';
+
+export interface BuildExportOptions {
+  /** Include the Pixiv bookmark archive. Only honoured for scope `all`. */
+  includePixivBookmarks?: boolean;
+  /** Signed-in Pixiv user id at export time, or null when unknown. */
+  pixivOwnerUserId?: string | null;
+}
 
 function compareStr(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -51,31 +61,54 @@ function sortFolderItems(folderItems: FolderItem[]): FolderItem[] {
   );
 }
 
+function sortPixivBookmarks(bookmarks: PixivBookmark[]): PixivBookmark[] {
+  return [...bookmarks].sort(
+    (a, b) =>
+      compareNumericIdAsc(b.bookmarkId, a.bookmarkId) ||
+      compareStr(a.illustId, b.illustId),
+  );
+}
+
 /** Read the database and build an export file for the given scope. */
 export async function buildExport(
   database: PixStashDB,
   request: ExportRequest,
   now: Date = new Date(),
+  options?: BuildExportOptions,
 ): Promise<ExportFile> {
   let scope: ExportScope;
   let categories: Category[] = [];
   let folders: Folder[] = [];
   let items: Item[] = [];
   let folderItems: FolderItem[] = [];
+  let pixivBookmarks: ExportPixivBookmarks | undefined;
 
   if (request.type === 'all') {
     scope = { type: 'all' };
-    const [allCategories, allFolders, allItems, allFolderItems] =
-      await Promise.all([
-        database.categories.toArray(),
-        database.folders.toArray(),
-        database.items.toArray(),
-        database.folderItems.toArray(),
-      ]);
+    const includeArchive = options?.includePixivBookmarks === true;
+    const [
+      allCategories,
+      allFolders,
+      allItems,
+      allFolderItems,
+      allPixivBookmarks,
+    ] = await Promise.all([
+      database.categories.toArray(),
+      database.folders.toArray(),
+      database.items.toArray(),
+      database.folderItems.toArray(),
+      includeArchive ? database.pixivBookmarks.toArray() : Promise.resolve(null),
+    ]);
     categories = sortCategories(allCategories);
     folders = sortFolders(allFolders);
     items = sortItems(allItems);
     folderItems = sortFolderItems(allFolderItems);
+    if (allPixivBookmarks !== null) {
+      pixivBookmarks = {
+        ownerUserId: options?.pixivOwnerUserId ?? null,
+        records: sortPixivBookmarks(allPixivBookmarks),
+      };
+    }
   } else if (request.type === 'category') {
     const category = await database.categories.get(request.categoryId);
     if (!category) {
@@ -147,6 +180,7 @@ export async function buildExport(
     folders,
     items,
     folderItems,
+    ...(pixivBookmarks !== undefined ? { pixivBookmarks } : {}),
   };
 }
 
@@ -163,6 +197,25 @@ export async function collectThumbs(
   for (const thumb of rows) {
     if (thumb) {
       result.set(thumb.itemKey, { blob: thumb.blob, mime: thumb.mime });
+    }
+  }
+  return result;
+}
+
+/** Archived Pixiv bookmark thumbnails for the file's archive records, by illustId. */
+export async function collectArchiveThumbs(
+  database: PixStashDB,
+  file: ExportFile,
+): Promise<Map<string, ThumbEntry>> {
+  const result = new Map<string, ThumbEntry>();
+  const records = file.pixivBookmarks?.records;
+  if (!records || records.length === 0) return result;
+
+  const ids = records.map((rec) => rec.illustId);
+  const rows = await database.pixivBookmarkThumbs.bulkGet(ids);
+  for (const thumb of rows) {
+    if (thumb) {
+      result.set(thumb.illustId, { blob: thumb.blob, mime: thumb.mime });
     }
   }
   return result;

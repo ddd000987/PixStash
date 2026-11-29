@@ -2,11 +2,13 @@
   import { encryptBytes, toBufferSource } from '../../lib/backup/crypto';
   import {
     buildExport,
+    collectArchiveThumbs,
     collectThumbs,
     exportFileName,
   } from '../../lib/backup/export';
   import type { ExportFile, ThumbEntry } from '../../lib/backup/types';
   import { jsonBlob, packZip } from '../../lib/backup/zip';
+  import { PIXIV_USER_ID_STORAGE_KEY } from '../../lib/bookmarkArchive';
   import { db } from '../../lib/db';
   import { downloadBlob, formatErrorDetail } from './backup';
   import Icon from './Icon.svelte';
@@ -25,6 +27,11 @@
   let protectWithPassword = $state(false);
   let password = $state('');
   let confirmPassword = $state('');
+  let includePixivBookmarks = $state(false);
+  let archiveCount = $state(0);
+  let archiveThumbCount = $state(0);
+  let archiveHasPrivate = $state(false);
+  let pixivOwnerUserId = $state<string | null>(null);
 
   const passwordMismatch = $derived(
     protectWithPassword &&
@@ -70,14 +77,43 @@
     protectWithPassword = false;
     password = '';
     confirmPassword = '';
+    includePixivBookmarks = false;
+    archiveCount = 0;
+    archiveThumbCount = 0;
+    archiveHasPrivate = false;
+    pixivOwnerUserId = null;
 
     let cancelled = false;
 
     void (async () => {
       try {
-        const file = await buildExport(db, state.request);
+        const [file, archiveMeta] = await Promise.all([
+          buildExport(db, state.request),
+          state.request.type === 'all'
+            ? Promise.all([
+                db.pixivBookmarks.count(),
+                db.pixivBookmarkThumbs.count(),
+                db.pixivBookmarks.filter((b) => b.private).count(),
+                browser.storage.local
+                  .get(PIXIV_USER_ID_STORAGE_KEY)
+                  .then((stored) => {
+                    const rawId = stored[PIXIV_USER_ID_STORAGE_KEY];
+                    return typeof rawId === 'string' && rawId.length > 0
+                      ? rawId
+                      : null;
+                  })
+                  .catch(() => null),
+              ])
+            : Promise.resolve(null),
+        ]);
         if (cancelled) return;
         exportFile = file;
+        if (archiveMeta) {
+          archiveCount = archiveMeta[0];
+          archiveThumbCount = archiveMeta[1];
+          archiveHasPrivate = archiveMeta[2] > 0;
+          pixivOwnerUserId = archiveMeta[3];
+        }
         building = false;
         countingThumbs = true;
 
@@ -129,13 +165,27 @@
 
   async function runExport(): Promise<void> {
     if (!canExport || !exportFile || !format) return;
+    const state = app.exportDialog;
+    if (!state) return;
     exporting = true;
     try {
       const ext = format;
+      const withArchive =
+        state.request.type === 'all' && includePixivBookmarks && archiveCount > 0;
+      const fileToExport = withArchive
+        ? await buildExport(db, state.request, new Date(), {
+            includePixivBookmarks: true,
+            pixivOwnerUserId,
+          })
+        : exportFile;
+      const archiveThumbs =
+        withArchive && ext === 'zip'
+          ? await collectArchiveThumbs(db, fileToExport)
+          : undefined;
       const plainBlob =
         ext === 'json'
-          ? jsonBlob(exportFile)
-          : await packZip(exportFile, thumbs ?? new Map());
+          ? jsonBlob(fileToExport)
+          : await packZip(fileToExport, thumbs ?? new Map(), archiveThumbs);
       let outBlob: Blob;
       let filename: string;
       if (protectWithPassword) {
@@ -150,7 +200,7 @@
         filename = exportFileName(new Date(), ext);
       }
       downloadBlob(outBlob, filename);
-      const count = exportFile.items.length;
+      const count = fileToExport.items.length;
       password = '';
       confirmPassword = '';
       exporting = false;
@@ -228,6 +278,24 @@
           </label>
         </fieldset>
 
+        {#if app.exportDialog.request.type === 'all' && archiveCount > 0}
+          <div class="archive-section">
+            <label class="check-row">
+              <input
+                type="checkbox"
+                bind:checked={includePixivBookmarks}
+                disabled={exporting}
+              />
+              <span>{app.tr('export.includeArchive', { count: archiveCount })}</span>
+            </label>
+            {#if includePixivBookmarks && format === 'zip'}
+              <p class="dialog-hint">
+                {app.tr('export.archiveZipHint', { count: archiveThumbCount })}
+              </p>
+            {/if}
+          </div>
+        {/if}
+
         <div class="password-section">
           <label class="switch-row">
             <span>{app.tr('password.protect')}</span>
@@ -238,6 +306,12 @@
               disabled={exporting}
             />
           </label>
+
+          {#if includePixivBookmarks && archiveHasPrivate}
+            <p class="dialog-hint">
+              {app.tr('export.archivePrivatePasswordHint')}
+            </p>
+          {/if}
 
           {#if protectWithPassword}
             <div class="password-fields">
@@ -319,6 +393,14 @@
     margin-bottom: 4px;
     font-size: 14px;
     font-weight: 700;
+  }
+
+  .archive-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
   }
 
   .password-section {

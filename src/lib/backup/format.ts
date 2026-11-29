@@ -8,6 +8,7 @@ import {
   type IllustType,
   type ImageItem,
   type Item,
+  type PixivBookmark,
   type UserItem,
   type UserSnapshot,
   type WorkItem,
@@ -18,6 +19,7 @@ import {
   EXPORT_FORMAT,
   EXPORT_VERSION,
   type ExportFile,
+  type ExportPixivBookmarks,
   type ExportScope,
   type ParseResult,
   type ThumbEntry,
@@ -107,6 +109,9 @@ function parseUserSnapshot(raw: unknown): UserSnapshot | null {
   };
   if (typeof raw.comment === 'string') {
     snapshot.comment = raw.comment;
+  }
+  if (typeof raw.backgroundUrl === 'string' && raw.backgroundUrl) {
+    snapshot.backgroundUrl = raw.backgroundUrl;
   }
   return snapshot;
 }
@@ -254,13 +259,48 @@ function parseFolder(raw: unknown): Folder | null {
   };
 }
 
+function parsePixivBookmark(raw: unknown): PixivBookmark | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.illustId !== 'string' ||
+    raw.illustId.length === 0 ||
+    typeof raw.bookmarkId !== 'string' ||
+    typeof raw.private !== 'boolean' ||
+    !isFiniteNumber(raw.firstSeenAt) ||
+    !isFiniteNumber(raw.lastSeenAt)
+  ) {
+    return null;
+  }
+
+  const snapshot = parseWorkSnapshot(raw.snapshot);
+  if (!snapshot) return null;
+
+  const record: PixivBookmark = {
+    illustId: raw.illustId,
+    bookmarkId: raw.bookmarkId,
+    private: raw.private,
+    snapshot,
+    firstSeenAt: raw.firstSeenAt,
+    lastSeenAt: raw.lastSeenAt,
+  };
+  if (isFiniteNumber(raw.deletedAt)) {
+    record.deletedAt = raw.deletedAt;
+  }
+  if (isFiniteNumber(raw.removedAt)) {
+    record.removedAt = raw.removedAt;
+  }
+  return record;
+}
+
 /**
  * Validate and migrate a raw parsed JSON value into BackupData.
- * `thumbs` are attached as-is (from a zip), filtered to item keys in the file.
+ * `thumbs` and `archiveThumbs` are attached as-is (from a zip), filtered to
+ * keys / illustIds present in the file.
  */
 export function parseExportFile(
   raw: unknown,
   thumbs: Map<string, ThumbEntry> = new Map(),
+  archiveThumbs: Map<string, ThumbEntry> = new Map(),
 ): ParseResult {
   if (!isRecord(raw)) {
     return { ok: false, error: 'invalidFile' };
@@ -402,10 +442,56 @@ export function parseExportFile(
     });
   }
 
+  let pixivBookmarks: ExportPixivBookmarks | undefined;
+  const archiveIllustIds = new Set<string>();
+  if (scope.type === 'all' && migrated.pixivBookmarks !== undefined) {
+    const rawArchive = migrated.pixivBookmarks;
+    if (!isRecord(rawArchive) || !Array.isArray(rawArchive.records)) {
+      invalid += 1;
+    } else {
+      const ownerUserId =
+        typeof rawArchive.ownerUserId === 'string' &&
+        rawArchive.ownerUserId.length > 0
+          ? rawArchive.ownerUserId
+          : null;
+      const byIllustId = new Map<string, PixivBookmark>();
+      for (const entry of rawArchive.records) {
+        const parsed = parsePixivBookmark(entry);
+        if (!parsed) {
+          invalid += 1;
+          continue;
+        }
+        const existing = byIllustId.get(parsed.illustId);
+        if (existing) {
+          invalid += 1;
+          if (parsed.lastSeenAt > existing.lastSeenAt) {
+            byIllustId.set(parsed.illustId, parsed);
+          }
+        } else {
+          byIllustId.set(parsed.illustId, parsed);
+        }
+      }
+      const records = [...byIllustId.values()];
+      for (const rec of records) {
+        archiveIllustIds.add(rec.illustId);
+      }
+      pixivBookmarks = { ownerUserId, records };
+    }
+  }
+
   const filteredThumbs = new Map<string, ThumbEntry>();
   for (const [key, entry] of thumbs) {
     if (itemKeys.has(key)) {
       filteredThumbs.set(key, entry);
+    }
+  }
+
+  const filteredArchiveThumbs = new Map<string, ThumbEntry>();
+  if (archiveIllustIds.size > 0) {
+    for (const [illustId, entry] of archiveThumbs) {
+      if (archiveIllustIds.has(illustId)) {
+        filteredArchiveThumbs.set(illustId, entry);
+      }
     }
   }
 
@@ -418,6 +504,7 @@ export function parseExportFile(
     folders,
     items,
     folderItems,
+    ...(pixivBookmarks !== undefined ? { pixivBookmarks } : {}),
   };
 
   return {
@@ -425,6 +512,7 @@ export function parseExportFile(
     data: {
       file,
       thumbs: filteredThumbs,
+      archiveThumbs: filteredArchiveThumbs,
       invalid,
     },
   };

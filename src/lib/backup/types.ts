@@ -1,14 +1,16 @@
 // Import / export contract. Keep in sync with docs/SPEC.md section 8.
 //
 // Two units:
-// - Library: the whole library. Importing it REPLACES the current library.
+// - Library: the whole library. Importing it REPLACES the current library
+//   (and, if the file includes an optional Pixiv bookmark archive, merges it
+//   into the local archive without clearing existing archive records).
 // - Part: one category (with its folders) or one folder. Importing it adds a
 //   new category, or a new folder under "No category". A name clash is
 //   resolved by the user: give up, or pick another name.
 //
 // Module layout:
 // - format.ts  parseExportFile(): validate and migrate raw JSON
-// - export.ts  buildExport(), collectThumbs(), exportFileName()
+// - export.ts  buildExport(), collectThumbs(), collectArchiveThumbs(), exportFileName()
 // - zip.ts     jsonBlob(), packZip(), readBackupFile()
 // - import.ts  replaceLibrary(), previewPartImport(), importPart()
 //
@@ -17,7 +19,13 @@
 // blobs cannot be passed to the service worker efficiently. The page then
 // sends `importApplied` so the background broadcasts and queues thumbs.
 
-import type { Category, Folder, FolderItem, Item } from '../types';
+import type {
+  Category,
+  Folder,
+  FolderItem,
+  Item,
+  PixivBookmark,
+} from '../types';
 
 export const EXPORT_FORMAT = 'pixstash';
 export const EXPORT_VERSION = 2;
@@ -26,6 +34,8 @@ export const EXPORT_VERSION = 2;
 export const ZIP_JSON_NAME = 'pixstash.json';
 /** Folder for thumbnails inside the zip: `thumbs/{encodeURIComponent(key)}.{ext}`. */
 export const ZIP_THUMBS_DIR = 'thumbs/';
+/** Folder for archived Pixiv bookmark thumbnails inside the zip: `pixiv-bookmarks/thumbs/{encodeURIComponent(illustId)}.{ext}`. */
+export const ZIP_ARCHIVE_THUMBS_DIR = 'pixiv-bookmarks/thumbs/';
 
 /**
  * - all: every table. Folders keep their ids; includes Unsorted.
@@ -55,6 +65,11 @@ export interface ExportFileV1 {
   folderItems: FolderItem[];
 }
 
+export interface ExportPixivBookmarks {
+  ownerUserId: string | null;
+  records: PixivBookmark[];
+}
+
 export interface ExportFileV2 {
   format: typeof EXPORT_FORMAT;
   version: 2;
@@ -65,6 +80,8 @@ export interface ExportFileV2 {
   folders: Folder[];
   items: Item[];
   folderItems: FolderItem[];
+  /** Optional Pixiv bookmark archive (whole-library export only). */
+  pixivBookmarks?: ExportPixivBookmarks;
 }
 
 export type ExportFile = ExportFileV2;
@@ -79,6 +96,8 @@ export interface BackupData {
   file: ExportFile;
   /** Thumbnails from a zip, by item key. Empty for a plain json. */
   thumbs: Map<string, ThumbEntry>;
+  /** Archived Pixiv bookmark thumbnails from a zip, by illustId. Empty for a plain json or no archive. */
+  archiveThumbs: Map<string, ThumbEntry>;
   /** Records dropped during validation (bad shape, dangling references). */
   invalid: number;
 }
@@ -116,9 +135,18 @@ export interface LibraryCounts {
   thumbs: number;
 }
 
+export interface ReplaceArchiveSummary {
+  added: number;
+  updated: number;
+  kept: number;
+  thumbsWritten: number;
+}
+
 export interface ReplaceSummary {
   /** What the library holds now. */
   counts: LibraryCounts;
+  /** Present when the file contained a Pixiv bookmark archive. */
+  archive?: ReplaceArchiveSummary;
 }
 
 // ---- Part (category or folder) -------------------------------------------

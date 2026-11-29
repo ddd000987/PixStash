@@ -204,4 +204,75 @@ describe('zip and backup file I/O', () => {
       error: 'newerVersion',
     });
   });
+
+  it('round-trips archive thumbs in zip separately from library thumbs, and has no archive thumbs for json', async () => {
+    const file: ExportFile = {
+      ...sampleFile(),
+      pixivBookmarks: {
+        ownerUserId: '555',
+        records: [
+          {
+            illustId: '900',
+            bookmarkId: '12345',
+            private: true,
+            snapshot: {
+              title: 'Archived 900',
+              userId: '2',
+              userName: 'Bob',
+              tags: ['tag'],
+              xRestrict: 0,
+              aiType: 1,
+              illustType: 0,
+              pageCount: 1,
+              width: 500,
+              height: 500,
+              createDate: '2026-11-20T00:00:00Z',
+              thumbUrl: 'https://i.pximg.net/900.jpg',
+              fetchedAt: 100,
+            },
+            firstSeenAt: 100,
+            lastSeenAt: 200,
+          },
+        ],
+      },
+    };
+    const libBytes = new Uint8Array([1, 2, 3, 4]);
+    const archiveBytes = new Uint8Array([9, 8, 7, 6, 5]);
+    const thumbs = new Map<string, ThumbEntry>([
+      [
+        'work:100',
+        { blob: new Blob([libBytes], { type: 'image/webp' }), mime: 'image/webp' },
+      ],
+    ]);
+    const archiveThumbs = new Map<string, ThumbEntry>([
+      [
+        '900',
+        { blob: new Blob([archiveBytes], { type: 'image/jpeg' }), mime: 'image/jpeg' },
+      ],
+      [
+        '999-no-record',
+        { blob: new Blob([new Uint8Array([7, 7])], { type: 'image/png' }), mime: 'image/png' },
+      ],
+    ]);
+
+    const zipped = await packZip(file, thumbs, archiveThumbs);
+    const parsedZip = await readBackupFile(zipped);
+    expect(parsedZip.ok).toBe(true);
+    if (parsedZip.ok) {
+      expect(parsedZip.data.file).toEqual(file);
+      expect([...parsedZip.data.thumbs.keys()]).toEqual(['work:100']);
+      expect([...parsedZip.data.archiveThumbs.keys()]).toEqual(['900']);
+      const at = parsedZip.data.archiveThumbs.get('900');
+      expect(at?.mime).toBe('image/jpeg');
+      expect(new Uint8Array(await at!.blob.arrayBuffer())).toEqual(archiveBytes);
+    }
+
+    const parsedJson = await readBackupFile(jsonBlob(file));
+    expect(parsedJson.ok).toBe(true);
+    if (parsedJson.ok) {
+      expect(parsedJson.data.file).toEqual(file);
+      expect(parsedJson.data.thumbs.size).toBe(0);
+      expect(parsedJson.data.archiveThumbs.size).toBe(0);
+    }
+  });
 });

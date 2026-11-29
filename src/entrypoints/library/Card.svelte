@@ -605,37 +605,72 @@
     box-shadow: var(--focus-ring);
   }
 
-  /* Top-right badges in one row */
+  /* Top-left badges in one row; they make room for the select circle when it shows. */
   .card-badges {
     position: absolute;
     z-index: 2;
     top: 8px;
-    right: 8px;
-    max-width: calc(100% - 46px);
+    left: 8px;
+    max-width: calc(100% - 16px);
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     flex-wrap: nowrap;
-    gap: 4px;
+    gap: calc(4px * var(--badge-scale, 1));
     overflow: hidden;
     pointer-events: none;
   }
 
+  .card.selecting .card-badges {
+    left: 42px;
+    max-width: calc(100% - 50px);
+  }
+
+  /* Leave room for the top-right page count. */
+  .card-badges.with-pages {
+    max-width: calc(100% - 16px - 60px * var(--badge-scale, 1));
+  }
+
+  .card.selecting .card-badges.with-pages {
+    max-width: calc(100% - 50px - 60px * var(--badge-scale, 1));
+  }
+
+  /* Top-right page count of a multi-page work */
+  .card-pages {
+    position: absolute;
+    z-index: 2;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    pointer-events: none;
+  }
+
+  /* Sizes scale with --badge-scale, set by the grid from the grid size. */
   .bdg {
-    height: 22px;
-    padding: 0 7px;
-    border-radius: 6px;
+    height: calc(22px * var(--badge-scale, 1));
+    padding: 0 calc(7px * var(--badge-scale, 1));
+    border-radius: calc(6px * var(--badge-scale, 1));
     background: var(--badge-bg);
     color: var(--badge-text);
-    font-size: 11px;
+    font-size: calc(11px * var(--badge-scale, 1));
     font-weight: 700;
-    line-height: 22px;
+    line-height: calc(22px * var(--badge-scale, 1));
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: calc(3px * var(--badge-scale, 1));
     white-space: nowrap;
     flex-shrink: 0;
     backdrop-filter: blur(4px);
+  }
+
+  .bdg :global(svg) {
+    width: calc(10px * var(--badge-scale, 1));
+    height: calc(10px * var(--badge-scale, 1));
+  }
+
+  .bdg-num :global(svg) {
+    width: calc(12px * var(--badge-scale, 1));
+    height: calc(12px * var(--badge-scale, 1));
   }
 
   .bdg-r18 {
@@ -704,6 +739,16 @@
     opacity: 1;
   }
 
+  .card:hover .cap-author-trigger,
+  .card:focus-visible .cap-author-trigger,
+  .card:focus-within .cap-author-trigger {
+    pointer-events: auto;
+  }
+
+  .cap-author-trigger:hover {
+    text-decoration: underline;
+  }
+
   /* Bottom-right quick-action button */
   .card-action-btn {
     position: absolute;
@@ -746,16 +791,6 @@
   }
 
   /* Incomplete metadata dot */
-  .card:hover .cap-author-trigger,
-  .card:focus-visible .cap-author-trigger,
-  .card:focus-within .cap-author-trigger {
-    pointer-events: auto;
-  }
-
-  .cap-author-trigger:hover {
-    text-decoration: underline;
-  }
-
   .refresh-dot {
     position: absolute;
     z-index: 2;
@@ -836,6 +871,15 @@
     .card-action-btn {
       opacity: 1;
       pointer-events: auto;
+    }
+
+    .card-badges {
+      left: 42px;
+      max-width: calc(100% - 50px);
+    }
+
+    .card-badges.with-pages {
+      max-width: calc(100% - 50px - 60px * var(--badge-scale, 1));
     }
   }
 </style>

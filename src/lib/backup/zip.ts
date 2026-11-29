@@ -9,6 +9,7 @@ import {
 import { decryptBytes, isEncrypted } from './crypto';
 import { parseExportFile } from './format';
 import {
+  ZIP_ARCHIVE_THUMBS_DIR,
   ZIP_JSON_NAME,
   ZIP_THUMBS_DIR,
   type ExportFile,
@@ -70,10 +71,11 @@ export function jsonBlob(file: ExportFile): Blob {
   });
 }
 
-/** Zip with pixstash.json and thumbs/{encodeURIComponent(key)}.{ext}. */
+/** Zip with pixstash.json, thumbs/{encodeURIComponent(key)}.{ext}, and optional archive thumbs. */
 export async function packZip(
   file: ExportFile,
   thumbs: Map<string, ThumbEntry>,
+  archiveThumbs?: Map<string, ThumbEntry>,
 ): Promise<Blob> {
   // Flush chunks into Blob parts every few MB so the browser can move large
   // zips out of the JS heap.
@@ -115,6 +117,18 @@ export async function packZip(
     zip.add(thumbStream);
     thumbStream.push(bytes, true);
     if (zipError) throw zipError;
+  }
+
+  if (archiveThumbs) {
+    for (const [illustId, entry] of archiveThumbs) {
+      const ext = mimeToExt(entry.mime);
+      const filename = `${ZIP_ARCHIVE_THUMBS_DIR}${encodeURIComponent(illustId)}.${ext}`;
+      const bytes = new Uint8Array(await entry.blob.arrayBuffer());
+      const thumbStream = new ZipPassThrough(filename);
+      zip.add(thumbStream);
+      thumbStream.push(bytes, true);
+      if (zipError) throw zipError;
+    }
   }
 
   zip.end();
@@ -170,9 +184,19 @@ export async function readBackupFile(
     }
 
     const thumbs = new Map<string, ThumbEntry>();
+    const archiveThumbs = new Map<string, ThumbEntry>();
     for (const [path, data] of Object.entries(entries)) {
-      if (!path.startsWith(ZIP_THUMBS_DIR)) continue;
-      const rest = path.slice(ZIP_THUMBS_DIR.length);
+      let targetMap: Map<string, ThumbEntry>;
+      let rest: string;
+      if (path.startsWith(ZIP_THUMBS_DIR)) {
+        targetMap = thumbs;
+        rest = path.slice(ZIP_THUMBS_DIR.length);
+      } else if (path.startsWith(ZIP_ARCHIVE_THUMBS_DIR)) {
+        targetMap = archiveThumbs;
+        rest = path.slice(ZIP_ARCHIVE_THUMBS_DIR.length);
+      } else {
+        continue;
+      }
       if (rest.length === 0 || rest.includes('/')) continue;
 
       const dotIndex = rest.lastIndexOf('.');
@@ -188,13 +212,13 @@ export async function readBackupFile(
       }
 
       const mime = extToMime(ext);
-      thumbs.set(key, {
+      targetMap.set(key, {
         blob: new Blob([data as BlobPart], { type: mime }),
         mime,
       });
     }
 
-    return parseExportFile(raw, thumbs);
+    return parseExportFile(raw, thumbs, archiveThumbs);
   }
 
   let raw: unknown;

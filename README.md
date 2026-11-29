@@ -109,7 +109,7 @@ When a stashed work is deleted from Pixiv, the library keeps its title, author, 
 
 ### Import and export
 
-- **Whole library** (**Settings → Backup**): importing a library file **replaces** the current library, after a confirmation.
+- **Whole library** (**Settings → Backup**): importing a library file **replaces** the current library, after a confirmation. Whole-library export can optionally include your Pixiv bookmark archive (merged on import rather than replaced).
 - **Category or folder** (its `⋯` menu, or **Import category or folder** in the sidebar): importing adds it alongside your library. A folder goes under **No category**.
 - **Format**: `.json` (metadata only) or `.zip` (with cached thumbnails). Turn on **Protect with a password** to encrypt the file as `.pixstash`. A forgotten password cannot be recovered.
 - **From a link** (**Settings → Backup → Import from link**): paste a Google Drive link of a backup shared as "Anyone with the link". No sign-in is needed.
@@ -146,7 +146,7 @@ When a work in your Pixiv bookmarks is deleted, Pixiv shows only an empty card. 
 - Deleted works keep their saved info and are marked **Deleted**. Works deleted before your first scan cannot be recovered.
 - On your Pixiv bookmark page, the empty cards of deleted works show the saved thumbnail, title and author.
 - The library's **Pixiv bookmarks** entry lists the archive with filters. Drag works into your folders to stash them.
-- The archive is not part of export, import or Google Drive sync.
+- The archive is not synced to Google Drive; it can optionally be included in a whole-library export and merged on import.
 
 ### Privacy and permissions
 
