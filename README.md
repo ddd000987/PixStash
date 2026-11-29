@@ -101,6 +101,8 @@ The library page has a sidebar tree (categories → folders) plus Users, Works a
 
 Click a user card, or the author name on a work card, to browse that author's Pixiv works right in the library. Works you already stashed show your own copy, and you can add any of them to your folders. Double-click opens the user on Pixiv.
 
+Turn on **Settings → Library → Show quick-action button on cards** for a small button in the top-right corner of each card. Hold it (or press and drag) to open the same radial menu as on Pixiv: add to folders, rate, or remove, with Undo. Click it for the folder picker. On a selected card it can act on the whole selection.
+
 ### Works deleted from Pixiv
 
 When a stashed work is deleted from Pixiv, the library keeps its title, author, tags and cached thumbnail, and marks it **Deleted**. PixStash notices this only during things you already do (**Refresh metadata**, or a Pixiv bookmark scan), never with extra requests. Network errors and not being logged in never count as deleted. Find these works with the **Deleted** filter; **Clear cache** keeps their thumbnails.
@@ -139,6 +141,8 @@ When a work in your Pixiv bookmarks is deleted, Pixiv shows only an empty card. 
 
 - **Full scan** reads all your bookmarks and finds works that were deleted or are no longer bookmarked.
 - **Quick scan** stops at the bookmarks already saved, which is handy for adding new ones. Run a full scan now and then.
+- Scans wait at least 1 second between requests. If Pixiv starts limiting requests, the scan pauses and retries, and stops with a message if the limit lasts.
+- A scan that did not finish (cancelled, rate limited, or the browser was closed) can be picked up later: Settings shows **Continue** and **Start over**. It never restarts on its own.
 - Deleted works keep their saved info and are marked **Deleted**. Works deleted before your first scan cannot be recovered.
 - On your Pixiv bookmark page, the empty cards of deleted works show the saved thumbnail, title and author.
 - The library's **Pixiv bookmarks** entry lists the archive with filters. Drag works into your folders to stash them.
