@@ -1,5 +1,6 @@
 <script lang="ts">
   import { itemKind } from '../../lib/library/query';
+  import { sendRequest } from '../../lib/messages';
   import { UNSORTED_FOLDER_ID, type Folder, type Item } from '../../lib/types';
   import {
     formatDate,
@@ -33,6 +34,7 @@
       (app.view.kind === 'pixivBookmarks' || subscriptionName === null),
   );
   const isDeletedArchive = $derived(archiveRecord?.deletedAt !== undefined);
+  const isGone = $derived(item.type !== 'user' && item.goneAt !== undefined);
 
   // Sync note draft whenever focused item changes
   $effect(() => {
@@ -56,7 +58,7 @@
   const thumbSrc = $derived(
     typeof cachedThumb === 'string'
       ? cachedThumb
-      : isDeletedArchive
+      : isDeletedArchive || isGone
         ? ''
         : remoteThumbUrl(item),
   );
@@ -135,10 +137,19 @@
     if (refreshing) return;
     refreshing = true;
     try {
-      const res = await app.runRequest({ type: 'refreshItem', key: item.key });
-      if (res) {
+      const res = await sendRequest({ type: 'refreshItem', key: item.key });
+      if (!res) {
+        app.pushToast(app.tr('error.generic'), 'error');
+      } else if (res.ok) {
         app.pushToast(app.tr('detail.refreshed'));
+      } else if (res.error === 'gone') {
+        app.pushToast(app.tr('detail.refreshGone'));
+      } else {
+        app.pushToast(app.formatError(res), 'error');
       }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      app.pushToast(app.tr('error.genericDetail', { message }), 'error');
     } finally {
       refreshing = false;
     }
@@ -267,9 +278,10 @@
             <UgoiraPlayer
               {app}
               illustId={item.pixivId}
-              posterSrc={thumbSrc ?? null}
+              posterSrc={thumbSrc || null}
               alt={app.itemTitle(item)}
               {blurred}
+              disabled={isGone || isDeletedArchive}
             />
           {/key}
         {:else if thumbSrc}
@@ -285,7 +297,7 @@
       </div>
 
       <div class="heading">
-        {#if item.snapshot.xRestrict > 0 || item.snapshot.aiType === 2 || (isArchiveDetail && archiveRecord && (archiveRecord.deletedAt !== undefined || archiveRecord.removedAt !== undefined))}
+        {#if item.snapshot.xRestrict > 0 || item.snapshot.aiType === 2 || (isOwn && isGone) || (isArchiveDetail && archiveRecord && (archiveRecord.deletedAt !== undefined || archiveRecord.removedAt !== undefined))}
           <div class="flags-row">
             {#if item.snapshot.xRestrict === 2}
               <span class="badge badge-r18">{app.tr('badge.r18g')}</span>
@@ -295,7 +307,7 @@
             {#if item.snapshot.aiType === 2}
               <span class="badge ai-badge">{app.tr('badge.ai')}</span>
             {/if}
-            {#if isArchiveDetail && archiveRecord?.deletedAt !== undefined}
+            {#if (isOwn && isGone) || (isArchiveDetail && archiveRecord?.deletedAt !== undefined)}
               <span class="badge ai-badge">{app.tr('badge.deleted')}</span>
             {/if}
             {#if isArchiveDetail && archiveRecord?.removedAt !== undefined}
@@ -375,6 +387,12 @@
             <dt>{app.tr('detail.added')}</dt>
             <dd>{formatDate(item.addedAt, app.activeLang)}</dd>
           </div>
+          {#if item.goneAt !== undefined}
+            <div class="meta-row">
+              <dt>{app.tr('detail.foundDeleted')}</dt>
+              <dd>{formatDate(item.goneAt, app.activeLang)}</dd>
+            </div>
+          {/if}
         {/if}
       </dl>
 

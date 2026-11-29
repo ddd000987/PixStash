@@ -10,6 +10,7 @@ import { resizeThumb } from './thumbCache';
 import {
   itemKey,
   type FolderItem,
+  type Item,
   type PixivBookmark,
   type PixivBookmarkThumb,
   type Thumb,
@@ -81,6 +82,7 @@ export type ArchiveScanResult =
       complete: boolean;
       cancelled: boolean;
       counts: ArchiveScanCounts;
+      changedOwnKeys: string[];
     }
   | { ok: false; error: string; message?: string };
 
@@ -210,6 +212,7 @@ export async function scanBookmarks(
 
   const scanStartedAt = nowFn();
   const thumbQueue = new Map<string, string>();
+  const changedOwnKeys = new Set<string>();
   let listDone = 0;
   let showTotal = 0;
   let hideTotal = 0;
@@ -221,7 +224,14 @@ export async function scanBookmarks(
 
     while (true) {
       if (signal?.aborted) {
-        return { ok: true, mode, complete: false, cancelled: true, counts };
+        return {
+          ok: true,
+          mode,
+          complete: false,
+          cancelled: true,
+          counts,
+          changedOwnKeys: [...changedOwnKeys],
+        };
       }
 
       let body: PixivBookmarkListBody;
@@ -231,7 +241,14 @@ export async function scanBookmarks(
         body = parseBookmarkListBody(raw);
       } catch (err) {
         if (signal?.aborted) {
-          return { ok: true, mode, complete: false, cancelled: true, counts };
+          return {
+            ok: true,
+            mode,
+            complete: false,
+            cancelled: true,
+            counts,
+            changedOwnKeys: [...changedOwnKeys],
+          };
         }
         return {
           ok: false,
@@ -241,7 +258,14 @@ export async function scanBookmarks(
       }
 
       if (signal?.aborted) {
-        return { ok: true, mode, complete: false, cancelled: true, counts };
+        return {
+          ok: true,
+          mode,
+          complete: false,
+          cancelled: true,
+          counts,
+          changedOwnKeys: [...changedOwnKeys],
+        };
       }
 
       if (firstPage) {
@@ -293,6 +317,21 @@ export async function scanBookmarks(
           } else {
             counts.deletedBeforeArchived += 1;
           }
+
+          const ownItems = await db.items
+            .where('pixivId')
+            .equals(illustId)
+            .toArray();
+          const toMarkGone: Item[] = [];
+          for (const own of ownItems) {
+            if (own.type !== 'user' && own.goneAt === undefined) {
+              toMarkGone.push({ ...own, goneAt: now });
+              changedOwnKeys.add(own.key);
+            }
+          }
+          if (toMarkGone.length > 0) {
+            await db.items.bulkPut(toMarkGone);
+          }
           continue;
         }
 
@@ -308,6 +347,23 @@ export async function scanBookmarks(
           lastSeenAt: now,
         };
         await db.pixivBookmarks.put(record);
+
+        const ownItems = await db.items
+          .where('pixivId')
+          .equals(illustId)
+          .toArray();
+        const toClearGone: Item[] = [];
+        for (const own of ownItems) {
+          if (own.type !== 'user' && own.goneAt !== undefined) {
+            const cleared = { ...own };
+            delete cleared.goneAt;
+            toClearGone.push(cleared);
+            changedOwnKeys.add(own.key);
+          }
+        }
+        if (toClearGone.length > 0) {
+          await db.items.bulkPut(toClearGone);
+        }
 
         if (existing) {
           counts.updated += 1;
@@ -375,7 +431,14 @@ export async function scanBookmarks(
   let thumbsDone = 0;
   for (const [illustId, thumbUrl] of thumbEntries) {
     if (signal?.aborted) {
-      return { ok: true, mode, complete: false, cancelled: true, counts };
+      return {
+        ok: true,
+        mode,
+        complete: false,
+        cancelled: true,
+        counts,
+        changedOwnKeys: [...changedOwnKeys],
+      };
     }
 
     try {
@@ -383,7 +446,14 @@ export async function scanBookmarks(
         thumbFetch(thumbUrl, { credentials: 'omit' }),
       );
       if (signal?.aborted) {
-        return { ok: true, mode, complete: false, cancelled: true, counts };
+        return {
+          ok: true,
+          mode,
+          complete: false,
+          cancelled: true,
+          counts,
+          changedOwnKeys: [...changedOwnKeys],
+        };
       }
       if (!res.ok) {
         counts.thumbsFailed += 1;
@@ -417,6 +487,7 @@ export async function scanBookmarks(
     complete: true,
     cancelled: false,
     counts,
+    changedOwnKeys: [...changedOwnKeys],
   };
 }
 
@@ -611,6 +682,9 @@ export async function addFromArchive(
             pixivId: id,
             addedAt: now,
             snapshot: { ...bookmark.snapshot, tags: [...bookmark.snapshot.tags] },
+            ...(bookmark.deletedAt !== undefined
+              ? { goneAt: bookmark.deletedAt }
+              : {}),
           });
           addedKeys.push(key);
 
@@ -622,7 +696,7 @@ export async function addFromArchive(
               mime: archiveThumb.mime,
               savedAt: now,
             });
-          } else {
+          } else if (bookmark.deletedAt === undefined) {
             missingThumbKeys.push(key);
           }
         }

@@ -363,6 +363,36 @@ describe('queryItems', () => {
     expect(hasActiveFilters({ ...DEFAULT_FILTERS, text: '   ' })).toBe(false);
     expect(hasActiveFilters({ ...DEFAULT_FILTERS, text: 'a' })).toBe(true);
     expect(hasActiveFilters({ ...DEFAULT_FILTERS, ai: 'only' })).toBe(true);
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, deleted: 'only' })).toBe(true);
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, deleted: 'hide' })).toBe(true);
+  });
+
+  it('filters by deleted status (any, only, hide)', () => {
+    const goneWork: WorkItem = { ...work1, goneAt: 5000 };
+    const goneImage: ImageItem = { ...image1, goneAt: 6000 };
+    const items: Item[] = [goneWork, workUgoira, goneImage, user1];
+    const f = (deleted: Filters['deleted']): Filters => ({
+      ...DEFAULT_FILTERS,
+      deleted,
+    });
+
+    expect(
+      queryItems(items, index, { kind: 'all' }, f('any'), 'addedAsc').map(
+        (i) => i.key,
+      ),
+    ).toEqual([goneWork.key, workUgoira.key, goneImage.key, user1.key]);
+
+    expect(
+      queryItems(items, index, { kind: 'all' }, f('only'), 'addedAsc').map(
+        (i) => i.key,
+      ),
+    ).toEqual([goneWork.key, goneImage.key]);
+
+    expect(
+      queryItems(items, index, { kind: 'all' }, f('hide'), 'addedAsc').map(
+        (i) => i.key,
+      ),
+    ).toEqual([workUgoira.key, user1.key]);
   });
 
   it('queries 10,000 items well under 50 ms', () => {

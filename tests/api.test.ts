@@ -3,10 +3,12 @@ import {
   fetchUserSnapshot,
   fetchWorkPages,
   fetchWorkSnapshot,
+  isPixivNotFoundError,
   mapUserBody,
   mapWorkBody,
   partialUserSnapshot,
   partialWorkSnapshot,
+  PixivNotFoundError,
   type PixivIllustBody,
 } from '../src/lib/pixiv/api';
 
@@ -149,6 +151,59 @@ describe('fetchWorkSnapshot', () => {
     await expect(fetchWorkSnapshot('12345678', fakeFetch)).rejects.toThrow(
       'Forbidden',
     );
+  });
+
+  it('throws PixivNotFoundError only on HTTP 404 with error: true', async () => {
+    const notFoundFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ error: true, message: '', body: [] }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    await expect(
+      fetchWorkSnapshot('12345678', notFoundFetch),
+    ).rejects.toBeInstanceOf(PixivNotFoundError);
+    await expect(
+      fetchWorkPages('12345678', notFoundFetch),
+    ).rejects.toBeInstanceOf(PixivNotFoundError);
+
+    const nonNotFoundCases: Array<typeof fetch> = [
+      async () =>
+        new Response(JSON.stringify({ error: true, message: 'Forbidden', body: [] }), {
+          status: 403,
+        }),
+      async () =>
+        new Response(JSON.stringify({ error: true, message: 'Rate limited', body: [] }), {
+          status: 429,
+        }),
+      async () =>
+        new Response(JSON.stringify({ error: true, message: 'Server error', body: [] }), {
+          status: 500,
+        }),
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+      async () =>
+        new Response(JSON.stringify({ error: true, message: 'Err', body: [] }), {
+          status: 200,
+        }),
+      async () => new Response('Not Found', { status: 404 }),
+      async () =>
+        new Response(JSON.stringify({ error: false, message: '', body: [] }), {
+          status: 404,
+        }),
+    ];
+
+    for (const fakeFetch of nonNotFoundCases) {
+      let caught: unknown;
+      try {
+        await fetchWorkSnapshot('12345678', fakeFetch);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect(isPixivNotFoundError(caught)).toBe(false);
+    }
   });
 });
 

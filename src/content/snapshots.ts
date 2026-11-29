@@ -4,6 +4,7 @@ import {
   fetchUserSnapshot,
   fetchWorkPages,
   fetchWorkSnapshot,
+  isPixivNotFoundError,
   partialUserSnapshot,
   partialWorkSnapshot,
   type WorkPageInfo,
@@ -50,24 +51,32 @@ function getCachedPromise<T>(
 
 export async function getWorkSnapshot(
   illustId: string,
-): Promise<{ snapshot: WorkSnapshot; partial: boolean }> {
+): Promise<{ snapshot: WorkSnapshot; partial: boolean; notFound?: boolean }> {
   try {
     const snapshot = await getCachedPromise(workCache, illustId, () =>
       fetchWorkSnapshot(illustId),
     );
     return { snapshot, partial: false };
-  } catch {
-    return { snapshot: partialWorkSnapshot(illustId), partial: true };
+  } catch (err) {
+    return {
+      snapshot: partialWorkSnapshot(illustId),
+      partial: true,
+      ...(isPixivNotFoundError(err) ? { notFound: true } : {}),
+    };
   }
 }
 
 export async function getImageSnapshot(
   illustId: string,
   page: number,
-): Promise<{ snapshot: WorkSnapshot; partial: boolean }> {
-  const { snapshot: work, partial } = await getWorkSnapshot(illustId);
+): Promise<{ snapshot: WorkSnapshot; partial: boolean; notFound?: boolean }> {
+  const { snapshot: work, partial, notFound } = await getWorkSnapshot(illustId);
   if (page <= 0 || partial) {
-    return { snapshot: work, partial };
+    return {
+      snapshot: work,
+      partial,
+      ...(notFound ? { notFound: true } : {}),
+    };
   }
 
   let pageInfo: WorkPageInfo | undefined;

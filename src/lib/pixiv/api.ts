@@ -36,6 +36,23 @@ interface PixivAjaxResponse<T> {
   body: T;
 }
 
+/**
+ * Thrown only when Pixiv's ajax endpoint answers HTTP 404 with `{ error: true }`.
+ * No other status or error shape counts as a deleted/gone work.
+ */
+export class PixivNotFoundError extends Error {
+  readonly status = 404;
+
+  constructor(message = 'HTTP 404') {
+    super(message);
+    this.name = 'PixivNotFoundError';
+  }
+}
+
+export function isPixivNotFoundError(err: unknown): err is PixivNotFoundError {
+  return err instanceof PixivNotFoundError;
+}
+
 export function toXRestrict(value: number): XRestrict {
   if (value === 1 || value === 2) return value;
   return 0;
@@ -109,6 +126,9 @@ export async function fetchWorkSnapshot(
   }
 
   if (!res.ok) {
+    if (res.status === 404 && data?.error === true) {
+      throw new PixivNotFoundError(data.message || 'HTTP 404');
+    }
     throw new Error(data?.message || `HTTP ${res.status}`);
   }
 
@@ -162,6 +182,9 @@ export async function fetchUserSnapshot(
   }
 
   if (!res.ok) {
+    if (res.status === 404 && data?.error === true) {
+      throw new PixivNotFoundError(data.message || 'HTTP 404');
+    }
     throw new Error(data?.message || `HTTP ${res.status}`);
   }
 
@@ -222,6 +245,9 @@ export async function fetchWorkPages(
   }
 
   if (!res.ok) {
+    if (res.status === 404 && data?.error === true) {
+      throw new PixivNotFoundError(data.message || 'HTTP 404');
+    }
     throw new Error(data?.message || `HTTP ${res.status}`);
   }
 

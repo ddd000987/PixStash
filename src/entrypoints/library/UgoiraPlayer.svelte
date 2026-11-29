@@ -10,12 +10,14 @@
     posterSrc,
     alt,
     blurred,
+    disabled = false,
   }: {
     app: LibraryState;
     illustId: string;
     posterSrc: string | null;
     alt: string;
     blurred: boolean;
+    disabled?: boolean;
   } = $props();
 
   type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
@@ -59,7 +61,7 @@
   }
 
   async function togglePlay() {
-    if (status === 'loading') return;
+    if (disabled || status === 'loading') return;
 
     if (status === 'playing') {
       clearTimer();
@@ -120,25 +122,27 @@
     <div class="preview-placeholder"></div>
   {/if}
 
-  {#if status === 'loading'}
-    <div class="status-overlay" role="status">
-      <span class="spinner" aria-hidden="true"></span>
-      {app.tr('detail.ugoiraLoading')}
-    </div>
-  {:else}
-    <button
-      type="button"
-      class="play-btn"
-      aria-label={status === 'playing'
-        ? app.tr('detail.pauseUgoira')
-        : app.tr('detail.playUgoira')}
-      title={status === 'playing'
-        ? app.tr('detail.pauseUgoira')
-        : app.tr('detail.playUgoira')}
-      onclick={() => void togglePlay()}
-    >
-      <Icon name={status === 'playing' ? 'pause' : 'play'} size={22} />
-    </button>
+  {#if !disabled}
+    {#if status === 'loading'}
+      <div class="status-overlay" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        {app.tr('detail.ugoiraLoading')}
+      </div>
+    {:else}
+      <button
+        type="button"
+        class="play-btn"
+        aria-label={status === 'playing'
+          ? app.tr('detail.pauseUgoira')
+          : app.tr('detail.playUgoira')}
+        title={status === 'playing'
+          ? app.tr('detail.pauseUgoira')
+          : app.tr('detail.playUgoira')}
+        onclick={() => void togglePlay()}
+      >
+        <Icon name={status === 'playing' ? 'pause' : 'play'} size={22} />
+      </button>
+    {/if}
   {/if}
 
   {#if frames.length > 0}

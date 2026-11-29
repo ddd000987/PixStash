@@ -334,6 +334,143 @@ describe('refreshItem', () => {
     expect(res).toEqual({ ok: false, error: 'notFound' });
     expect(await db.items.get('work:888')).toBeUndefined();
   });
+
+  it('marks goneAt on 404 error:true, preserves snapshot/note/existing goneAt, and skips tab fallback', async () => {
+    await stashItem(
+      db,
+      {
+        ...makePartialWork('501'),
+        needsRefresh: undefined,
+        snapshot: {
+          ...makePartialWork('501').snapshot,
+          title: 'Kept Title',
+          userId: '7',
+          userName: 'Artist',
+        },
+      } as NewItem,
+      [UNSORTED_FOLDER_ID],
+      1000,
+    );
+    await db.items.update('work:501', { note: 'my note' });
+
+    const fetchFn = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ error: true, message: '', body: [] }, 404),
+    );
+    const fetchInTab = vi.fn();
+    const queue = createRequestQueue(() => 0);
+
+    const res1 = await refreshItem(db, 'work:501', {
+      fetchFn,
+      queue,
+      fetchInTab,
+      now: () => 5000,
+    });
+    expect(fetchInTab).not.toHaveBeenCalled();
+    expect(res1.ok).toBe(false);
+    if (!res1.ok) {
+      expect(res1.error).toBe('gone');
+    }
+    const after1 = await db.items.get('work:501');
+    expect(after1?.goneAt).toBe(5000);
+    expect(after1?.note).toBe('my note');
+    expect(after1?.type === 'work' && after1.snapshot.title).toBe('Kept Title');
+
+    // Second 404 keeps the original goneAt timestamp.
+    const res2 = await refreshItem(db, 'work:501', {
+      fetchFn,
+      queue,
+      fetchInTab,
+      now: () => 9000,
+    });
+    expect(res2.ok).toBe(false);
+    expect((await db.items.get('work:501'))?.goneAt).toBe(5000);
+  });
+
+  it('marks goneAt when tab fallback reports notFound', async () => {
+    await stashItem(db, makePartialWork('502'), [UNSORTED_FOLDER_ID], 1000);
+
+    const fetchFn = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ error: true, message: 'Forbidden', body: [] }, 403),
+    );
+    const fetchInTab = vi.fn(async () => ({
+      ok: false as const,
+      error: 'notFound',
+    }));
+    const queue = createRequestQueue(() => 0);
+
+    const res = await refreshItem(db, 'work:502', {
+      fetchFn,
+      queue,
+      fetchInTab,
+      now: () => 6000,
+    });
+    expect(fetchInTab).toHaveBeenCalledTimes(1);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error).toBe('gone');
+    }
+    expect((await db.items.get('work:502'))?.goneAt).toBe(6000);
+  });
+
+  it('clears goneAt on a later successful refresh', async () => {
+    await stashItem(db, makePartialWork('503'), [UNSORTED_FOLDER_ID], 1000);
+    await db.items.update('work:503', { goneAt: 2000 });
+
+    const fetchFn = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        error: false,
+        message: '',
+        body: {
+          illustId: '503',
+          illustTitle: 'Back',
+          userId: '1',
+          userName: 'U',
+          tags: { tags: [] },
+          xRestrict: 0,
+          aiType: 1,
+          illustType: 0,
+          pageCount: 1,
+          width: 100,
+          height: 100,
+          createDate: '2026-11-26T00:00:00Z',
+          urls: { small: '' },
+        },
+      }),
+    );
+    const queue = createRequestQueue(() => 0);
+
+    const res = await refreshItem(db, 'work:503', { fetchFn, queue });
+    expect(res.ok).toBe(true);
+    const saved = await db.items.get('work:503');
+    expect(saved?.goneAt).toBeUndefined();
+    expect('goneAt' in (saved ?? {})).toBe(false);
+  });
+
+  it('does not mark goneAt on non-404 errors or user items', async () => {
+    await stashItem(db, makePartialWork('504'), [UNSORTED_FOLDER_ID], 1000);
+    await stashItem(db, makePartialUser('505'), [UNSORTED_FOLDER_ID], 1000);
+
+    const queue = createRequestQueue(() => 0);
+    const errRes = await refreshItem(db, 'work:504', {
+      fetchFn: vi.fn<typeof fetch>(async () =>
+        jsonResponse({ error: true, message: 'Server', body: [] }, 500),
+      ),
+      queue,
+    });
+    expect(errRes.ok).toBe(false);
+    if (!errRes.ok) expect(errRes.error).toBe('fetchFailed');
+    expect((await db.items.get('work:504'))?.goneAt).toBeUndefined();
+
+    const userRes = await refreshItem(db, 'user:505', {
+      fetchFn: vi.fn<typeof fetch>(async () =>
+        jsonResponse({ error: true, message: '', body: [] }, 404),
+      ),
+      queue,
+    });
+    expect(userRes.ok).toBe(false);
+    if (!userRes.ok) expect(userRes.error).toBe('fetchFailed');
+    expect((await db.items.get('user:505'))?.goneAt).toBeUndefined();
+  });
 });
 
 describe('refreshItems', () => {
@@ -345,7 +482,7 @@ describe('refreshItems', () => {
     expect(res).toEqual({ ok: false, error: 'tooMany' });
   });
 
-  it('refreshes sequentially and returns refreshed and failed counts', async () => {
+  it('refreshes sequentially and returns refreshed, gone, and failed counts', async () => {
     await stashItem(db, makePartialWork('1'), [UNSORTED_FOLDER_ID]);
     await stashItem(db, makePartialWork('2'), [UNSORTED_FOLDER_ID]);
 
@@ -375,14 +512,17 @@ describe('refreshItems', () => {
     });
 
     const refreshedKeys: string[] = [];
+    const goneKeys: string[] = [];
     const queue = createRequestQueue(() => 0);
     const res = await refreshItems(db, ['work:1', 'work:2', 'work:missing'], {
       fetchFn,
       queue,
       onRefreshed: (item) => refreshedKeys.push(item.key),
+      onGone: (item) => goneKeys.push(item.key),
     });
 
-    expect(res).toEqual({ ok: true, refreshed: 1, failed: 2 });
+    expect(res).toEqual({ ok: true, refreshed: 1, gone: 1, failed: 1 });
     expect(refreshedKeys).toEqual(['work:1']);
+    expect(goneKeys).toEqual(['work:2']);
   });
 });

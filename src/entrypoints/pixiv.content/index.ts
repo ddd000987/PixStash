@@ -81,13 +81,18 @@ async function handleFetchSnapshotInTab(
 ): Promise<FetchSnapshotInTabResult> {
   try {
     if (msg.kind === 'work') {
-      const { snapshot, partial } = await getWorkSnapshot(msg.id);
+      const { snapshot, partial, notFound } = await getWorkSnapshot(msg.id);
+      if (notFound) return { ok: false, error: 'notFound' };
       if (partial) return { ok: false, error: 'fetchFailed' };
       return { ok: true, item: buildWorkItem(msg.id, snapshot, false) };
     }
     if (msg.kind === 'image') {
       const page = msg.page ?? 0;
-      const { snapshot, partial } = await getImageSnapshot(msg.id, page);
+      const { snapshot, partial, notFound } = await getImageSnapshot(
+        msg.id,
+        page,
+      );
+      if (notFound) return { ok: false, error: 'notFound' };
       if (partial) return { ok: false, error: 'fetchFailed' };
       return {
         ok: true,

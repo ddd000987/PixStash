@@ -103,8 +103,9 @@
         <img
           class="poster-img"
           src={preview.target.posterSrc}
-          alt=""
+          alt={preview.target.gone ? title : ''}
           decoding="async"
+          onload={preview.target.gone ? onImgLoad : undefined}
         />
       {/if}
 

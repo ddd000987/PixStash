@@ -190,7 +190,10 @@ export interface RefreshItemRequest {
   key: string;
 }
 
-export type RefreshItemResult = { ok: true; item: Item } | ErrorResult;
+export type RefreshItemResult =
+  | { ok: true; item: Item }
+  | { ok: false; error: 'gone'; item: Item }
+  | ErrorResult;
 
 export interface RefreshItemsRequest {
   type: 'refreshItems';
@@ -199,7 +202,7 @@ export interface RefreshItemsRequest {
 }
 
 export type RefreshItemsResult =
-  | { ok: true; refreshed: number; failed: number }
+  | { ok: true; refreshed: number; gone: number; failed: number }
   | ErrorResult;
 
 // ---- Thumbnail cache ----------------------------------------------------
@@ -216,7 +219,9 @@ export interface ClearThumbCacheRequest {
   type: 'clearThumbCache';
 }
 
-export type ClearThumbCacheResult = { ok: true; removed: number } | ErrorResult;
+export type ClearThumbCacheResult =
+  | { ok: true; removed: number; kept: number }
+  | ErrorResult;
 
 export interface GetThumbQueueStatusRequest {
   type: 'getThumbQueueStatus';

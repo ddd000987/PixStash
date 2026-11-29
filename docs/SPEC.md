@@ -78,6 +78,8 @@ interface Item {
   snapshot: WorkSnapshot | UserSnapshot
   addedAt: number          // epoch ms
   note?: string
+  needsRefresh?: boolean   // partial snapshot
+  goneAt?: number          // works / images only: when PixStash found the work gone from Pixiv (7.1)
 }
 
 interface WorkSnapshot {
@@ -294,6 +296,20 @@ Opened from the extension toolbar icon (`library.html`).
   - Multi-page works show the page (`2 / 5`) in the top-left corner of the image. There is no caption bar.
   - Closes when the pointer leaves the card, on scroll, mouse down, window blur, Escape and view change. Fetch errors are silent; a failed image shows "Couldn't load preview" in the window.
 - Metadata refresh runs from the background worker (with host permissions and cookies). If a request fails because the user is not logged in, the page says so.
+
+### 7.1 Works gone from Pixiv
+
+A stashed work or image keeps its snapshot after the work is deleted (or made unavailable) on Pixiv: a failed fetch never overwrites it. PixStash marks such items with `goneAt` and protects their cached thumbnails, without any extra requests to Pixiv.
+
+- **Detection** happens only during requests the user already makes:
+  - Metadata refresh (single or batch): `/ajax/illust/{id}` answering HTTP **404** with `error: true` means gone. Only that counts; network errors, 429 / 403, not logged in and other failures never mark anything. (Checked on live Pixiv: a missing id answers 404 with `{"error":true,"message":"","body":[]}`; R-18 works answer 200 even when not logged in.) The background fetch and the pixiv.net tab fallback both report it. The item keeps its snapshot, gets `goneAt = now` (kept if already set), and the refresh reports "gone" instead of a failure. A later successful refresh clears `goneAt`.
+  - Pixiv bookmark archive scan (14.3), when the archive is on: a masked work marks own work / image items with the same `pixivId` as gone; a listed, not masked work clears their `goneAt`. No extra request.
+  - `addFromArchive` (14.5) of an archived work marked deleted gives the new own item `goneAt = deletedAt`.
+  - Stashing the work again with a full snapshot clears `goneAt`, like `needsRefresh`.
+- **No requests for gone items**: the thumbnail cache never queues them (also not on "refresh missing thumbnails" or after import / sync), a refresh never force-refetches their thumbnail before the fetch succeeded, the hover preview shows only the cached thumbnail (no regular image or page list fetch), ugoira playback is off, and a card or detail panel with no cached thumbnail shows the placeholder instead of loading it from `i.pximg.net`.
+- **Thumbnail protection**: "Clear cache" (Settings) keeps the thumbnails of gone items and says how many it kept. Deleting the item from the library still deletes its thumb.
+- **Library**: work and image cards show a "Deleted" badge; the detail panel shows "Found deleted on {date}". A "Deleted" filter (Any / Only deleted / Hide deleted) sits with the AI and R-18 filters (not in the Pixiv bookmarks view, which has its own status filter). Double-click still opens the Pixiv URL.
+- `goneAt` is an ordinary item field: it is exported, imported (8.2 accepts an optional number) and synced (13.4) like `needsRefresh`.
 
 ## 8. Import and export
 

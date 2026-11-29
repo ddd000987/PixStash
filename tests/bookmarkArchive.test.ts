@@ -165,6 +165,7 @@ describe('scanBookmarks', () => {
         thumbsSaved: 2,
         thumbsFailed: 0,
       },
+      changedOwnKeys: [],
     });
     expect(urls[0]).toContain('/ajax/user/777/illusts/bookmarks?');
     expect(urls[0]).toContain('offset=0&limit=100&rest=show');
@@ -204,6 +205,7 @@ describe('scanBookmarks', () => {
         thumbsSaved: 0,
         thumbsFailed: 0,
       },
+      changedOwnKeys: [],
     });
     expect(thumbFetch).not.toHaveBeenCalled();
     expect((await db.pixivBookmarks.get('1'))?.firstSeenAt).toBe(1000);
@@ -258,6 +260,7 @@ describe('scanBookmarks', () => {
         thumbsSaved: 0,
         thumbsFailed: 0,
       },
+      changedOwnKeys: [],
     });
     const rec10 = await db.pixivBookmarks.get('10');
     expect(rec10?.snapshot.title).toBe('Original');
@@ -511,6 +514,7 @@ describe('scanBookmarks', () => {
         thumbsSaved: 6,
         thumbsFailed: 0,
       },
+      changedOwnKeys: [],
     });
     // Should have requested show offset=0, show offset=2, hide offset=0 only.
     expect(requested).toHaveLength(3);
@@ -649,6 +653,7 @@ describe('scanBookmarks', () => {
         thumbsSaved: 1,
         thumbsFailed: 0,
       },
+      changedOwnKeys: [],
     });
     expect(requested).toHaveLength(2);
     expect(requested[0]).toContain('offset=0&limit=100&rest=show');
@@ -705,9 +710,105 @@ describe('scanBookmarks', () => {
         thumbsSaved: 4,
         thumbsFailed: 0,
       },
+      changedOwnKeys: [],
     });
     expect(requested).toHaveLength(3);
     expect(await db.pixivBookmarks.count()).toBe(4);
+  });
+
+  it('cross-checks own work/image items: masked sets goneAt, unmasked clears goneAt, returns changed keys', async () => {
+    const queue = createRequestQueue(() => 0);
+    const thumbFetch = vi.fn<typeof fetch>(async () => imageResponse('t'));
+    const resize = async (b: Blob) => b;
+
+    const snap10 = parseBookmarkWorkSnapshot(makeRawWork('10'), 1000);
+    const snap20 = parseBookmarkWorkSnapshot(makeRawWork('20'), 1000);
+
+    await db.items.bulkPut([
+      {
+        key: 'work:10',
+        type: 'work',
+        pixivId: '10',
+        addedAt: 500,
+        snapshot: snap10,
+      },
+      {
+        key: 'image:10:1',
+        type: 'image',
+        pixivId: '10',
+        page: 1,
+        isUgoira: false,
+        addedAt: 501,
+        snapshot: snap10,
+      },
+      {
+        key: 'user:10',
+        type: 'user',
+        pixivId: '10',
+        addedAt: 502,
+        snapshot: { name: 'SameIdUser', avatarUrl: '', fetchedAt: 502 },
+      },
+      {
+        key: 'work:20',
+        type: 'work',
+        pixivId: '20',
+        addedAt: 600,
+        goneAt: 1500,
+        snapshot: snap20,
+      },
+      {
+        key: 'image:20:0',
+        type: 'image',
+        pixivId: '20',
+        page: 0,
+        isUgoira: false,
+        addedAt: 601,
+        goneAt: 1500,
+        snapshot: snap20,
+      },
+    ]);
+
+    const res1 = await scanBookmarks('777', {
+      db,
+      queue,
+      thumbFetch,
+      resize,
+      now: () => 2000,
+      getJson: async (url) =>
+        url.includes('rest=show')
+          ? { works: [makeMaskedRawWork('10'), makeRawWork('20')], total: 2 }
+          : { works: [], total: 0 },
+    });
+
+    expect(res1.ok).toBe(true);
+    if (res1.ok) {
+      expect([...res1.changedOwnKeys].sort()).toEqual([
+        'image:10:1',
+        'image:20:0',
+        'work:10',
+        'work:20',
+      ]);
+    }
+    expect((await db.items.get('work:10'))?.goneAt).toBe(2000);
+    expect((await db.items.get('image:10:1'))?.goneAt).toBe(2000);
+    expect((await db.items.get('user:10'))?.goneAt).toBeUndefined();
+    expect((await db.items.get('work:20'))?.goneAt).toBeUndefined();
+    expect((await db.items.get('image:20:0'))?.goneAt).toBeUndefined();
+
+    // Scanning again with the same state makes no own-item changes and keeps goneAt.
+    const res2 = await scanBookmarks('777', {
+      db,
+      queue,
+      thumbFetch,
+      resize,
+      now: () => 3000,
+      getJson: async (url) =>
+        url.includes('rest=show')
+          ? { works: [makeMaskedRawWork('10'), makeRawWork('20')], total: 2 }
+          : { works: [], total: 0 },
+    });
+    expect(res2.ok && res2.changedOwnKeys).toEqual([]);
+    expect((await db.items.get('work:10'))?.goneAt).toBe(2000);
   });
 });
 

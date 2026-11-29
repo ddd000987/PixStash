@@ -12,10 +12,15 @@ export interface ThumbCacheDeps {
   concurrency?: number;
 }
 
+export interface ClearThumbCacheCounts {
+  removed: number;
+  kept: number;
+}
+
 export interface ThumbCache {
   enqueue(keys: string[], opts?: { force?: boolean }): number;
   enqueueMissing(): Promise<number>;
-  clear(): Promise<number>;
+  clear(): Promise<ClearThumbCacheCounts>;
   pending(): number;
   idle(): Promise<void>;
 }
@@ -108,7 +113,7 @@ export function createThumbCache(deps: ThumbCacheDeps): ThumbCache {
       }
 
       const item = await db.items.get(key);
-      if (!item) return;
+      if (!item || item.goneAt !== undefined) return;
 
       const url =
         item.type === 'user' ? item.snapshot.avatarUrl : item.snapshot.thumbUrl;
@@ -136,7 +141,7 @@ export function createThumbCache(deps: ThumbCacheDeps): ThumbCache {
       await db.transaction('rw', db.items, db.thumbs, async () => {
         if (myGen !== generation) return;
         const stillExists = await db.items.get(key);
-        if (!stillExists) return;
+        if (!stillExists || stillExists.goneAt !== undefined) return;
         await db.thumbs.put({
           itemKey: key,
           blob,
@@ -203,29 +208,56 @@ export function createThumbCache(deps: ThumbCacheDeps): ThumbCache {
   }
 
   async function enqueueMissing(): Promise<number> {
-    const [itemKeys, thumbKeys] = await Promise.all([
-      db.items.toCollection().primaryKeys(),
+    const [items, thumbKeys] = await Promise.all([
+      db.items.toArray(),
       db.thumbs.toCollection().primaryKeys(),
     ]);
     const thumbSet = new Set(thumbKeys);
-    const missing = itemKeys.filter((k) => !thumbSet.has(k));
+    const missing = items
+      .filter((item) => item.goneAt === undefined && !thumbSet.has(item.key))
+      .map((item) => item.key);
     return enqueue(missing);
   }
 
-  async function clear(): Promise<number> {
+  async function clear(): Promise<ClearThumbCacheCounts> {
     generation += 1;
     queue.length = 0;
     queuedByKey.clear();
     failed.clear();
 
-    const removed = await db.transaction('rw', db.thumbs, async () => {
-      const count = await db.thumbs.count();
-      await db.thumbs.clear();
-      return count;
-    });
+    const result = await db.transaction(
+      'rw',
+      db.items,
+      db.thumbs,
+      async () => {
+        const [items, thumbKeys] = await Promise.all([
+          db.items.toArray(),
+          db.thumbs.toCollection().primaryKeys(),
+        ]);
+        const protectedKeys = new Set<string>();
+        for (const item of items) {
+          if (item.goneAt !== undefined) {
+            protectedKeys.add(item.key);
+          }
+        }
+        const toDelete: string[] = [];
+        let kept = 0;
+        for (const key of thumbKeys) {
+          if (protectedKeys.has(key)) {
+            kept += 1;
+          } else {
+            toDelete.push(key);
+          }
+        }
+        if (toDelete.length > 0) {
+          await db.thumbs.bulkDelete(toDelete);
+        }
+        return { removed: toDelete.length, kept };
+      },
+    );
 
     notifyIdleIfDone();
-    return removed;
+    return result;
   }
 
   function pending(): number {

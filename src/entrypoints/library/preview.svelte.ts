@@ -18,6 +18,8 @@ export interface PreviewTarget {
   fixedPage: number | null;
   /** Cached or remote thumbnail shown while the larger image loads. */
   posterSrc: string | null;
+  /** True when the work is known gone from Pixiv: show only posterSrc, no requests. */
+  gone?: boolean;
 }
 
 const HOVER_DELAY_MS = 400;
@@ -63,6 +65,7 @@ export class PreviewState {
 
   readonly isMultiPage = $derived(
     this.target !== null &&
+      !this.target.gone &&
       this.target.fixedPage === null &&
       !this.isUgoira &&
       this.pageCount > 1,
@@ -70,7 +73,7 @@ export class PreviewState {
 
   readonly currentImageUrl = $derived.by((): string | null => {
     const target = this.target;
-    if (!target) return null;
+    if (!target || target.gone) return null;
     if (this.isUgoira) {
       if (this.ugoiraFrames.length > 0) {
         return this.ugoiraFrames[this.ugoiraFrameIndex]?.url ?? null;
@@ -219,6 +222,7 @@ export class PreviewState {
 
   private canPreview(target: PreviewTarget, buttons: number): boolean {
     if (!this.app.settings.previewOnHover) return false;
+    if (target.gone && !target.posterSrc) return false;
     if (this.app.settings.blurR18 && target.snapshot.xRestrict > 0) {
       return false;
     }
@@ -246,8 +250,16 @@ export class PreviewState {
     this.pages = null;
     this.pagesLoading = false;
     this.loadedNatural = null;
-    this.imageStatus = 'loading';
+    this.imageStatus = target.gone
+      ? target.posterSrc
+        ? 'loaded'
+        : 'error'
+      : 'loading';
     this.open = true;
+
+    if (target.gone) {
+      return;
+    }
 
     if (target.snapshot.illustType === 2) {
       void this.startUgoira(target.illustId, version);

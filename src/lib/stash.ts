@@ -53,13 +53,17 @@ export async function stashItem(
         status = 'created';
       } else {
         status = 'existing';
-        if (existing.needsRefresh && !item.needsRefresh) {
+        if (
+          (existing.needsRefresh || existing.goneAt !== undefined) &&
+          !item.needsRefresh
+        ) {
           const updated: Item = {
             ...item,
             addedAt: existing.addedAt,
             ...(existing.note !== undefined ? { note: existing.note } : {}),
           } as Item;
           delete updated.needsRefresh;
+          delete updated.goneAt;
           await database.items.put(updated);
         }
       }

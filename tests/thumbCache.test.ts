@@ -268,8 +268,56 @@ describe('createThumbCache', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(await db.thumbs.count()).toBe(2);
 
-    const removed = await cache.clear();
-    expect(removed).toBe(2);
+    const cleared = await cache.clear();
+    expect(cleared).toEqual({ removed: 2, kept: 0 });
     expect(await db.thumbs.count()).toBe(0);
+  });
+
+  it('skips gone items in enqueue and enqueueMissing, and protects their thumbs on clear', async () => {
+    await stashItem(
+      db,
+      makeWork('1', 'https://i.pximg.net/c/540x540/1_p0.jpg'),
+      [UNSORTED_FOLDER_ID],
+    );
+    await stashItem(
+      db,
+      makeWork('2', 'https://i.pximg.net/c/540x540/2_p0.jpg'),
+      [UNSORTED_FOLDER_ID],
+    );
+    await db.items.update('work:2', { goneAt: 5000 });
+
+    const fetchFn = vi.fn<typeof fetch>(async () => imageResponse());
+    const cache = createThumbCache({
+      db,
+      fetchFn,
+      isEnabled: async () => true,
+      resize: async (b) => b,
+    });
+
+    // Direct enqueue skips gone items (no fetch).
+    cache.enqueue(['work:2'], { force: true });
+    await cache.idle();
+    expect(fetchFn).not.toHaveBeenCalled();
+
+    // enqueueMissing only queues non-gone items.
+    const queued = await cache.enqueueMissing();
+    expect(queued).toBe(1);
+    await cache.idle();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(await db.thumbs.get('work:1')).toBeDefined();
+    expect(await db.thumbs.get('work:2')).toBeUndefined();
+
+    // Put a cached thumb for the gone item and clear cache.
+    await db.thumbs.put({
+      itemKey: 'work:2',
+      blob: new Blob(['kept-thumb'], { type: 'image/webp' }),
+      mime: 'image/webp',
+      savedAt: 1000,
+    });
+
+    const cleared = await cache.clear();
+    expect(cleared).toEqual({ removed: 1, kept: 1 });
+    expect(await db.thumbs.get('work:1')).toBeUndefined();
+    expect(await db.thumbs.get('work:2')).toBeDefined();
   });
 });

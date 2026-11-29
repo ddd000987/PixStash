@@ -30,10 +30,11 @@
     app.view.kind === 'pixivBookmarks' && archiveRecord !== null,
   );
   const isDeletedArchive = $derived(archiveRecord?.deletedAt !== undefined);
+  const isGone = $derived(item.type !== 'user' && item.goneAt !== undefined);
   const thumbSrc = $derived(
     typeof cachedThumb === 'string'
       ? cachedThumb
-      : isDeletedArchive
+      : isDeletedArchive || isGone
         ? ''
         : remoteThumbUrl(item),
   );
@@ -65,7 +66,8 @@
         illustId: item.pixivId,
         snapshot: item.snapshot,
         fixedPage: item.type === 'image' ? item.page : null,
-        posterSrc: thumbSrc,
+        posterSrc: thumbSrc || null,
+        gone: isGone || isDeletedArchive,
       },
       el,
       ev.buttons,
@@ -200,6 +202,10 @@
         {#if archiveRecord.removedAt !== undefined}
           <span class="badge">{app.tr('badge.removed')}</span>
         {/if}
+      </div>
+    {:else if isGone && app.isOwnItem(item.key)}
+      <div class="art-badges-bl">
+        <span class="badge">{app.tr('badge.deleted')}</span>
       </div>
     {/if}
 

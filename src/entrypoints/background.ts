@@ -226,6 +226,9 @@ async function fetchSnapshotInTab(
         return res;
       }
       if (res && typeof res === 'object' && !res.ok) {
+        if (res.error === 'notFound') {
+          return res;
+        }
         lastError = res.message || res.error;
       }
     } catch (err) {
@@ -649,23 +652,28 @@ export default defineBackground(() => {
           if (result.ok) {
             thumbCache.enqueue([msg.key], { force: true });
             void broadcastDbChanged([msg.key]);
+          } else if (result.error === 'gone') {
+            void broadcastDbChanged([msg.key]);
           }
           return result;
         }
         case 'refreshItems': {
           await settingsReady;
-          const refreshedKeys: string[] = [];
+          const changedKeys: string[] = [];
           const result = await refreshItems(db, msg.keys, {
             fetchFn: fetch,
             queue: requestQueue,
             fetchInTab: fetchSnapshotInTab,
             onRefreshed: (item) => {
-              refreshedKeys.push(item.key);
+              changedKeys.push(item.key);
               thumbCache.enqueue([item.key], { force: true });
             },
+            onGone: (item) => {
+              changedKeys.push(item.key);
+            },
           });
-          if (refreshedKeys.length > 0) {
-            void broadcastDbChanged(refreshedKeys);
+          if (changedKeys.length > 0) {
+            void broadcastDbChanged(changedKeys);
           }
           return result;
         }
@@ -674,8 +682,8 @@ export default defineBackground(() => {
           return { ok: true, queued };
         }
         case 'clearThumbCache': {
-          const removed = await thumbCache.clear();
-          return { ok: true, removed };
+          const { removed, kept } = await thumbCache.clear();
+          return { ok: true, removed, kept };
         }
         case 'getThumbQueueStatus':
           return { ok: true, pending: thumbCache.pending() };
@@ -878,6 +886,9 @@ export default defineBackground(() => {
               await browser.storage.local.set({
                 [BOOKMARK_ARCHIVE_LAST_SCAN_KEY]: lastScan,
               });
+              if (result.changedOwnKeys.length > 0) {
+                void broadcastDbChanged(result.changedOwnKeys);
+              }
             }
 
             const doneMsg: ArchiveScanDoneMessage = {

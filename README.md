@@ -89,6 +89,14 @@ Each on-page button can be turned off in **Settings**.
 
 The library page has a sidebar tree (categories → folders) plus Users, Works and Images views, a virtualized grid, and a detail panel with notes and metadata refresh. Multi-select works with `Ctrl`/`Cmd`-click, `Shift`-click, a marquee, or Select mode. Dragging to a folder adds the items, and holding `Alt` while dragging moves them.
 
+### Works deleted from Pixiv
+
+When a stashed work is deleted from Pixiv, the library keeps its title, author, tags and cached thumbnail. PixStash sends no extra requests to Pixiv to find such works; it notices them during things you already do:
+
+- **Refresh metadata**: when Pixiv answers that the work does not exist, the item is marked **Deleted** and its saved info is kept. Network errors, not being logged in and other failures never count as deleted.
+- With **Keep Pixiv bookmark info** on, a Pixiv bookmark scan also marks deleted works that are in your library.
+- Find them with the **Deleted** filter. **Clear cache** keeps their thumbnails, because those can never be downloaded again.
+
 ### Import and export
 
 - **Whole library** (**Settings → Backup**): Exports every table, including Unsorted. Importing a library file **replaces** the entire current library after a confirmation prompt.

@@ -20,6 +20,7 @@ export type View =
   | { kind: 'pixivBookmarks' };
 
 export type TriFilter = 'any' | 'only' | 'exclude';
+export type DeletedFilter = 'any' | 'only' | 'hide';
 
 export interface Filters {
   /** Empty means all kinds. */
@@ -29,6 +30,7 @@ export interface Filters {
   authorId: string | null;
   ai: TriFilter;
   r18: TriFilter;
+  deleted: DeletedFilter;
   text: string;
 }
 
@@ -38,6 +40,7 @@ export const DEFAULT_FILTERS: Filters = {
   authorId: null,
   ai: 'any',
   r18: 'any',
+  deleted: 'any',
   text: '',
 };
 
@@ -154,6 +157,7 @@ export function queryItems(
   const authorId = filters.authorId;
   const aiFilter = filters.ai;
   const r18Filter = filters.r18;
+  const deletedFilter = filters.deleted;
 
   const trimmedText = filters.text.trim();
   const terms =
@@ -214,6 +218,16 @@ export function queryItems(
       } else {
         const isR18 = item.snapshot.xRestrict > 0;
         if (r18Filter === 'only' ? !isR18 : isR18) continue;
+      }
+    }
+
+    // Deleted filter
+    if (deletedFilter !== 'any') {
+      if (item.type === 'user') {
+        if (deletedFilter === 'only') continue;
+      } else {
+        const isGone = item.goneAt !== undefined;
+        if (deletedFilter === 'only' ? !isGone : isGone) continue;
       }
     }
 
@@ -362,6 +376,7 @@ export function hasActiveFilters(filters: Filters): boolean {
     filters.authorId !== null ||
     filters.ai !== 'any' ||
     filters.r18 !== 'any' ||
+    filters.deleted !== 'any' ||
     filters.text.trim().length > 0
   );
 }

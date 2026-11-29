@@ -10,6 +10,7 @@ import {
   fetchUserSnapshot,
   fetchWorkPages,
   fetchWorkSnapshot,
+  isPixivNotFoundError,
   type WorkPageInfo,
 } from './pixiv/api';
 import type { RequestQueue } from './requestQueue';
@@ -27,6 +28,8 @@ export interface RefreshDeps extends FetchFreshSnapshotDeps {
     msg: FetchSnapshotInTabMessage,
   ) => Promise<FetchSnapshotInTabResult>;
   onRefreshed?: (item: Item) => void;
+  onGone?: (item: Item) => void;
+  now?: () => number;
 }
 
 export async function fetchFreshSnapshot(
@@ -62,6 +65,28 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+async function markItemGone(
+  database: PixStashDB,
+  key: string,
+  now: number,
+): Promise<RefreshItemResult> {
+  return database.transaction('rw', database.items, async () => {
+    const current = await database.items.get(key);
+    if (!current) {
+      return { ok: false, error: 'notFound' };
+    }
+    if (current.type === 'user') {
+      return { ok: false, error: 'fetchFailed', message: 'HTTP 404' };
+    }
+    const updated: Item = {
+      ...current,
+      goneAt: current.goneAt ?? now,
+    };
+    await database.items.put(updated);
+    return { ok: false, error: 'gone', item: updated };
+  });
+}
+
 export async function refreshItem(
   database: PixStashDB,
   key: string,
@@ -72,10 +97,15 @@ export async function refreshItem(
     return { ok: false, error: 'notFound' };
   }
 
+  const nowFn = deps.now ?? Date.now;
   let snapshot: WorkSnapshot | UserSnapshot;
   try {
     snapshot = await fetchFreshSnapshot(existing, deps);
   } catch (primaryErr) {
+    if (existing.type !== 'user' && isPixivNotFoundError(primaryErr)) {
+      return markItemGone(database, key, nowFn());
+    }
+
     if (!deps.fetchInTab) {
       return {
         ok: false,
@@ -94,6 +124,9 @@ export async function refreshItem(
     try {
       const tabResult = await deps.fetchInTab(msg);
       if (!tabResult.ok) {
+        if (existing.type !== 'user' && tabResult.error === 'notFound') {
+          return markItemGone(database, key, nowFn());
+        }
         return {
           ok: false,
           error: 'fetchFailed',
@@ -174,6 +207,7 @@ export async function refreshItems(
   }
 
   let refreshed = 0;
+  let gone = 0;
   let failed = 0;
 
   for (const key of uniqueKeys) {
@@ -181,10 +215,13 @@ export async function refreshItems(
     if (result.ok) {
       refreshed += 1;
       deps.onRefreshed?.(result.item);
+    } else if (result.error === 'gone' && 'item' in result) {
+      gone += 1;
+      deps.onGone?.(result.item);
     } else {
       failed += 1;
     }
   }
 
-  return { ok: true, refreshed, failed };
+  return { ok: true, refreshed, gone, failed };
 }

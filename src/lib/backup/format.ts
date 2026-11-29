@@ -122,6 +122,7 @@ function parseItem(raw: unknown): Item | null {
   const optionalNote = typeof raw.note === 'string' ? raw.note : undefined;
   const optionalNeedsRefresh =
     typeof raw.needsRefresh === 'boolean' ? raw.needsRefresh : undefined;
+  const optionalGoneAt = isFiniteNumber(raw.goneAt) ? raw.goneAt : undefined;
 
   if (raw.type === 'user') {
     const match = USER_KEY_RE.exec(raw.key);
@@ -160,6 +161,9 @@ function parseItem(raw: unknown): Item | null {
     if (optionalNeedsRefresh !== undefined) {
       item.needsRefresh = optionalNeedsRefresh;
     }
+    if (optionalGoneAt !== undefined) {
+      item.goneAt = optionalGoneAt;
+    }
     return item;
   }
 
@@ -190,6 +194,9 @@ function parseItem(raw: unknown): Item | null {
     if (optionalNote !== undefined) item.note = optionalNote;
     if (optionalNeedsRefresh !== undefined) {
       item.needsRefresh = optionalNeedsRefresh;
+    }
+    if (optionalGoneAt !== undefined) {
+      item.goneAt = optionalGoneAt;
     }
     return item;
   }

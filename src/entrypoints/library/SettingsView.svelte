@@ -587,7 +587,12 @@
     if (!ok) return;
     const res = await app.runRequest({ type: 'clearThumbCache' });
     if (res) {
-      app.pushToast(app.tr('settings.thumbs.cleared', { count: res.removed }));
+      const cleared = app.tr('settings.thumbs.cleared', { count: res.removed });
+      const msg =
+        res.kept > 0
+          ? `${cleared} ${app.tr('settings.thumbs.clearedKept', { count: res.kept })}`
+          : cleared;
+      app.pushToast(msg);
       void computeStorageUsage();
     }
   }

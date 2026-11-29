@@ -6,6 +6,7 @@
   } from '../../lib/library/archiveQuery';
   import {
     hasActiveFilters,
+    type DeletedFilter,
     type ItemKind,
     type Sort,
     type TriFilter,
@@ -251,12 +252,15 @@
       const res = await app.runRequest({ type: 'refreshItems', keys });
       app.dismissToast(toastId);
       if (res) {
-        app.pushToast(
-          app.tr('selection.refreshResult', {
-            refreshed: res.refreshed,
-            failed: res.failed,
-          }),
-        );
+        const base = app.tr('selection.refreshResult', {
+          refreshed: res.refreshed,
+          failed: res.failed,
+        });
+        const msg =
+          res.gone > 0
+            ? `${base}${app.tr('list.separator')}${app.tr('selection.refreshResultGone', { count: res.gone })}`
+            : base;
+        app.pushToast(msg);
       }
     } finally {
       app.dismissToast(toastId);
@@ -417,6 +421,25 @@
       <option value="only">{app.tr('toolbar.r18.only')}</option>
       <option value="exclude">{app.tr('toolbar.r18.exclude')}</option>
     </select>
+
+    {#if !isArchiveView}
+      <select
+        class="select select-sm"
+        aria-label={app.tr('toolbar.deleted.any')}
+        value={app.filters.deleted}
+        onchange={(ev) => {
+          app.filters = {
+            ...app.filters,
+            deleted: (ev.currentTarget as HTMLSelectElement)
+              .value as DeletedFilter,
+          };
+        }}
+      >
+        <option value="any">{app.tr('toolbar.deleted.any')}</option>
+        <option value="only">{app.tr('toolbar.deleted.only')}</option>
+        <option value="hide">{app.tr('toolbar.deleted.hide')}</option>
+      </select>
+    {/if}
 
     {#if isArchiveView}
       <select

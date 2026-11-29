@@ -456,4 +456,56 @@ describe('parseExportFile', () => {
     // Thumbs filtered to keys present in the file
     expect([...res.data.thumbs.keys()]).toEqual(['work:100']);
   });
+
+  it('round-trips goneAt on work and image items and drops invalid goneAt values', () => {
+    const raw = validBase({
+      items: [
+        {
+          key: 'work:1',
+          type: 'work',
+          pixivId: '1',
+          addedAt: 1000,
+          goneAt: 2500,
+          snapshot: { title: 'Gone work', userId: '1', userName: 'A', tags: [] },
+        },
+        {
+          key: 'image:1:0',
+          type: 'image',
+          pixivId: '1',
+          page: 0,
+          addedAt: 1001,
+          goneAt: 2600,
+          snapshot: { title: 'Gone image', userId: '1', userName: 'A', tags: [] },
+        },
+        {
+          key: 'work:2',
+          type: 'work',
+          pixivId: '2',
+          addedAt: 1002,
+          goneAt: 'not-a-number',
+          snapshot: { title: 'Bad goneAt', userId: '1', userName: 'A', tags: [] },
+        },
+        {
+          key: 'user:1',
+          type: 'user',
+          pixivId: '1',
+          addedAt: 1003,
+          goneAt: 2700,
+          snapshot: { name: 'A' },
+        },
+      ],
+    });
+
+    const res = parseExportFile(raw);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const byKey = new Map(res.data.file.items.map((i) => [i.key, i]));
+    expect(byKey.get('work:1')?.goneAt).toBe(2500);
+    expect(byKey.get('image:1:0')?.goneAt).toBe(2600);
+    expect(byKey.get('work:2')?.goneAt).toBeUndefined();
+    expect('goneAt' in (byKey.get('work:2') ?? {})).toBe(false);
+    expect(byKey.get('user:1')?.goneAt).toBeUndefined();
+    expect('goneAt' in (byKey.get('user:1') ?? {})).toBe(false);
+  });
 });

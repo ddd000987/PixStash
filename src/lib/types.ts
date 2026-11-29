@@ -44,6 +44,8 @@ interface ItemBase {
   note?: string;
   /** Snapshot is partial (fetch failed); refresh when possible. */
   needsRefresh?: boolean;
+  /** Works / images only: epoch ms when PixStash found the work gone from Pixiv. */
+  goneAt?: number;
 }
 
 export interface UserItem extends ItemBase {
