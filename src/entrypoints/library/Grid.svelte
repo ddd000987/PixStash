@@ -3,6 +3,7 @@
     cardRect,
     computeLayout,
     indicesInRect,
+    itemAspectRatio,
     visibleRange,
     type Rect,
   } from '../../lib/library/grid';
@@ -13,15 +14,13 @@
 
   let { app }: { app: LibraryState } = $props();
 
-  const PADDING = 24;
-  const MIN_CARD_WIDTH = 184;
-  const GAP = 16;
   const META_HEIGHT = 56;
   const OVERSCAN_ROWS = 2;
 
   let scrollerEl = $state<HTMLDivElement | null>(null);
   let containerWidth = $state(800);
   let viewportHeight = $state(600);
+  let padTop = $state(16);
   let scrollTop = $state(0);
 
   // Marquee selection state
@@ -37,13 +36,18 @@
   } | null>(null);
 
   let autoScrollRaf: number | null = null;
+  let lastClientX = 0;
   let lastClientY = 0;
 
   $effect(() => {
     const el = scrollerEl;
     if (!el) return;
     const updateSize = () => {
-      containerWidth = Math.max(0, el.clientWidth - PADDING * 2);
+      const style = getComputedStyle(el);
+      const padLeft = parseFloat(style.paddingLeft) || 0;
+      const padRight = parseFloat(style.paddingRight) || 0;
+      padTop = parseFloat(style.paddingTop) || 0;
+      containerWidth = Math.max(0, el.clientWidth - padLeft - padRight);
       viewportHeight = el.clientHeight;
     };
     updateSize();
@@ -65,22 +69,34 @@
     };
   });
 
+  const ratios = $derived(app.filteredItems.map(itemAspectRatio));
+  const metaHeight = $derived(app.settings.cardInfo === 'always' ? META_HEIGHT : 0);
+
   const layout = $derived(
     computeLayout({
+      mode: app.settings.gridLayout,
       width: containerWidth,
-      minCardWidth: MIN_CARD_WIDTH,
-      gap: GAP,
-      metaHeight: META_HEIGHT,
-      count: app.filteredItems.length,
+      size: app.settings.gridSize,
+      metaHeight,
+      ratios,
     }),
   );
 
   const range = $derived(
-    visibleRange(layout, scrollTop, viewportHeight, OVERSCAN_ROWS),
+    visibleRange(
+      layout,
+      Math.max(0, scrollTop - padTop),
+      viewportHeight,
+      OVERSCAN_ROWS,
+    ),
   );
 
   const visibleSlice = $derived.by(() => {
-    const out: { index: number; item: (typeof app.filteredItems)[number]; rect: Rect }[] = [];
+    const out: {
+      index: number;
+      item: (typeof app.filteredItems)[number];
+      rect: Rect;
+    }[] = [];
     for (let i = range.start; i < range.end; i++) {
       const item = app.filteredItems[i];
       if (!item) break;
@@ -124,14 +140,18 @@
     }
   }
 
-  let lastClientX = 0;
-
-  function clientToContent(clientX: number, clientY: number): { x: number; y: number } {
+  function clientToContent(
+    clientX: number,
+    clientY: number,
+  ): { x: number; y: number } {
     if (!scrollerEl) return { x: 0, y: 0 };
     const box = scrollerEl.getBoundingClientRect();
+    const style = getComputedStyle(scrollerEl);
+    const padLeft = parseFloat(style.paddingLeft) || 0;
+    const currentPadTop = parseFloat(style.paddingTop) || 0;
     return {
-      x: clientX - box.left - PADDING + scrollerEl.scrollLeft,
-      y: clientY - box.top - PADDING + scrollerEl.scrollTop,
+      x: clientX - box.left - padLeft + scrollerEl.scrollLeft,
+      y: clientY - box.top - currentPadTop + scrollerEl.scrollTop,
     };
   }
 
@@ -155,7 +175,7 @@
       width: Math.abs(pt.x - marquee.startX),
       height: Math.abs(pt.y - marquee.startY),
     };
-    const indices = indicesInRect(layout, app.filteredItems.length, rect);
+    const indices = indicesInRect(layout, rect);
     const keys: string[] = [];
     for (const idx of indices) {
       const it = app.filteredItems[idx];
@@ -199,7 +219,7 @@
   function onPointerDown(ev: PointerEvent) {
     if (ev.button !== 0 || !scrollerEl) return;
     const target = ev.target as HTMLElement | null;
-    if (target?.closest('.card')) return;
+    if (target?.closest('.card') || target?.closest('button')) return;
 
     const pt = clientToContent(ev.clientX, ev.clientY);
     lastClientX = ev.clientX;
@@ -253,6 +273,11 @@
     }
   }
 
+  function clearFiltersAndSearch() {
+    app.clearFilters();
+    app.filters.text = '';
+  }
+
   const marqueeBox = $derived.by(() => {
     if (!marquee || !marquee.moved) return null;
     return {
@@ -275,35 +300,39 @@
   onpointercancel={onPointerUp}
 >
   {#if app.view.kind === 'author' && app.filteredItems.length === 0}
-    <div class="empty-state">
+    <div class="empty">
       {#if app.authorError}
-        <Icon name="alert" size={48} class="empty-icon" />
+        <span class="empty-ring"><Icon name="alert" size={28} /></span>
         <p>{app.authorError}</p>
         <button type="button" class="btn btn-sm" onclick={() => void app.loadAuthor()}>
           {app.tr('author.retry')}
         </button>
       {:else if app.authorLoading}
-        <span class="spinner" aria-hidden="true"></span>
+        <span class="empty-ring"><span class="spinner" aria-hidden="true"></span></span>
         <p>{app.tr('author.loading')}</p>
       {:else}
-        <Icon name="image" size={48} class="empty-icon" />
+        <span class="empty-ring"><Icon name="image" size={28} /></span>
         <p>{app.tr('author.empty')}</p>
       {/if}
     </div>
   {:else if app.view.kind === 'pixivBookmarks' && app.pixivBookmarks.length === 0}
-    <div class="empty-state">
-      <Icon name="bookmark" size={48} class="empty-icon" />
+    <div class="empty">
+      <span class="empty-ring"><Icon name="bookmark" size={28} /></span>
       <p>{app.tr('archive.empty')}</p>
     </div>
   {:else if app.allVisibleItems.length === 0 && app.view.kind !== 'subscription' && app.view.kind !== 'pixivBookmarks' && app.view.kind !== 'author'}
-    <div class="empty-state">
-      <Icon name="image" size={48} class="empty-icon" />
+    <div class="empty">
+      <span class="empty-ring"><Icon name="inbox" size={28} /></span>
       <p>{app.tr('library.empty')}</p>
     </div>
   {:else if app.filteredItems.length === 0}
-    <div class="empty-state">
-      <Icon name="search" size={48} class="empty-icon" />
-      <p>{app.tr('library.noMatches')}</p>
+    <div class="empty">
+      <span class="empty-ring"><Icon name="filter" size={28} /></span>
+      <h2>{app.tr('library.noMatches')}</h2>
+      <p>{app.tr('library.noMatchesHint')}</p>
+      <button type="button" class="btn btn-sm" onclick={clearFiltersAndSearch}>
+        {app.tr('library.clearFiltersAndSearch')}
+      </button>
     </div>
   {:else}
     <div
@@ -315,6 +344,7 @@
           {app}
           item={entry.item}
           rect={entry.rect}
+          metaHeight={layout.metaHeight}
           selected={app.selection.selected.has(entry.item.key)}
           focused={app.focusedKey === entry.item.key}
         />
@@ -335,9 +365,10 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
     /* Reserve the scrollbar space so the width doesn't flip-flop. */
     scrollbar-gutter: stable;
-    padding: 24px;
+    padding: 16px 24px 96px;
     position: relative;
     user-select: none;
   }
@@ -350,9 +381,50 @@
   .marquee {
     position: absolute;
     border: 1px solid var(--color-brand);
-    background: rgba(0, 150, 250, 0.12);
+    background: var(--color-brand-tint);
+    opacity: 0.7;
     pointer-events: none;
     z-index: 20;
     border-radius: var(--radius-sm);
+  }
+
+  .empty {
+    max-width: 380px;
+    margin: 12vh auto 0;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-2);
+    user-select: text;
+  }
+
+  .empty-ring {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: var(--fill);
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+  }
+
+  .empty h2 {
+    margin: 6px 0 0;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--text-1);
+  }
+
+  .empty p {
+    margin: 0;
+    color: var(--text-3);
+  }
+
+  @media (max-width: 760px) {
+    .grid-scroller {
+      padding: 12px 16px 96px;
+    }
   }
 </style>

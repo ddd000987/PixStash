@@ -1,5 +1,8 @@
 export type LanguageSetting = 'auto' | 'en' | 'zh-TW';
 export type ThumbButtonStyle = 'pixstash' | 'heart';
+export type ThemeSetting = 'auto' | 'light' | 'dark';
+export type GridLayoutSetting = 'justified' | 'square';
+export type CardInfoSetting = 'always' | 'hover' | 'hidden';
 
 export interface HotkeySettings {
   stash: string;
@@ -30,6 +33,17 @@ export interface Settings {
   showSubscriptionsInAll: boolean;
   /** Keep Pixiv bookmark info for deleted works (14). */
   keepPixivBookmarks: boolean;
+  /** Library page color theme. */
+  theme: ThemeSetting;
+  /** Library grid: justified rows keep aspect ratios; square crops. */
+  gridLayout: GridLayoutSetting;
+  /** Library grid size in px: row height (justified) or min card width (square). */
+  gridSize: number;
+  /** When card titles and authors show on library cards. */
+  cardInfo: CardInfoSetting;
+  sidebarCollapsed: boolean;
+  /** Detail panel docks beside the grid instead of floating over it. */
+  detailPinned: boolean;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'hotkeys'>> & {
@@ -61,6 +75,12 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSync: false,
   showSubscriptionsInAll: false,
   keepPixivBookmarks: false,
+  theme: 'auto',
+  gridLayout: 'justified',
+  gridSize: 200,
+  cardInfo: 'hover',
+  sidebarCollapsed: false,
+  detailPinned: false,
 };
 
 const STORAGE_KEY = 'settings';
@@ -72,10 +92,7 @@ const HOTKEY_KEYS: (keyof HotkeySettings)[] = [
   'stashUser',
 ];
 
-function mergeHotkeys(
-  base: HotkeySettings,
-  patch: unknown,
-): HotkeySettings {
+function mergeHotkeys(base: HotkeySettings, patch: unknown): HotkeySettings {
   const next: HotkeySettings = { ...base };
   if (patch && typeof patch === 'object') {
     const rec = patch as Record<string, unknown>;
@@ -123,6 +140,48 @@ export function normalizeThumbButtonStyle(
   return value === 'pixstash' || value === 'heart' ? value : fallback;
 }
 
+export const GRID_SIZE_MIN = 120;
+export const GRID_SIZE_MAX = 360;
+
+export function clampGridSize(
+  value: unknown,
+  fallback: number = DEFAULT_SETTINGS.gridSize,
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(GRID_SIZE_MAX, Math.max(GRID_SIZE_MIN, Math.round(value)));
+}
+
+function oneOf<T extends string>(
+  value: unknown,
+  options: readonly T[],
+  fallback: T,
+): T {
+  return options.includes(value as T) ? (value as T) : fallback;
+}
+
+const THEMES = ['auto', 'light', 'dark'] as const;
+const GRID_LAYOUTS = ['justified', 'square'] as const;
+const CARD_INFOS = ['always', 'hover', 'hidden'] as const;
+
+/** Re-validates the layout and theme fields after a merge. */
+function normalizeDisplay(next: Settings, fallback: Settings): Settings {
+  return {
+    ...next,
+    theme: oneOf(next.theme, THEMES, fallback.theme),
+    gridLayout: oneOf(next.gridLayout, GRID_LAYOUTS, fallback.gridLayout),
+    gridSize: clampGridSize(next.gridSize, fallback.gridSize),
+    cardInfo: oneOf(next.cardInfo, CARD_INFOS, fallback.cardInfo),
+    sidebarCollapsed:
+      typeof next.sidebarCollapsed === 'boolean'
+        ? next.sidebarCollapsed
+        : fallback.sidebarCollapsed,
+    detailPinned:
+      typeof next.detailPinned === 'boolean'
+        ? next.detailPinned
+        : fallback.detailPinned,
+  };
+}
+
 function mergeSettings(raw: unknown): Settings {
   if (!raw || typeof raw !== 'object') {
     return {
@@ -131,18 +190,21 @@ function mergeSettings(raw: unknown): Settings {
     };
   }
   const obj = raw as SettingsPatch;
-  return {
-    ...DEFAULT_SETTINGS,
-    ...obj,
-    showCardActionButton:
-      typeof obj.showCardActionButton === 'boolean'
-        ? obj.showCardActionButton
-        : DEFAULT_SETTINGS.showCardActionButton,
-    thumbButtonStyle: normalizeThumbButtonStyle(obj.thumbButtonStyle),
-    heartHoldMs: clampHeartHoldMs(obj.heartHoldMs),
-    radialHoldMs: clampRadialHoldMs(obj.radialHoldMs),
-    hotkeys: mergeHotkeys(DEFAULT_SETTINGS.hotkeys, obj.hotkeys),
-  };
+  return normalizeDisplay(
+    {
+      ...DEFAULT_SETTINGS,
+      ...obj,
+      showCardActionButton:
+        typeof obj.showCardActionButton === 'boolean'
+          ? obj.showCardActionButton
+          : DEFAULT_SETTINGS.showCardActionButton,
+      thumbButtonStyle: normalizeThumbButtonStyle(obj.thumbButtonStyle),
+      heartHoldMs: clampHeartHoldMs(obj.heartHoldMs),
+      radialHoldMs: clampRadialHoldMs(obj.radialHoldMs),
+      hotkeys: mergeHotkeys(DEFAULT_SETTINGS.hotkeys, obj.hotkeys),
+    },
+    DEFAULT_SETTINGS,
+  );
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -152,32 +214,37 @@ export async function getSettings(): Promise<Settings> {
 
 export async function setSettings(patch: SettingsPatch): Promise<Settings> {
   const current = await getSettings();
-  const next: Settings = {
-    ...current,
-    ...patch,
-    showCardActionButton:
-      typeof patch.showCardActionButton === 'boolean'
-        ? patch.showCardActionButton
-        : current.showCardActionButton,
-    thumbButtonStyle: normalizeThumbButtonStyle(
-      patch.thumbButtonStyle ?? current.thumbButtonStyle,
-      current.thumbButtonStyle,
-    ),
-    heartHoldMs: clampHeartHoldMs(
-      patch.heartHoldMs ?? current.heartHoldMs,
-      current.heartHoldMs,
-    ),
-    radialHoldMs: clampRadialHoldMs(
-      patch.radialHoldMs ?? current.radialHoldMs,
-      current.radialHoldMs,
-    ),
-    hotkeys: mergeHotkeys(current.hotkeys, patch.hotkeys),
-  };
+  const next: Settings = normalizeDisplay(
+    {
+      ...current,
+      ...patch,
+      showCardActionButton:
+        typeof patch.showCardActionButton === 'boolean'
+          ? patch.showCardActionButton
+          : current.showCardActionButton,
+      thumbButtonStyle: normalizeThumbButtonStyle(
+        patch.thumbButtonStyle ?? current.thumbButtonStyle,
+        current.thumbButtonStyle,
+      ),
+      heartHoldMs: clampHeartHoldMs(
+        patch.heartHoldMs ?? current.heartHoldMs,
+        current.heartHoldMs,
+      ),
+      radialHoldMs: clampRadialHoldMs(
+        patch.radialHoldMs ?? current.radialHoldMs,
+        current.radialHoldMs,
+      ),
+      hotkeys: mergeHotkeys(current.hotkeys, patch.hotkeys),
+    },
+    current,
+  );
   await browser.storage.local.set({ [STORAGE_KEY]: next });
   return next;
 }
 
-export function onSettingsChanged(cb: (settings: Settings) => void): () => void {
+export function onSettingsChanged(
+  cb: (settings: Settings) => void,
+): () => void {
   const listener = (
     changes: Record<string, { newValue?: unknown }>,
     areaName: string,

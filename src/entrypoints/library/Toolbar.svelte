@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { hasSignIn } from '../../lib/cloud/auth';
+  import { getSyncStatus, onSyncStatusChanged } from '../../lib/cloud/status';
+  import { isTypingTarget } from '../../lib/hotkey';
   import {
-    hasActiveArchiveFilters,
+    DEFAULT_ARCHIVE_FILTERS,
     type ArchiveStatusFilter,
     type ArchiveVisibilityFilter,
   } from '../../lib/library/archiveQuery';
   import {
-    hasActiveFilters,
     type DeletedFilter,
     type ItemKind,
     type RatingFilter,
@@ -14,26 +16,26 @@
     type TriFilter,
   } from '../../lib/library/query';
   import { pagerItems, type AuthorTab } from '../../lib/pixiv/userWorks';
-  import { hasSignIn } from '../../lib/cloud/auth';
-  import { getSyncStatus, onSyncStatusChanged } from '../../lib/cloud/status';
+  import { isPickerOpen } from '../../lib/radial/picker';
+  import { isRadialMenuOpen } from '../../lib/radial/radialMenu';
   import {
-    UNSORTED_FOLDER_ID,
-    type Folder,
-    type Rating,
-  } from '../../lib/types';
+    GRID_SIZE_MAX,
+    GRID_SIZE_MIN,
+    type CardInfoSetting,
+    type GridLayoutSetting,
+  } from '../../lib/settings';
   import { runCloudSync } from './cloudSync';
   import Icon from './Icon.svelte';
   import type { LibraryState } from './state.svelte';
 
   let { app }: { app: LibraryState } = $props();
 
-  // "Sync now" next to Settings, shown while signed in to Google Drive.
+  // "Sync now" shown while signed in to Google Drive.
   const cloudConfigured = hasSignIn();
   const showSync = $derived(cloudConfigured && app.cloudAccount !== null);
   let syncRunning = $state(false);
   let lastSyncedAt = $state<number | undefined>(undefined);
 
-  // Native tooltip: the action on the first line, the last sync time below.
   const syncTitle = $derived(
     syncRunning
       ? app.tr('settings.cloud.syncing')
@@ -69,11 +71,35 @@
     void runCloudSync(app, { toastErrors: true });
   }
 
-  const KINDS: ItemKind[] = ['user', 'work', 'image', 'ugoira'];
+  const KINDS: readonly ItemKind[] = ['work', 'image', 'ugoira', 'user'];
   const RATING_FILTERS: readonly RatingFilter[] = [0, 1, 2, 3, 4, 5];
-  const RATING_MENU_STARS: readonly Rating[] = [5, 4, 3, 2, 1];
+  const SORTS: readonly Sort[] = [
+    'addedDesc',
+    'addedAsc',
+    'createdDesc',
+    'createdAsc',
+  ];
+  const TRI_OPTIONS: readonly TriFilter[] = ['any', 'only', 'exclude'];
+  const DELETED_OPTIONS: readonly DeletedFilter[] = ['any', 'only', 'hide'];
+  const ARCHIVE_STATUS_OPTIONS: readonly ArchiveStatusFilter[] = [
+    'all',
+    'deleted',
+    'removed',
+  ];
+  const ARCHIVE_VIS_OPTIONS: readonly ArchiveVisibilityFilter[] = [
+    'all',
+    'public',
+    'private',
+  ];
+  const LAYOUT_OPTIONS: readonly GridLayoutSetting[] = ['justified', 'square'];
+  const CARD_INFO_OPTIONS: readonly CardInfoSetting[] = [
+    'always',
+    'hover',
+    'hidden',
+  ];
 
   // Debounced search text
+  let searchInputEl = $state<HTMLInputElement | null>(null);
   let searchDraft = $state('');
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -83,8 +109,6 @@
       searchTimer = null;
     }
   }
-
-  onDestroy(clearSearchTimer);
 
   $effect(() => {
     const ext = app.filters.text;
@@ -103,12 +127,106 @@
     }, 150);
   }
 
-  function toggleKind(kind: ItemKind) {
-    const cur = app.filters.kinds;
-    const next = cur.includes(kind)
-      ? cur.filter((k) => k !== kind)
-      : [...cur, kind];
-    app.filters = { ...app.filters, kinds: next };
+  // Debounced grid size slider
+  let gridSizeDraft = $state(200);
+  let gridSizeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearGridSizeTimer() {
+    if (gridSizeTimer) {
+      clearTimeout(gridSizeTimer);
+      gridSizeTimer = null;
+    }
+  }
+
+  $effect(() => {
+    const ext = app.settings.gridSize;
+    if (!gridSizeTimer && ext !== gridSizeDraft) {
+      gridSizeDraft = ext;
+    }
+  });
+
+  function onGridSizeInput(ev: Event) {
+    const val = Number((ev.currentTarget as HTMLInputElement).value);
+    gridSizeDraft = val;
+    clearGridSizeTimer();
+    gridSizeTimer = setTimeout(() => {
+      gridSizeTimer = null;
+      void app.updateSettings({ gridSize: val });
+    }, 150);
+  }
+
+  onDestroy(() => {
+    clearSearchTimer();
+    clearGridSizeTimer();
+  });
+
+  // Popovers (only one open at a time)
+  type PopKind = 'filter' | 'sort' | 'display';
+  let openPop = $state<PopKind | null>(null);
+  let filterBtnEl = $state<HTMLButtonElement | null>(null);
+  let sortBtnEl = $state<HTMLButtonElement | null>(null);
+  let displayBtnEl = $state<HTMLButtonElement | null>(null);
+
+  function togglePop(kind: PopKind) {
+    openPop = openPop === kind ? null : kind;
+    tagDropdownOpen = false;
+    authorDropdownOpen = false;
+  }
+
+  function closePop(restoreFocus = false) {
+    const prev = openPop;
+    openPop = null;
+    tagDropdownOpen = false;
+    authorDropdownOpen = false;
+    if (restoreFocus && prev) {
+      const btn =
+        prev === 'filter'
+          ? filterBtnEl
+          : prev === 'sort'
+            ? sortBtnEl
+            : displayBtnEl;
+      btn?.focus();
+    }
+  }
+
+  /** Keeps an open popover inside the viewport horizontally and vertically. */
+  function clampPopover(node: HTMLElement) {
+    const update = () => {
+      node.style.transform = '';
+      node.style.maxHeight = '';
+      const rect = node.getBoundingClientRect();
+      const pad = 16;
+      let dx = 0;
+      if (rect.left < pad) {
+        dx = pad - rect.left;
+      } else if (rect.right > window.innerWidth - pad) {
+        dx = window.innerWidth - pad - rect.right;
+      }
+      if (dx !== 0) {
+        node.style.transform = `translateX(${Math.round(dx)}px)`;
+      }
+      const availH = window.innerHeight - rect.top - pad;
+      if (availH > 120 && rect.height > availH) {
+        node.style.maxHeight = `${Math.floor(availH)}px`;
+        node.style.overflowY = 'auto';
+      } else {
+        node.style.overflowY = '';
+      }
+    };
+    requestAnimationFrame(update);
+    window.addEventListener('resize', update);
+    return {
+      destroy() {
+        window.removeEventListener('resize', update);
+      },
+    };
+  }
+
+  function selectKind(kind: ItemKind | 'all') {
+    app.filters = {
+      ...app.filters,
+      kinds: kind === 'all' ? [] : [kind],
+    };
   }
 
   function toggleRating(rating: RatingFilter) {
@@ -148,7 +266,9 @@
       } else if (tagInput.trim()) {
         pickTag(tagInput.trim());
       }
-    } else if (ev.key === 'Escape') {
+    } else if (ev.key === 'Escape' && tagDropdownOpen) {
+      ev.preventDefault();
+      ev.stopPropagation();
       tagDropdownOpen = false;
     }
   }
@@ -187,12 +307,6 @@
     app.filters = { ...app.filters, authorId: null };
   }
 
-  // Selection bar actions
-  let addFolderMenuOpen = $state(false);
-  let rateMenuOpen = $state(false);
-  let rateBtnEl = $state<HTMLButtonElement | null>(null);
-  let batchRefreshing = $state(false);
-
   const isArchiveView = $derived(app.view.kind === 'pixivBookmarks');
   const isAuthorView = $derived(app.view.kind === 'author');
   const AUTHOR_TABS: readonly AuthorTab[] = ['all', 'illust', 'manga'];
@@ -203,250 +317,170 @@
     return { all: illust + manga, illust, manga };
   });
   const pager = $derived(pagerItems(app.authorPage, app.authorPageCount));
-  const filtersActive = $derived(
-    hasActiveFilters(app.filters) ||
-      (isArchiveView && hasActiveArchiveFilters(app.archiveFilters)),
-  );
-  const selectedCount = $derived(app.selection.selected.size);
-  const selectionReadOnly = $derived.by(() => {
-    if (
-      app.view.kind === 'subscription' ||
-      app.view.kind === 'pixivBookmarks' ||
-      app.view.kind === 'author'
-    ) {
-      return true;
-    }
-    for (const key of app.selection.selected) {
-      if (!app.isOwnItem(key)) return true;
-    }
-    return false;
-  });
 
-  const groupedFolders = $derived.by(() => {
-    const groups: { label: string; folders: Folder[] }[] = [];
-    // Unsorted membership is automatic for own items, so only offer it when
-    // copying items from subscriptions or the Pixiv bookmarks archive.
-    if (selectionReadOnly && app.unsortedFolder) {
-      groups.push({ label: '', folders: [app.unsortedFolder] });
-    }
-    for (const cat of app.categories) {
-      const list = app.folders.filter(
-        (f) => f.categoryId === cat.id && f.id !== UNSORTED_FOLDER_ID,
-      );
-      if (list.length > 0) {
-        groups.push({ label: cat.name, folders: list });
-      }
-    }
-    const uncat = app.folders.filter(
-      (f) => f.categoryId === null && f.id !== UNSORTED_FOLDER_ID,
-    );
-    if (uncat.length > 0) {
-      groups.push({ label: app.tr('sidebar.noCategory'), folders: uncat });
-    }
-    return groups;
-  });
-
-  async function addSelectedToFolder(folder: Folder) {
-    addFolderMenuOpen = false;
-    const keys = [...app.selection.selected];
-    if (keys.length === 0) return;
-    if (app.view.kind === 'author') {
-      await app.addAuthorItemsToFolder(keys, folder);
-      return;
-    }
-    if (app.view.kind === 'pixivBookmarks') {
-      const illustIds = keys
-        .map((k) => (k.startsWith('work:') ? k.slice(5) : ''))
-        .filter((id) => id.length > 0);
-      if (illustIds.length === 0) return;
-      const res = await app.runRequest({
-        type: 'addFromArchive',
-        folderId: folder.id,
-        illustIds,
-      });
-      if (res) {
-        app.pushToast(
-          app.tr('sidebar.toastAddedToFolder', {
-            count: res.added + res.existing,
-            folder: app.folderDisplayName(folder),
-          }),
-        );
-      }
-      return;
-    }
-    if (selectionReadOnly) {
-      const res = await app.runRequest({
-        type: 'addFromSubscriptions',
-        keys,
-        folderId: folder.id,
-      });
-      if (res) {
-        app.pushToast(
-          app.tr('sidebar.toastAddedToFolder', {
-            count: res.added + res.existing,
-            folder: app.folderDisplayName(folder),
-          }),
-        );
-      }
-      return;
-    }
-    if (folder.id === UNSORTED_FOLDER_ID) return;
-    const res = await app.runRequest({
-      type: 'batchMemberships',
-      keys,
-      add: [folder.id],
-      remove: [],
-    });
-    if (res && (res.added > 0 || res.removed > 0)) {
-      app.pushToast(
-        app.tr('sidebar.toastAddedToFolder', {
-          count: keys.length,
-          folder: app.folderDisplayName(folder),
-        }),
-      );
-    }
+  interface FilterChip {
+    id: string;
+    label: string;
+    clear: () => void;
   }
 
-  async function removeSelectedFromCurrentFolder() {
-    if (app.view.kind !== 'folder') return;
-    const folderId = app.view.id;
-    const folder = app.folders.find((f) => f.id === folderId);
-    const keys = [...app.selection.selected];
-    if (keys.length === 0) return;
-    const res = await app.runRequest({
-      type: 'batchMemberships',
-      keys,
-      add: [],
-      remove: [folderId],
-    });
-    if (res) {
-      app.pushToast(
-        app.tr('selection.removedFromFolder', {
-          count: keys.length,
-          folder: app.folderDisplayName(folder),
-        }),
-      );
-    }
-  }
-
-  async function refreshSelected() {
-    const keys = [...app.selection.selected];
-    if (keys.length === 0 || batchRefreshing) return;
-    if (keys.length > 200) {
-      app.pushToast(app.tr('error.tooMany'), 'error');
-      return;
-    }
-    batchRefreshing = true;
-    const toastId = app.pushToast(app.tr('selection.refreshing'), 'info', 0);
-    try {
-      const res = await app.runRequest({ type: 'refreshItems', keys });
-      app.dismissToast(toastId);
-      if (res) {
-        const base = app.tr('selection.refreshResult', {
-          refreshed: res.refreshed,
-          failed: res.failed,
+  const activeChips = $derived.by((): FilterChip[] => {
+    const chips: FilterChip[] = [];
+    if (!isArchiveView) {
+      const sortedRatings = [...app.filters.ratings].sort((a, b) => a - b);
+      for (const r of sortedRatings) {
+        chips.push({
+          id: `rating:${r}`,
+          label:
+            r === 0
+              ? app.tr('rating.notRated')
+              : app.tr('rating.short', { count: r }),
+          clear: () => toggleRating(r),
         });
-        const msg =
-          res.gone > 0
-            ? `${base}${app.tr('list.separator')}${app.tr('selection.refreshResultGone', { count: res.gone })}`
-            : base;
-        app.pushToast(msg);
       }
-    } finally {
-      app.dismissToast(toastId);
-      batchRefreshing = false;
     }
-  }
+    if (app.filters.ai !== 'any') {
+      chips.push({
+        id: `ai:${app.filters.ai}`,
+        label: app.tr(`toolbar.ai.${app.filters.ai}`),
+        clear: () => {
+          app.filters = { ...app.filters, ai: 'any' };
+        },
+      });
+    }
+    if (app.filters.r18 !== 'any') {
+      chips.push({
+        id: `r18:${app.filters.r18}`,
+        label: app.tr(`toolbar.r18.${app.filters.r18}`),
+        clear: () => {
+          app.filters = { ...app.filters, r18: 'any' };
+        },
+      });
+    }
+    if (!isArchiveView && app.filters.deleted !== 'any') {
+      chips.push({
+        id: `deleted:${app.filters.deleted}`,
+        label: app.tr(`toolbar.deleted.${app.filters.deleted}`),
+        clear: () => {
+          app.filters = { ...app.filters, deleted: 'any' };
+        },
+      });
+    }
+    if (isArchiveView) {
+      if (app.archiveFilters.status !== 'all') {
+        chips.push({
+          id: `archiveStatus:${app.archiveFilters.status}`,
+          label:
+            app.archiveFilters.status === 'deleted'
+              ? app.tr('archive.filter.statusDeleted')
+              : app.tr('archive.filter.statusRemoved'),
+          clear: () => {
+            app.archiveFilters = { ...app.archiveFilters, status: 'all' };
+          },
+        });
+      }
+      if (app.archiveFilters.visibility !== 'all') {
+        chips.push({
+          id: `archiveVis:${app.archiveFilters.visibility}`,
+          label:
+            app.archiveFilters.visibility === 'public'
+              ? app.tr('archive.filter.visPublic')
+              : app.tr('archive.filter.visPrivate'),
+          clear: () => {
+            app.archiveFilters = { ...app.archiveFilters, visibility: 'all' };
+          },
+        });
+      }
+    }
+    for (const tag of app.filters.tags) {
+      chips.push({
+        id: `tag:${tag}`,
+        label: app.tr('toolbar.chip.tag', { tag }),
+        clear: () => app.removeTagFilter(tag),
+      });
+    }
+    if (activeAuthor) {
+      const name = activeAuthor.name || activeAuthor.userId;
+      chips.push({
+        id: `author:${activeAuthor.userId}`,
+        label: app.tr('toolbar.chip.author', { name }),
+        clear: clearAuthor,
+      });
+    }
+    return chips;
+  });
 
-  async function deleteSelectedFromArchive() {
-    const ids = [...app.selection.selected]
-      .map((k) => (k.startsWith('work:') ? k.slice(5) : ''))
-      .filter((id) => id.length > 0);
-    if (ids.length === 0) return;
-    const ok = await app.confirm({
-      title: app.tr('archive.confirmDeleteTitle'),
-      body: app.tr('archive.confirmDeleteBody', { count: ids.length }),
-      confirmLabel: app.tr('dialog.delete'),
-      danger: true,
-    });
-    if (!ok) return;
-    const res = await app.runRequest({ type: 'archiveDelete', ids });
-    if (res) {
-      app.clearSelection();
-      app.pushToast(app.tr('selection.deleted', { count: res.removed }));
-    }
-  }
-
-  export async function deleteSelected() {
-    if (app.view.kind === 'pixivBookmarks') {
-      await deleteSelectedFromArchive();
-      return;
-    }
-    if (selectionReadOnly) return;
-    const keys = [...app.selection.selected];
-    if (keys.length === 0) return;
-    const ok = await app.confirm({
-      title: app.tr('selection.confirmDeleteTitle'),
-      body: app.tr('selection.confirmDeleteBody', { count: keys.length }),
-      confirmLabel: app.tr('dialog.delete'),
-      danger: true,
-    });
-    if (!ok) return;
-    const res = await app.runRequest({ type: 'removeItems', keys });
-    if (res) {
-      app.clearSelection();
-      app.pushToast(app.tr('selection.deleted', { count: res.removed }));
-    }
-  }
-
-  async function rateSelected(rating: Rating | null) {
-    rateMenuOpen = false;
-    const keys = [...app.selection.selected].filter((k) => app.isOwnItem(k));
-    if (keys.length === 0) return;
-    const res = await app.runRequest({
-      type: 'setRating',
-      keys,
-      rating,
-    });
-    if (res) {
-      app.pushToast(
-        rating === null
-          ? app.tr('selection.ratingCleared', { count: keys.length })
-          : app.tr('selection.rated', {
-              count: keys.length,
-              rating: app.tr(`rating.n${rating}`),
-            }),
-      );
-    }
+  function clearFacetFilters() {
+    app.filters = {
+      ...app.filters,
+      ratings: [],
+      tags: [],
+      authorId: null,
+      ai: 'any',
+      r18: 'any',
+      deleted: 'any',
+    };
+    app.archiveFilters = { ...DEFAULT_ARCHIVE_FILTERS };
+    tagInput = '';
+    authorInput = '';
+    tagDropdownOpen = false;
+    authorDropdownOpen = false;
   }
 
   async function toggleBlurR18() {
     await app.updateSettings({ blurR18: !app.settings.blurR18 });
   }
+
+  function onWindowKeydown(ev: KeyboardEvent) {
+    if (ev.key === 'Escape') {
+      if (tagDropdownOpen || authorDropdownOpen) {
+        tagDropdownOpen = false;
+        authorDropdownOpen = false;
+        return;
+      }
+      if (openPop) {
+        ev.preventDefault();
+        closePop(true);
+        return;
+      }
+    }
+
+    if (
+      ev.key === '/' &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      !ev.altKey &&
+      !isAuthorView &&
+      !app.settingsOpen &&
+      !app.hasOpenDialog &&
+      !isRadialMenuOpen() &&
+      !isPickerOpen() &&
+      !isTypingTarget(document.activeElement)
+    ) {
+      ev.preventDefault();
+      searchInputEl?.focus();
+    }
+  }
 </script>
 
 <svelte:window
   onclick={() => {
-    tagDropdownOpen = false;
-    authorDropdownOpen = false;
-    addFolderMenuOpen = false;
-    rateMenuOpen = false;
-  }}
-  onkeydown={(ev) => {
-    if (ev.key === 'Escape') {
-      addFolderMenuOpen = false;
-      rateMenuOpen = false;
+    if (openPop || tagDropdownOpen || authorDropdownOpen) {
+      openPop = null;
+      tagDropdownOpen = false;
+      authorDropdownOpen = false;
     }
   }}
+  onkeydown={onWindowKeydown}
 />
 
 <header class="toolbar">
-  <div class="toolbar-head">
-    <div class="view-heading">
+  <div class="tb-row">
+    <div class="heading">
       {#if isAuthorView}
         <button
           type="button"
-          class="icon-btn icon-btn-sm back-btn"
+          class="tb-icon-btn back-btn"
           aria-label={app.tr('author.back')}
           title={app.tr('author.back')}
           onclick={() => app.closeAuthor()}
@@ -454,39 +488,56 @@
           <Icon name="back" size={18} />
         </button>
       {/if}
-      <h2 class="page-title" title={app.viewTitle}>{app.viewTitle}</h2>
-      <span class="caption">
+      <h1 title={app.viewTitle}>{app.viewTitle}</h1>
+      <span class="sub num">
         {app.tr('library.itemCount', {
           count: isAuthorView ? authorTabCounts.all : app.filteredItems.length,
         })}
       </span>
     </div>
 
-    <div class="head-actions">
+    {#if !isAuthorView}
+      <label class="search">
+        <span class="visually-hidden">{app.tr('toolbar.searchAria')}</span>
+        <Icon name="search" size={16} class="search-ic" />
+        <input
+          bind:this={searchInputEl}
+          type="search"
+          aria-label={app.tr('toolbar.searchAria')}
+          placeholder={app.tr('toolbar.searchPlaceholder')}
+          value={searchDraft}
+          oninput={onSearchInput}
+          autocomplete="off"
+        />
+      </label>
+    {/if}
+
+    <div class="tb-actions">
       <button
         type="button"
-        class="btn btn-sm"
+        class="tb-btn ghost"
         aria-pressed={app.selectMode}
         onclick={() => app.setSelectMode(!app.selectMode)}
       >
-        <Icon name="selectMode" />
-        {app.tr('toolbar.selectMode')}
+        <Icon name="selectMode" size={18} />
+        <span class="btn-text">{app.tr('toolbar.selectMode')}</span>
       </button>
 
       <button
         type="button"
-        class="btn btn-sm"
+        class="tb-icon-btn lg"
         aria-pressed={app.settings.blurR18}
+        aria-label={app.tr('toolbar.blurR18')}
+        title={app.tr('toolbar.blurR18')}
         onclick={() => void toggleBlurR18()}
       >
-        <Icon name="eyeOff" />
-        {app.tr('toolbar.blurR18')}
+        <Icon name="eyeOff" size={20} />
       </button>
 
       {#if showSync}
         <button
           type="button"
-          class="icon-btn"
+          class="tb-icon-btn lg"
           aria-label={syncRunning
             ? app.tr('settings.cloud.syncing')
             : app.tr('toolbar.syncNow')}
@@ -498,511 +549,548 @@
           <Icon name="sync" size={20} class={syncRunning ? 'sync-spin' : ''} />
         </button>
       {/if}
-
-      <button
-        type="button"
-        class="icon-btn"
-        aria-label={app.tr('toolbar.settings')}
-        title={app.tr('toolbar.settings')}
-        onclick={() => app.openSettings()}
-      >
-        <Icon name="settings" size={20} />
-      </button>
     </div>
   </div>
 
   {#if isAuthorView}
-  <div class="toolbar-row author-row">
-    <div class="kind-chips" role="group" aria-label={app.tr('author.tabs')}>
-      {#each AUTHOR_TABS as tab (tab)}
-        <button
-          type="button"
-          class="kind-chip"
-          aria-pressed={app.authorTab === tab}
-          onclick={() => app.setAuthorTab(tab)}
-        >
-          {app.tr(`author.tab.${tab}`)}
-          {#if app.authorProfile}
-            <span class="tab-count">{authorTabCounts[tab]}</span>
-          {/if}
-        </button>
-      {/each}
-    </div>
-    {#if app.authorPageCount > 1}
-      <nav class="pager" aria-label={app.tr('author.pages')}>
-        <button
-          type="button"
-          class="icon-btn icon-btn-sm"
-          aria-label={app.tr('author.prevPage')}
-          title={app.tr('author.prevPage')}
-          disabled={app.authorPage <= 1}
-          onclick={() => app.setAuthorPage(app.authorPage - 1)}
-        >
-          <Icon name="chevronLeft" size={16} />
-        </button>
-        {#each pager as page, idx (page ?? `gap-${idx}`)}
-          {#if page === null}
-            <span class="pager-gap" aria-hidden="true">…</span>
-          {:else}
-            <button
-              type="button"
-              class="pager-btn"
-              aria-current={page === app.authorPage ? 'page' : undefined}
-              onclick={() => app.setAuthorPage(page)}
-            >
-              {page}
-            </button>
-          {/if}
-        {/each}
-        <button
-          type="button"
-          class="icon-btn icon-btn-sm"
-          aria-label={app.tr('author.nextPage')}
-          title={app.tr('author.nextPage')}
-          disabled={app.authorPage >= app.authorPageCount}
-          onclick={() => app.setAuthorPage(app.authorPage + 1)}
-        >
-          <Icon name="chevronRight" size={16} />
-        </button>
-      </nav>
-    {/if}
-  </div>
-  {:else}
-  <div class="toolbar-row">
-    <div class="search-field search">
-      <Icon name="search" class="search-icon" />
-      <input
-        type="search"
-        class="input"
-        aria-label={app.tr('toolbar.searchAria')}
-        placeholder={app.tr('toolbar.searchPlaceholder')}
-        value={searchDraft}
-        oninput={onSearchInput}
-      />
-    </div>
-
-    <div class="kind-chips" role="group">
-      {#each KINDS as kind (kind)}
-        <button
-          type="button"
-          class="kind-chip"
-          aria-pressed={app.filters.kinds.includes(kind)}
-          onclick={() => toggleKind(kind)}
-        >
-          {app.tr(`type.${kind}`)}
-        </button>
-      {/each}
-    </div>
-
-    {#if !isArchiveView}
-      <div
-        class="kind-chips rating-chips"
-        role="group"
-        aria-label={app.tr('toolbar.rating.filter')}
-      >
-        {#each RATING_FILTERS as rating (rating)}
-          {@const label =
-            rating === 0
-              ? app.tr('rating.notRated')
-              : app.tr('rating.short', { count: rating })}
-          {@const fullName =
-            rating === 0 ? undefined : app.tr(`rating.n${rating}`)}
+    <div class="tb-row author-row">
+      <div class="seg" role="group" aria-label={app.tr('author.tabs')}>
+        {#each AUTHOR_TABS as tab (tab)}
           <button
             type="button"
-            class="kind-chip"
-            class:rating-star-chip={rating !== 0}
-            aria-pressed={app.filters.ratings.includes(rating)}
-            aria-label={fullName}
-            title={fullName}
-            onclick={() => toggleRating(rating)}
+            aria-pressed={app.authorTab === tab}
+            onclick={() => app.setAuthorTab(tab)}
           >
-            {label}
+            {app.tr(`author.tab.${tab}`)}
+            {#if app.authorProfile}
+              <span class="tab-count num">{authorTabCounts[tab]}</span>
+            {/if}
           </button>
         {/each}
       </div>
-    {/if}
 
-    <select
-      class="select select-sm"
-      aria-label={app.tr('toolbar.ai.any')}
-      value={app.filters.ai}
-      onchange={(ev) => {
-        app.filters = {
-          ...app.filters,
-          ai: (ev.currentTarget as HTMLSelectElement).value as TriFilter,
-        };
-      }}
-    >
-      <option value="any">{app.tr('toolbar.ai.any')}</option>
-      <option value="only">{app.tr('toolbar.ai.only')}</option>
-      <option value="exclude">{app.tr('toolbar.ai.exclude')}</option>
-    </select>
-
-    <select
-      class="select select-sm"
-      aria-label={app.tr('toolbar.r18.any')}
-      value={app.filters.r18}
-      onchange={(ev) => {
-        app.filters = {
-          ...app.filters,
-          r18: (ev.currentTarget as HTMLSelectElement).value as TriFilter,
-        };
-      }}
-    >
-      <option value="any">{app.tr('toolbar.r18.any')}</option>
-      <option value="only">{app.tr('toolbar.r18.only')}</option>
-      <option value="exclude">{app.tr('toolbar.r18.exclude')}</option>
-    </select>
-
-    {#if !isArchiveView}
-      <select
-        class="select select-sm"
-        aria-label={app.tr('toolbar.deleted.any')}
-        value={app.filters.deleted}
-        onchange={(ev) => {
-          app.filters = {
-            ...app.filters,
-            deleted: (ev.currentTarget as HTMLSelectElement)
-              .value as DeletedFilter,
-          };
-        }}
-      >
-        <option value="any">{app.tr('toolbar.deleted.any')}</option>
-        <option value="only">{app.tr('toolbar.deleted.only')}</option>
-        <option value="hide">{app.tr('toolbar.deleted.hide')}</option>
-      </select>
-    {/if}
-
-    {#if isArchiveView}
-      <select
-        class="select select-sm"
-        aria-label={app.tr('archive.filter.statusAll')}
-        value={app.archiveFilters.status}
-        onchange={(ev) => {
-          app.archiveFilters = {
-            ...app.archiveFilters,
-            status: (ev.currentTarget as HTMLSelectElement)
-              .value as ArchiveStatusFilter,
-          };
-        }}
-      >
-        <option value="all">{app.tr('archive.filter.statusAll')}</option>
-        <option value="deleted">{app.tr('archive.filter.statusDeleted')}</option>
-        <option value="removed">{app.tr('archive.filter.statusRemoved')}</option>
-      </select>
-
-      <select
-        class="select select-sm"
-        aria-label={app.tr('archive.filter.visAll')}
-        value={app.archiveFilters.visibility}
-        onchange={(ev) => {
-          app.archiveFilters = {
-            ...app.archiveFilters,
-            visibility: (ev.currentTarget as HTMLSelectElement)
-              .value as ArchiveVisibilityFilter,
-          };
-        }}
-      >
-        <option value="all">{app.tr('archive.filter.visAll')}</option>
-        <option value="public">{app.tr('archive.filter.visPublic')}</option>
-        <option value="private">{app.tr('archive.filter.visPrivate')}</option>
-      </select>
-    {/if}
-
-    <select
-      class="select select-sm"
-      aria-label={app.tr('toolbar.sort.addedDesc')}
-      value={app.sort}
-      onchange={(ev) => {
-        app.sort = (ev.currentTarget as HTMLSelectElement).value as Sort;
-      }}
-    >
-      <option value="addedDesc">{app.tr('toolbar.sort.addedDesc')}</option>
-      <option value="addedAsc">{app.tr('toolbar.sort.addedAsc')}</option>
-      <option value="createdDesc">{app.tr('toolbar.sort.createdDesc')}</option>
-      <option value="createdAsc">{app.tr('toolbar.sort.createdAsc')}</option>
-    </select>
-  </div>
-
-  <div class="toolbar-row">
-    <!-- Tag filter -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="combo" onclick={(ev) => ev.stopPropagation()}>
-      <input
-        type="text"
-        class="input input-sm combo-input"
-        placeholder={app.tr('toolbar.tagsPlaceholder')}
-        bind:value={tagInput}
-        onfocus={() => (tagDropdownOpen = true)}
-        oninput={() => (tagDropdownOpen = true)}
-        onkeydown={onTagKeydown}
-      />
-      {#if tagDropdownOpen && tagSuggestions.length > 0}
-        <div class="menu combo-list">
-          {#each tagSuggestions as entry (entry.tag)}
-            <button
-              type="button"
-              class="menu-item"
-              onclick={() => pickTag(entry.tag)}
-            >
-              <span class="menu-label">{entry.tag}</span>
-              <span class="menu-item-meta">{entry.count}</span>
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-
-    <!-- Author filter -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="combo" onclick={(ev) => ev.stopPropagation()}>
-      {#if activeAuthor}
-        <span class="active-author">
-          <span class="menu-label">{activeAuthor.name || activeAuthor.userId}</span>
+      {#if app.authorPageCount > 1}
+        <nav class="pager" aria-label={app.tr('author.pages')}>
           <button
             type="button"
-            class="icon-btn icon-btn-xs"
-            aria-label={app.tr('toolbar.clearAuthor')}
-            onclick={clearAuthor}
+            class="tb-icon-btn"
+            aria-label={app.tr('author.prevPage')}
+            title={app.tr('author.prevPage')}
+            disabled={app.authorPage <= 1}
+            onclick={() => app.setAuthorPage(app.authorPage - 1)}
           >
-            <Icon name="close" size={12} />
+            <Icon name="chevronLeft" size={16} />
           </button>
-        </span>
-      {:else}
-        <input
-          type="text"
-          class="input input-sm combo-input"
-          placeholder={app.tr('toolbar.authorPlaceholder')}
-          bind:value={authorInput}
-          onfocus={() => (authorDropdownOpen = true)}
-          oninput={() => (authorDropdownOpen = true)}
-          onkeydown={(ev) => {
-            if (ev.key === 'Enter' && authorSuggestions[0]) {
-              ev.preventDefault();
-              pickAuthor(authorSuggestions[0].userId);
-            } else if (ev.key === 'Escape') {
-              authorDropdownOpen = false;
-            }
-          }}
-        />
-        {#if authorDropdownOpen && authorSuggestions.length > 0}
-          <div class="menu combo-list">
-            {#each authorSuggestions as author (author.userId)}
+          {#each pager as page, idx (page ?? `gap-${idx}`)}
+            {#if page === null}
+              <span class="pager-gap" aria-hidden="true">…</span>
+            {:else}
               <button
                 type="button"
-                class="menu-item"
-                onclick={() => pickAuthor(author.userId)}
+                class="pager-btn num"
+                aria-current={page === app.authorPage ? 'page' : undefined}
+                onclick={() => app.setAuthorPage(page)}
               >
-                <span class="menu-label">
-                  {author.name || app.tr('unknownUser')}
+                {page}
+              </button>
+            {/if}
+          {/each}
+          <button
+            type="button"
+            class="tb-icon-btn"
+            aria-label={app.tr('author.nextPage')}
+            title={app.tr('author.nextPage')}
+            disabled={app.authorPage >= app.authorPageCount}
+            onclick={() => app.setAuthorPage(app.authorPage + 1)}
+          >
+            <Icon name="chevronRight" size={16} />
+          </button>
+        </nav>
+      {/if}
+    </div>
+  {:else}
+    <div class="tb-row">
+      <div class="seg" role="group" aria-label={app.tr('toolbar.kindGroup')}>
+        <button
+          type="button"
+          aria-pressed={app.filters.kinds.length === 0}
+          onclick={() => selectKind('all')}
+        >
+          {app.tr('toolbar.kind.all')}
+        </button>
+        {#each KINDS as kind (kind)}
+          <button
+            type="button"
+            aria-pressed={app.filters.kinds.includes(kind)}
+            onclick={() => selectKind(kind)}
+          >
+            {app.tr(`type.${kind}`)}
+          </button>
+        {/each}
+      </div>
+
+      <div class="spacer"></div>
+
+      <!-- Filter popover -->
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="pop-wrap" onclick={(ev) => ev.stopPropagation()}>
+        <button
+          bind:this={filterBtnEl}
+          type="button"
+          class="tb-btn"
+          aria-expanded={openPop === 'filter'}
+          onclick={() => togglePop('filter')}
+        >
+          <Icon name="filter" size={16} />
+          <span>{app.tr('toolbar.filter')}</span>
+          {#if activeChips.length > 0}
+            <span
+              class="pop-badge num"
+              aria-label={app.tr('toolbar.filterActive', {
+                count: activeChips.length,
+              })}
+            >
+              {activeChips.length}
+            </span>
+          {/if}
+        </button>
+
+        {#if openPop === 'filter'}
+          <div
+            class="popover"
+            role="dialog"
+            tabindex="-1"
+            aria-label={app.tr('toolbar.filter')}
+            use:clampPopover
+            onclick={() => {
+              tagDropdownOpen = false;
+              authorDropdownOpen = false;
+            }}
+          >
+            {#if !isArchiveView}
+              <div class="pop-group">
+                <div class="pop-label">{app.tr('toolbar.filter.rating')}</div>
+                <div
+                  class="chip-set"
+                  role="group"
+                  aria-label={app.tr('toolbar.rating.filter')}
+                >
+                  {#each RATING_FILTERS as rating (rating)}
+                    {@const label =
+                      rating === 0
+                        ? app.tr('rating.notRated')
+                        : app.tr('rating.short', { count: rating })}
+                    {@const fullName =
+                      rating === 0 ? undefined : app.tr(`rating.n${rating}`)}
+                    <button
+                      type="button"
+                      class="toggle-chip"
+                      aria-pressed={app.filters.ratings.includes(rating)}
+                      aria-label={fullName}
+                      title={fullName}
+                      onclick={() => toggleRating(rating)}
+                    >
+                      {label}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+
+            <div class="pop-group">
+              <div class="pop-label">{app.tr('toolbar.filter.ai')}</div>
+              <div
+                class="seg small"
+                role="group"
+                aria-label={app.tr('toolbar.filter.ai')}
+              >
+                {#each TRI_OPTIONS as opt (opt)}
+                  <button
+                    type="button"
+                    aria-pressed={app.filters.ai === opt}
+                    onclick={() => {
+                      app.filters = { ...app.filters, ai: opt };
+                    }}
+                  >
+                    {opt === 'any'
+                      ? app.tr('toolbar.filter.any')
+                      : app.tr(`toolbar.ai.${opt}`)}
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            <div class="pop-group">
+              <div class="pop-label">{app.tr('toolbar.filter.r18')}</div>
+              <div
+                class="seg small"
+                role="group"
+                aria-label={app.tr('toolbar.filter.r18')}
+              >
+                {#each TRI_OPTIONS as opt (opt)}
+                  <button
+                    type="button"
+                    aria-pressed={app.filters.r18 === opt}
+                    onclick={() => {
+                      app.filters = { ...app.filters, r18: opt };
+                    }}
+                  >
+                    {opt === 'any'
+                      ? app.tr('toolbar.filter.any')
+                      : app.tr(`toolbar.r18.${opt}`)}
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            {#if !isArchiveView}
+              <div class="pop-group">
+                <div class="pop-label">{app.tr('toolbar.filter.deleted')}</div>
+                <div
+                  class="seg small"
+                  role="group"
+                  aria-label={app.tr('toolbar.filter.deleted')}
+                >
+                  {#each DELETED_OPTIONS as opt (opt)}
+                    <button
+                      type="button"
+                      aria-pressed={app.filters.deleted === opt}
+                      onclick={() => {
+                        app.filters = { ...app.filters, deleted: opt };
+                      }}
+                    >
+                      {opt === 'any'
+                        ? app.tr('toolbar.filter.any')
+                        : app.tr(`toolbar.deleted.${opt}`)}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {:else}
+              <div class="pop-group">
+                <div
+                  class="seg small"
+                  role="group"
+                  aria-label={app.tr('archive.filter.statusAll')}
+                >
+                  {#each ARCHIVE_STATUS_OPTIONS as opt (opt)}
+                    <button
+                      type="button"
+                      aria-pressed={app.archiveFilters.status === opt}
+                      onclick={() => {
+                        app.archiveFilters = {
+                          ...app.archiveFilters,
+                          status: opt,
+                        };
+                      }}
+                    >
+                      {opt === 'all'
+                        ? app.tr('archive.filter.statusAll')
+                        : opt === 'deleted'
+                          ? app.tr('archive.filter.statusDeleted')
+                          : app.tr('archive.filter.statusRemoved')}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+
+              <div class="pop-group">
+                <div
+                  class="seg small"
+                  role="group"
+                  aria-label={app.tr('archive.filter.visAll')}
+                >
+                  {#each ARCHIVE_VIS_OPTIONS as opt (opt)}
+                    <button
+                      type="button"
+                      aria-pressed={app.archiveFilters.visibility === opt}
+                      onclick={() => {
+                        app.archiveFilters = {
+                          ...app.archiveFilters,
+                          visibility: opt,
+                        };
+                      }}
+                    >
+                      {opt === 'all'
+                        ? app.tr('archive.filter.visAll')
+                        : opt === 'public'
+                          ? app.tr('archive.filter.visPublic')
+                          : app.tr('archive.filter.visPrivate')}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+
+            <div class="pop-two">
+              <!-- Tag filter -->
+              <div class="pop-group">
+                <label class="pop-label" for="tb-tag-input">
+                  {app.tr('toolbar.filter.tags')}
+                </label>
+                <div class="combo" onclick={(ev) => ev.stopPropagation()}>
+                  <input
+                    id="tb-tag-input"
+                    type="text"
+                    class="field"
+                    placeholder={app.tr('toolbar.tagsPlaceholder')}
+                    bind:value={tagInput}
+                    onfocus={() => {
+                      tagDropdownOpen = true;
+                      authorDropdownOpen = false;
+                    }}
+                    oninput={() => (tagDropdownOpen = true)}
+                    onkeydown={onTagKeydown}
+                    autocomplete="off"
+                  />
+                  {#if tagDropdownOpen && tagSuggestions.length > 0}
+                    <div class="menu combo-list">
+                      {#each tagSuggestions as entry (entry.tag)}
+                        <button
+                          type="button"
+                          class="menu-item"
+                          onclick={() => pickTag(entry.tag)}
+                        >
+                          <span class="menu-label">{entry.tag}</span>
+                          <span class="menu-item-meta num">{entry.count}</span>
+                        </button>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              </div>
+
+              <!-- Author filter -->
+              <div class="pop-group">
+                <label class="pop-label" for="tb-author-input">
+                  {app.tr('toolbar.filter.author')}
+                </label>
+                <div class="combo" onclick={(ev) => ev.stopPropagation()}>
+                  {#if activeAuthor}
+                    <span class="active-author">
+                      <span class="menu-label">
+                        {activeAuthor.name || activeAuthor.userId}
+                      </span>
+                      <button
+                        type="button"
+                        class="icon-btn icon-btn-xs"
+                        aria-label={app.tr('toolbar.clearAuthor')}
+                        onclick={clearAuthor}
+                      >
+                        <Icon name="close" size={12} />
+                      </button>
+                    </span>
+                  {:else}
+                    <input
+                      id="tb-author-input"
+                      type="text"
+                      class="field"
+                      placeholder={app.tr('toolbar.authorPlaceholder')}
+                      bind:value={authorInput}
+                      onfocus={() => {
+                        authorDropdownOpen = true;
+                        tagDropdownOpen = false;
+                      }}
+                      oninput={() => (authorDropdownOpen = true)}
+                      onkeydown={(ev) => {
+                        if (ev.key === 'Enter' && authorSuggestions[0]) {
+                          ev.preventDefault();
+                          pickAuthor(authorSuggestions[0].userId);
+                        } else if (ev.key === 'Escape' && authorDropdownOpen) {
+                          ev.preventDefault();
+                          ev.stopPropagation();
+                          authorDropdownOpen = false;
+                        }
+                      }}
+                      autocomplete="off"
+                    />
+                    {#if authorDropdownOpen && authorSuggestions.length > 0}
+                      <div class="menu combo-list align-right">
+                        {#each authorSuggestions as author (author.userId)}
+                          <button
+                            type="button"
+                            class="menu-item"
+                            onclick={() => pickAuthor(author.userId)}
+                          >
+                            <span class="menu-label">
+                              {author.name || app.tr('unknownUser')}
+                            </span>
+                            <span class="menu-item-meta num">
+                              {author.count}
+                            </span>
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+                  {/if}
+                </div>
+              </div>
+            </div>
+
+            <div class="pop-foot">
+              <button
+                type="button"
+                class="link-btn"
+                disabled={activeChips.length === 0}
+                onclick={clearFacetFilters}
+              >
+                {app.tr('toolbar.clearFilters')}
+              </button>
+              <span class="pop-match num">
+                {app.tr('toolbar.filter.matchCount', {
+                  count: app.filteredItems.length,
+                })}
+              </span>
+            </div>
+          </div>
+        {/if}
+      </div>
+
+      <!-- Sort popover -->
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="pop-wrap" onclick={(ev) => ev.stopPropagation()}>
+        <button
+          bind:this={sortBtnEl}
+          type="button"
+          class="tb-btn"
+          aria-expanded={openPop === 'sort'}
+          aria-haspopup="menu"
+          onclick={() => togglePop('sort')}
+        >
+          <Icon name="sort" size={16} />
+          <span>{app.tr(`toolbar.sort.${app.sort}`)}</span>
+        </button>
+
+        {#if openPop === 'sort'}
+          <div
+            class="popover pop-menu"
+            role="menu"
+            aria-label={app.tr('toolbar.sort')}
+            use:clampPopover
+          >
+            {#each SORTS as sortOpt (sortOpt)}
+              <button
+                type="button"
+                class="pop-menu-item"
+                role="menuitemradio"
+                aria-checked={app.sort === sortOpt}
+                onclick={() => {
+                  app.sort = sortOpt;
+                  closePop();
+                }}
+              >
+                <span class="tick" aria-hidden="true">
+                  {#if app.sort === sortOpt}
+                    <Icon name="check" size={16} />
+                  {/if}
                 </span>
-                <span class="menu-item-meta">{author.count}</span>
+                <span>{app.tr(`toolbar.sort.${sortOpt}`)}</span>
               </button>
             {/each}
           </div>
         {/if}
-      {/if}
-    </div>
+      </div>
 
-    {#each app.filters.tags as tag (tag)}
-      <span class="tag active-tag">
-        {tag}
+      <!-- Display popover -->
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="pop-wrap" onclick={(ev) => ev.stopPropagation()}>
         <button
+          bind:this={displayBtnEl}
           type="button"
-          class="tag-x"
-          aria-label={app.tr('toolbar.removeTag', { tag })}
-          onclick={() => app.removeTagFilter(tag)}
+          class="tb-btn"
+          aria-expanded={openPop === 'display'}
+          onclick={() => togglePop('display')}
         >
-          <Icon name="close" size={12} />
+          <Icon name="sliders" size={16} />
+          <span class="btn-text">{app.tr('toolbar.display')}</span>
         </button>
-      </span>
-    {/each}
 
-    {#if filtersActive}
-      <button
-        type="button"
-        class="btn-link"
-        onclick={() => {
-          clearSearchTimer();
-          searchDraft = '';
-          app.clearFilters();
-        }}
-      >
-        {app.tr('toolbar.clearFilters')}
-      </button>
-    {/if}
-  </div>
-  {/if}
-
-  {#if selectedCount > 0 || app.selectMode}
-    <div class="selection-bar">
-      <span class="sel-count">
-        {#if selectedCount > 0}
-          <Icon name="check" />
-          {app.tr('selection.count', { count: selectedCount })}
-        {:else}
-          {app.tr('selection.hint')}
-        {/if}
-      </span>
-
-      {#if selectedCount > 0}
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="dropdown-wrap" onclick={(ev) => ev.stopPropagation()}>
-          <button
-            type="button"
-            class="btn btn-sm btn-primary"
-            disabled={groupedFolders.length === 0}
-            aria-expanded={addFolderMenuOpen}
-            onclick={() => {
-              addFolderMenuOpen = !addFolderMenuOpen;
-              if (addFolderMenuOpen) rateMenuOpen = false;
-            }}
-          >
-            <Icon name="folderPlus" />
-            {app.tr('selection.addToFolder')}
-            <Icon name="chevronDown" size={14} />
-          </button>
-          {#if addFolderMenuOpen}
-            <div class="menu folder-dropdown">
-              {#each groupedFolders as group, idx (idx)}
-                {#if group.label}
-                  <div class="menu-heading">{group.label}</div>
-                {/if}
-                {#each group.folders as folder (folder.id)}
-                  <button
-                    type="button"
-                    class="menu-item"
-                    onclick={() => void addSelectedToFolder(folder)}
-                  >
-                    <span class="menu-label">{app.folderDisplayName(folder)}</span>
-                  </button>
-                {/each}
-              {/each}
-            </div>
-          {/if}
-        </div>
-
-        {#if !selectionReadOnly}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
+        {#if openPop === 'display'}
           <div
-            class="dropdown-wrap"
-            onclick={(ev) => ev.stopPropagation()}
-            onkeydown={(ev) => {
-              if (ev.key === 'Escape' && rateMenuOpen) {
-                ev.preventDefault();
-                ev.stopPropagation();
-                rateMenuOpen = false;
-                rateBtnEl?.focus();
-              }
-            }}
+            class="popover"
+            role="dialog"
+            aria-label={app.tr('toolbar.display')}
+            use:clampPopover
           >
-            <button
-              bind:this={rateBtnEl}
-              type="button"
-              class="btn btn-sm sel-btn"
-              aria-haspopup="menu"
-              aria-expanded={rateMenuOpen}
-              onclick={() => {
-                rateMenuOpen = !rateMenuOpen;
-                if (rateMenuOpen) addFolderMenuOpen = false;
-              }}
-            >
-              <Icon name="star" />
-              {app.tr('selection.rate')}
-              <Icon name="chevronDown" size={14} />
-            </button>
-            {#if rateMenuOpen}
-              <div class="menu rate-dropdown" role="menu">
-                {#each RATING_MENU_STARS as star (star)}
+            <div class="pop-group">
+              <label class="pop-label" for="tb-grid-size">
+                <span>{app.tr('toolbar.gridSize')}</span>
+                <span class="num">{gridSizeDraft} px</span>
+              </label>
+              <input
+                id="tb-grid-size"
+                type="range"
+                min={GRID_SIZE_MIN}
+                max={GRID_SIZE_MAX}
+                step={10}
+                value={gridSizeDraft}
+                oninput={onGridSizeInput}
+              />
+            </div>
+
+            <div class="pop-group">
+              <div class="pop-label">{app.tr('toolbar.layout')}</div>
+              <div
+                class="seg small"
+                role="group"
+                aria-label={app.tr('toolbar.layout')}
+              >
+                {#each LAYOUT_OPTIONS as layout (layout)}
                   <button
                     type="button"
-                    class="menu-item"
-                    role="menuitem"
-                    onclick={() => void rateSelected(star)}
+                    aria-pressed={app.settings.gridLayout === layout}
+                    onclick={() => void app.updateSettings({ gridLayout: layout })}
                   >
-                    <span class="menu-label">{app.tr(`rating.n${star}`)}</span>
-                    <span class="menu-item-meta" aria-hidden="true">
-                      {app.tr('rating.short', { count: star })}
-                    </span>
+                    {app.tr(`toolbar.layout.${layout}`)}
                   </button>
                 {/each}
-                <div class="menu-sep" role="separator"></div>
-                <button
-                  type="button"
-                  class="menu-item"
-                  role="menuitem"
-                  onclick={() => void rateSelected(null)}
-                >
-                  <span class="menu-label">{app.tr('rating.clear')}</span>
-                </button>
               </div>
-            {/if}
+            </div>
+
+            <div class="pop-group">
+              <div class="pop-label">{app.tr('toolbar.cardInfo')}</div>
+              <div
+                class="seg small"
+                role="group"
+                aria-label={app.tr('toolbar.cardInfo')}
+              >
+                {#each CARD_INFO_OPTIONS as info (info)}
+                  <button
+                    type="button"
+                    aria-pressed={app.settings.cardInfo === info}
+                    onclick={() => void app.updateSettings({ cardInfo: info })}
+                  >
+                    {app.tr(`toolbar.cardInfo.${info}`)}
+                  </button>
+                {/each}
+              </div>
+            </div>
           </div>
-
-          {#if app.view.kind === 'folder' && app.view.id !== UNSORTED_FOLDER_ID}
-            <button
-              type="button"
-              class="btn btn-sm sel-btn"
-              onclick={() => void removeSelectedFromCurrentFolder()}
-            >
-              {app.tr('selection.removeFromFolder')}
-            </button>
-          {/if}
-
-          <button
-            type="button"
-            class="btn btn-sm sel-btn"
-            disabled={batchRefreshing}
-            onclick={() => void refreshSelected()}
-          >
-            <Icon name="refresh" />
-            {app.tr('selection.refresh')}
-          </button>
-
-          <button
-            type="button"
-            class="btn btn-sm sel-btn btn-danger-soft"
-            onclick={() => void deleteSelected()}
-          >
-            <Icon name="trash" />
-            {app.tr('selection.delete')}
-          </button>
-        {:else if isArchiveView}
-          <button
-            type="button"
-            class="btn btn-sm sel-btn btn-danger-soft"
-            onclick={() => void deleteSelectedFromArchive()}
-          >
-            <Icon name="trash" />
-            {app.tr('archive.deleteFromArchive')}
-          </button>
         {/if}
-      {/if}
-
-      <div class="spacer"></div>
-
-      {#if selectedCount > 0}
-        <button
-          type="button"
-          class="btn-link"
-          onclick={() => app.clearSelection()}
-        >
-          {app.tr('selection.clear')}
-        </button>
-      {/if}
-      {#if app.selectMode}
-        <button
-          type="button"
-          class="btn btn-sm sel-btn"
-          onclick={() => app.setSelectMode(false)}
-        >
-          {app.tr('selection.done')}
-        </button>
-      {/if}
+      </div>
     </div>
+
+    {#if activeChips.length > 0}
+      <div class="chips">
+        {#each activeChips as chip (chip.id)}
+          <button
+            type="button"
+            class="chip"
+            aria-label={app.tr('toolbar.chip.remove', { label: chip.label })}
+            onclick={chip.clear}
+          >
+            <span>{chip.label}</span>
+            <Icon name="close" size={13} />
+          </button>
+        {/each}
+        <button type="button" class="link-btn" onclick={clearFacetFilters}>
+          {app.tr('toolbar.clearFilters')}
+        </button>
+      </div>
+    {/if}
   {/if}
 </header>
 
@@ -1017,93 +1105,471 @@
     }
   }
 
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
   .toolbar {
+    flex: none;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 16px 24px 12px;
-    background: var(--bg-canvas);
+    gap: 10px;
+    padding: 14px 24px 12px;
     border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
+    background: var(--bg-canvas);
   }
 
-  .toolbar-head {
+  .tb-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 16px;
+    gap: 10px;
+    flex-wrap: wrap;
   }
 
-  .view-heading {
+  .heading {
     display: flex;
     align-items: baseline;
-    gap: 12px;
+    gap: 10px;
     min-width: 0;
+    margin-right: 8px;
   }
 
-  .head-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
+  .heading h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 28px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-wrap: balance;
   }
 
-  .toolbar-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+  .heading .sub {
+    color: var(--text-3);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .back-btn {
+    align-self: center;
+    margin-right: -4px;
   }
 
   .search {
-    flex: 1 1 240px;
-    min-width: 200px;
-    max-width: 400px;
-  }
-
-  .search .input {
-    height: 36px;
-  }
-
-  .kind-chips {
+    flex: 1 1 260px;
+    max-width: 520px;
+    position: relative;
     display: flex;
-    gap: 2px;
-    padding: 2px;
-    border-radius: var(--radius-full);
-    background: var(--fill);
+    align-items: center;
   }
 
-  .kind-chip {
-    height: 32px;
-    padding: 0 14px;
-    border: none;
+  .search :global(.search-ic) {
+    position: absolute;
+    left: 12px;
+    color: var(--text-3);
+    pointer-events: none;
+  }
+
+  .search input {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px 0 38px;
     border-radius: var(--radius-full);
+    border: 1px solid transparent;
+    background: var(--fill);
+    color: var(--text-1);
+    outline: none;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard),
+      box-shadow var(--dur-fast) var(--ease-standard);
+  }
+
+  .search input::placeholder {
+    color: var(--text-3);
+  }
+
+  .search input:hover {
+    background: var(--fill-hover);
+  }
+
+  .search input:focus {
+    background: var(--bg-canvas);
+    border-color: var(--color-brand);
+    box-shadow: var(--focus-ring);
+  }
+
+  .tb-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+
+  .tb-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 0 14px;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-strong);
     background: transparent;
-    color: var(--text-2);
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
+    color: var(--text-1);
+    font-size: 14px;
+    font-weight: 500;
     white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+  }
+
+  .tb-btn:hover:not(:disabled) {
+    background: var(--fill-hover);
+  }
+
+  .tb-btn[aria-pressed='true'],
+  .tb-btn[aria-expanded='true'] {
+    background: var(--color-brand-tint);
+    border-color: transparent;
+    color: var(--color-brand);
+  }
+
+  .tb-btn.ghost {
+    border-color: transparent;
+  }
+
+  .pop-badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--radius-full);
+    background: var(--color-brand);
+    color: var(--color-on-brand);
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .tb-icon-btn {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-3);
+    flex: none;
+    cursor: pointer;
     transition:
       background-color var(--dur-fast) var(--ease-standard),
       color var(--dur-fast) var(--ease-standard);
   }
 
-  .kind-chip:hover {
+  .tb-icon-btn:hover:not(:disabled) {
+    background: var(--fill-hover);
     color: var(--text-1);
+  }
+
+  .tb-icon-btn[aria-pressed='true'] {
+    background: var(--color-brand-tint);
+    color: var(--color-brand);
+  }
+
+  .tb-icon-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .tb-icon-btn.lg {
+    width: 38px;
+    height: 38px;
+  }
+
+  .seg {
+    display: inline-flex;
+    padding: 3px;
+    gap: 2px;
+    border-radius: var(--radius-full);
+    background: var(--fill);
+    flex-wrap: wrap;
+  }
+
+  .seg button {
+    min-height: 30px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+  }
+
+  .seg button:hover {
+    color: var(--text-1);
+  }
+
+  .seg button[aria-pressed='true'] {
+    background: var(--bg-raised);
+    color: var(--text-1);
+    font-weight: 600;
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.12),
+      0 0 0 1px var(--border);
+  }
+
+  .seg.small button {
+    min-height: 28px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  /* Active filter chips (Row 3) */
+  .chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 8px 0 12px;
+    border-radius: var(--radius-full);
+    background: var(--color-brand-tint);
+    color: var(--color-brand);
+    border: 0;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .chip:hover {
+    background: var(--color-brand-tint-strong);
+  }
+
+  .link-btn {
+    border: 0;
+    background: transparent;
+    color: var(--color-brand);
+    padding: 4px 6px;
+    font-size: 13px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .link-btn:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+
+  .link-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  /* Popovers */
+  .pop-wrap {
+    position: relative;
+  }
+
+  .popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 30;
+    width: 340px;
+    max-width: calc(100vw - 32px);
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-pop);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .popover.pop-menu {
+    width: 240px;
+    padding: 6px;
+    gap: 0;
+  }
+
+  .pop-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .pop-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-3);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .chip-set {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .toggle-chip {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+  }
+
+  .toggle-chip:hover {
+    background: var(--fill-hover);
+    color: var(--text-1);
+  }
+
+  .toggle-chip[aria-pressed='true'] {
+    background: var(--color-brand);
+    border-color: var(--color-brand);
+    color: var(--color-on-brand);
+    font-weight: 600;
+  }
+
+  .field {
+    height: 34px;
+    width: 100%;
+    padding: 0 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-canvas);
+    color: var(--text-1);
+    font-size: 13px;
+    outline: none;
+  }
+
+  .field::placeholder {
+    color: var(--text-3);
+  }
+
+  .field:focus {
+    border-color: var(--color-brand);
+    box-shadow: var(--focus-ring);
+  }
+
+  .pop-two {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .pop-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .pop-match {
+    font-size: 13px;
+    color: var(--text-3);
+  }
+
+  .pop-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 36px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    text-align: left;
+    color: var(--text-1);
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .pop-menu-item:hover {
     background: var(--fill-hover);
   }
 
-  .kind-chip[aria-pressed='true'] {
-    background: var(--color-brand);
-    color: var(--color-on-brand);
+  .pop-menu-item .tick {
+    width: 16px;
+    display: inline-grid;
+    place-items: center;
+    color: var(--color-brand);
+    flex: none;
   }
 
-  .view-heading .back-btn {
-    align-self: center;
-    margin-right: -4px;
+  input[type='range'] {
+    width: 100%;
+    accent-color: var(--color-brand);
   }
 
+  .combo {
+    position: relative;
+  }
+
+  .combo-list {
+    left: 0;
+    top: calc(100% + 4px);
+    min-width: 180px;
+    max-width: 260px;
+    max-height: 220px;
+  }
+
+  .combo-list.align-right {
+    left: auto;
+    right: 0;
+  }
+
+  .active-author {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    height: 34px;
+    width: 100%;
+    padding: 0 4px 0 10px;
+    border-radius: var(--radius-md);
+    background: var(--color-brand-tint);
+    color: var(--color-brand);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .active-author .icon-btn {
+    color: inherit;
+  }
+
+  /* Author view row & pager */
   .author-row {
     justify-content: space-between;
   }
@@ -1111,7 +1577,7 @@
   .tab-count {
     margin-left: 6px;
     font-weight: 400;
-    opacity: 0.8;
+    opacity: 0.75;
   }
 
   .pager {
@@ -1124,12 +1590,12 @@
     min-width: 32px;
     height: 32px;
     padding: 0 8px;
-    border: none;
+    border: 0;
     border-radius: var(--radius-full);
     background: transparent;
     color: var(--text-2);
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
     cursor: pointer;
   }
 
@@ -1149,107 +1615,19 @@
     color: var(--text-3);
   }
 
-  .rating-chips {
-    flex-wrap: wrap;
-    max-width: 100%;
-  }
+  @media (max-width: 760px) {
+    .toolbar {
+      padding: 10px 16px;
+    }
 
-  .rating-star-chip {
-    padding: 0 10px;
-  }
+    .search {
+      order: 5;
+      flex-basis: 100%;
+      max-width: none;
+    }
 
-  .combo {
-    position: relative;
-  }
-
-  .combo-input {
-    width: 180px;
-  }
-
-  .combo-list {
-    left: 0;
-    top: 100%;
-    margin-top: 4px;
-    min-width: 220px;
-    max-height: 260px;
-  }
-
-  .active-author {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    height: 32px;
-    max-width: 220px;
-    padding: 0 4px 0 12px;
-    border-radius: var(--radius-full);
-    background: var(--color-brand-tint);
-    color: var(--color-brand);
-    font-size: 13px;
-    font-weight: 700;
-  }
-
-  .active-author .icon-btn {
-    color: inherit;
-  }
-
-  .active-tag {
-    cursor: default;
-    background: var(--color-brand-tint);
-  }
-
-  .selection-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 8px 6px 16px;
-    border-radius: var(--radius-full);
-    background: var(--color-brand-tint);
-  }
-
-  .sel-count {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-right: 4px;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--color-brand);
-  }
-
-  .sel-btn {
-    background: var(--bg-raised);
-  }
-
-  .sel-btn:hover:not(:disabled) {
-    background: var(--bg-surface);
-  }
-
-  .spacer {
-    flex: 1;
-  }
-
-  .dropdown-wrap {
-    position: relative;
-  }
-
-  .folder-dropdown {
-    left: 0;
-    top: 100%;
-    margin-top: 4px;
-    min-width: 220px;
-  }
-
-  .rate-dropdown {
-    left: 0;
-    top: 100%;
-    margin-top: 4px;
-    min-width: 168px;
-  }
-
-  .menu-sep {
-    height: 1px;
-    margin: 4px 8px;
-    background: var(--border);
+    .tb-actions .btn-text {
+      display: none;
+    }
   }
 </style>

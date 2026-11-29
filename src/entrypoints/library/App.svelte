@@ -12,6 +12,7 @@
   import LinkImportDialog from './LinkImportDialog.svelte';
   import PartImportDialog from './PartImportDialog.svelte';
   import PublishDialog from './PublishDialog.svelte';
+  import SelectionBar from './SelectionBar.svelte';
   import SettingsView from './SettingsView.svelte';
   import Sidebar from './Sidebar.svelte';
   import SubscribeDialog from './SubscribeDialog.svelte';
@@ -21,7 +22,7 @@
   import Toolbar from './Toolbar.svelte';
 
   const app = new LibraryState();
-  let toolbarRef = $state<Toolbar | null>(null);
+  let selectionBarRef = $state<SelectionBar | null>(null);
 
   // init reads reactive state (settingsOpen, view) while it sets things up;
   // untrack it so toggling Settings does not tear the whole page down.
@@ -30,6 +31,12 @@
   $effect(() => {
     document.title = app.tr('library.title');
     document.documentElement.lang = app.activeLang;
+  });
+
+  $effect(() => {
+    const theme = app.settings.theme;
+    if (theme === 'auto') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = theme;
   });
 
   $effect(() => {
@@ -60,15 +67,47 @@
       return;
     }
 
-    if (ev.key === 'Escape' && (app.selection.selected.size > 0 || app.selectMode)) {
-      ev.preventDefault();
-      app.setSelectMode(false);
+    if (
+      app.focusedKey &&
+      (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      !ev.altKey &&
+      !ev.shiftKey &&
+      !document.querySelector(
+        '.menu, [role="menu"], [role="dialog"], dialog[open]',
+      )
+    ) {
+      const idx = app.orderedKeys.indexOf(app.focusedKey);
+      const nextKey =
+        idx >= 0
+          ? app.orderedKeys[idx + (ev.key === 'ArrowLeft' ? -1 : 1)]
+          : undefined;
+      if (nextKey) {
+        ev.preventDefault();
+        app.focusedKey = nextKey;
+      }
       return;
+    }
+
+    if (ev.key === 'Escape') {
+      // An open toolbar popover or menu handles its own Escape first.
+      if (document.querySelector('.popover, [role="menu"]')) return;
+      if (app.focusedKey) {
+        ev.preventDefault();
+        app.closeDetail();
+        return;
+      }
+      if (app.selection.selected.size > 0 || app.selectMode) {
+        ev.preventDefault();
+        app.setSelectMode(false);
+        return;
+      }
     }
 
     if (ev.key === 'Delete' && app.selection.selected.size > 0) {
       ev.preventDefault();
-      void toolbarRef?.deleteSelected();
+      void selectionBarRef?.deleteSelected();
     }
   }
 </script>
@@ -82,8 +121,9 @@
     <SettingsView {app} />
   {:else}
     <main class="main-col">
-      <Toolbar bind:this={toolbarRef} {app} />
+      <Toolbar {app} />
       <Grid {app} />
+      <SelectionBar bind:this={selectionBarRef} {app} />
     </main>
 
     {#if app.focusedItem}
@@ -105,6 +145,7 @@
 
 <style>
   .shell {
+    position: relative;
     display: flex;
     height: 100%;
     width: 100%;
@@ -112,6 +153,7 @@
   }
 
   .main-col {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: flex;
@@ -124,10 +166,6 @@
   @media (max-width: 1120px) {
     .shell :global(.sidebar) {
       width: 216px;
-    }
-
-    .shell :global(.detail) {
-      width: 320px;
     }
   }
 </style>

@@ -73,8 +73,11 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+/* Dark palette: follows the system unless the theme setting picks one
+ * (data-theme on <html>). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
     --color-brand-tint: rgba(0, 150, 250, 0.16);
     --color-brand-tint-strong: rgba(0, 150, 250, 0.28);
     --color-danger-tint: rgba(255, 43, 0, 0.14);
@@ -104,6 +107,42 @@
     --shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.5);
     --shadow-modal: 0 8px 28px rgba(0, 0, 0, 0.6);
   }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-brand-tint: rgba(0, 150, 250, 0.16);
+  --color-brand-tint-strong: rgba(0, 150, 250, 0.28);
+  --color-danger-tint: rgba(255, 43, 0, 0.14);
+  --color-warning-tint: rgba(255, 175, 15, 0.16);
+  --color-success: #b1cc29;
+
+  --bg-canvas: #1f1f1f;
+  --bg-surface: #2b2b2b;
+  --bg-surface-press: #474747;
+  --bg-raised: #2b2b2b;
+  --bg-scrim: rgba(0, 0, 0, 0.7);
+  --fill: rgba(255, 255, 255, 0.06);
+  --fill-hover: rgba(255, 255, 255, 0.1);
+  --fill-press: rgba(255, 255, 255, 0.2);
+  --border: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+
+  --text-1: #f5f5f5;
+  --text-2: #d6d6d6;
+  --text-3: #858585;
+  --text-4: #5c5c5c;
+
+  --toast-bg: #f5f5f5;
+  --toast-text: #1f1f1f;
+
+  --shadow-hover: 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-modal: 0 8px 28px rgba(0, 0, 0, 0.6);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
 }
 
 @media (prefers-reduced-motion: reduce) {

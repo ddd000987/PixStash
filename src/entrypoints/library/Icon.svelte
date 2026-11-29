@@ -35,7 +35,17 @@
     | 'pages'
     | 'bookmark'
     | 'lock'
-    | 'sync';
+    | 'sync'
+    | 'filter'
+    | 'sort'
+    | 'sliders'
+    | 'pin'
+    | 'sidebar'
+    | 'keyboard'
+    | 'browser'
+    | 'database'
+    | 'reset'
+    | 'menu';
 </script>
 
 <script lang="ts">
@@ -115,10 +125,12 @@
     <circle cx="7" cy="7" r="4.5" />
     <path d="m10.5 10.5 3 3" />
   {:else if name === 'settings'}
-    <circle cx="8" cy="8" r="2" />
-    <path
-      d="M8 1.8v1.6M8 12.6v1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M1.8 8h1.6M12.6 8h1.6M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"
-    />
+    <g transform="scale(0.6667)" stroke-width="2.25">
+      <path
+        d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
+      />
+      <circle cx="12" cy="12" r="3" />
+    </g>
   {:else if name === 'back'}
     <path d="M13 8H3M7 4 3 8l4 4" />
   {:else if name === 'chevronLeft'}
@@ -170,6 +182,34 @@
     <path d="M12.7 5.8A5.2 5.2 0 0 0 3.1 6.6" />
     <path d="M3 13.2v-3h3" />
     <path d="M3.3 10.2a5.2 5.2 0 0 0 9.6-.8" />
+  {:else if name === 'filter'}
+    <path d="M2.5 3.5h11L9.5 8.8v3.7l-3 1.5V8.8L2.5 3.5Z" />
+  {:else if name === 'sort'}
+    <path d="M5 2.5v11M2.5 11 5 13.5 7.5 11M11 13.5v-11M8.5 5 11 2.5 13.5 5" />
+  {:else if name === 'sliders'}
+    <path d="M2.5 4h6M11.5 4h2M2.5 8h2M7.5 8h6M2.5 12h7.5M12.5 12h1" />
+    <circle cx="10" cy="4" r="1.5" />
+    <circle cx="6" cy="8" r="1.5" />
+    <circle cx="11.2" cy="12" r="1.5" />
+  {:else if name === 'pin'}
+    <path d="M6 2.5h4l-.7 4 2.7 2v1.5H4V8.5l2.7-2L6 2.5Z" />
+    <path d="M8 10v3.5" />
+  {:else if name === 'sidebar'}
+    <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+    <path d="M6 2.5v11" />
+  {:else if name === 'keyboard'}
+    <rect x="1.8" y="4" width="12.4" height="8" rx="1.5" />
+    <path d="M4.5 6.7h.01M7 6.7h.01M9.5 6.7h.01M12 6.7h.01M5 9.4h6" />
+  {:else if name === 'browser'}
+    <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+    <path d="M2 6h12M4.5 4.3h.01M6.5 4.3h.01" />
+  {:else if name === 'database'}
+    <ellipse cx="8" cy="4" rx="5.5" ry="2" />
+    <path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" />
+  {:else if name === 'reset'}
+    <path d="M2.5 8a5.5 5.5 0 1 0 1.8-4.1L2.5 5.5M2.5 2.5v3h3" />
+  {:else if name === 'menu'}
+    <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
   {/if}
 </svg>
 

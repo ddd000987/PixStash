@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { itemKind } from '../../lib/library/query';
   import { sendRequest } from '../../lib/messages';
   import {
+    itemKey,
     UNSORTED_FOLDER_ID,
     type Folder,
     type Item,
@@ -32,6 +33,9 @@
   let destroyed = false;
   let refreshingKeys = $state<ReadonlySet<string>>(new Set());
   let addFolderMenuOpen = $state(false);
+  let folderPickerOpen = $state(false);
+  let folderSearch = $state('');
+  let folderSearchInput = $state<HTMLInputElement | null>(null);
   let hoverRating = $state<Rating | null>(null);
 
   const currentKey = $derived(item.key);
@@ -52,6 +56,14 @@
   const isDeletedArchive = $derived(archiveRecord?.deletedAt !== undefined);
   const isGone = $derived(item.type !== 'user' && item.goneAt !== undefined);
 
+  const orderedKeys = $derived(app.orderedKeys);
+  const currentIndex = $derived(orderedKeys.indexOf(currentKey));
+  const hasPrev = $derived(currentIndex > 0);
+  const hasNext = $derived(
+    currentIndex >= 0 && currentIndex < orderedKeys.length - 1,
+  );
+  const pinned = $derived(app.settings.detailPinned);
+
   // Reset per-item UI state only when the focused item key changes; flush any
   // pending debounced note save for the previous item before switching.
   $effect(() => {
@@ -61,6 +73,8 @@
     lastSavedNote = initialNote;
     noteSavedVisible = false;
     addFolderMenuOpen = false;
+    folderPickerOpen = false;
+    folderSearch = '';
     hoverRating = null;
     if (savedIndicatorTimer) {
       clearTimeout(savedIndicatorTimer);
@@ -118,6 +132,14 @@
         ? ''
         : remoteThumbUrl(item),
   );
+  const authorAvatarSrc = $derived.by(() => {
+    if (item.type === 'user' || !item.snapshot.userId) return '';
+    const uKey = itemKey.user(item.snapshot.userId);
+    const cached = app.getThumbUrl(uKey);
+    if (typeof cached === 'string') return cached;
+    const userItem = app.itemByKey.get(uKey);
+    return userItem?.type === 'user' ? userItem.snapshot.avatarUrl : '';
+  });
   const blurred = $derived(app.settings.blurR18 && isItemR18(item));
   const kind = $derived(itemKind(item));
   const href = $derived(pixivUrl(item));
@@ -133,6 +155,22 @@
   const memberSet = $derived(
     new Set(app.membershipIndex.byItem.get(item.key) ?? []),
   );
+  const categoryById = $derived(
+    new Map(app.categories.map((c) => [c.id, c])),
+  );
+
+  const itemFolders = $derived.by(() => {
+    const list: { folder: Folder; categoryName: string | null }[] = [];
+    for (const folder of app.folders) {
+      if (folder.id === UNSORTED_FOLDER_ID) continue;
+      if (!memberSet.has(folder.id)) continue;
+      const cat = folder.categoryId
+        ? (categoryById.get(folder.categoryId) ?? null)
+        : null;
+      list.push({ folder, categoryName: cat?.name ?? null });
+    }
+    return list;
+  });
 
   const groupedFolders = $derived.by(() => {
     const groups: { label: string; folders: Folder[] }[] = [];
@@ -155,6 +193,55 @@
     }
     return groups;
   });
+
+  const pickerGroupedFolders = $derived.by(() => {
+    const q = folderSearch.trim().toLowerCase();
+    const groups: { label: string; folders: Folder[] }[] = [];
+    for (const cat of app.categories) {
+      const list = app.folders.filter((f) => {
+        if (f.categoryId !== cat.id || f.id === UNSORTED_FOLDER_ID) return false;
+        if (!q) return true;
+        return `${cat.name} ${app.folderDisplayName(f)}`
+          .toLowerCase()
+          .includes(q);
+      });
+      if (list.length > 0) {
+        groups.push({ label: cat.name, folders: list });
+      }
+    }
+    const uncatLabel = app.tr('sidebar.noCategory');
+    const uncat = app.folders.filter((f) => {
+      if (f.categoryId !== null || f.id === UNSORTED_FOLDER_ID) return false;
+      if (!q) return true;
+      return `${uncatLabel} ${app.folderDisplayName(f)}`
+        .toLowerCase()
+        .includes(q);
+    });
+    if (uncat.length > 0) {
+      groups.push({ label: uncatLabel, folders: uncat });
+    }
+    return groups;
+  });
+
+  function step(delta: -1 | 1) {
+    const nextKey = orderedKeys[currentIndex + delta];
+    if (nextKey) {
+      app.focusedKey = nextKey;
+    }
+  }
+
+  function togglePin() {
+    void app.updateSettings({ detailPinned: !pinned });
+  }
+
+  async function toggleFolderPicker() {
+    folderPickerOpen = !folderPickerOpen;
+    folderSearch = '';
+    if (folderPickerOpen) {
+      await tick();
+      folderSearchInput?.focus();
+    }
+  }
 
   async function saveNoteNow(targetKey: string, value: string) {
     if (noteTimer) {
@@ -256,6 +343,7 @@
       app.pushToast(app.tr('selection.deleted', { count: res.removed }));
     }
   }
+
   async function addToFolder(folder: Folder) {
     addFolderMenuOpen = false;
     if (app.view.kind === 'author') {
@@ -308,7 +396,7 @@
 
 {#snippet ownRatingRow()}
   <div
-    class="rating-row"
+    class="stars"
     role="group"
     aria-label={ratingGroupLabel}
     onmouseleave={() => (hoverRating = null)}
@@ -317,8 +405,7 @@
       {@const filled = star <= displayedRating}
       <button
         type="button"
-        class="rating-star"
-        class:filled
+        class:on={filled}
         aria-label={app.tr(`rating.n${star}`)}
         aria-pressed={currentRating === star}
         onmouseenter={() => (hoverRating = star)}
@@ -326,18 +413,66 @@
         onblur={() => (hoverRating = null)}
         onclick={() => void setStar(star)}
       >
-        <Icon name={filled ? 'starFilled' : 'star'} size={18} />
+        <Icon name={filled ? 'starFilled' : 'star'} size={20} />
       </button>
     {/each}
   </div>
 {/snippet}
 
-<aside class="detail">
-  <div class="detail-header">
-    <span class="caption kind-label">{app.tr(`type.${kind}`)}</span>
+<aside class="drawer" class:pinned aria-label={app.itemTitle(item)}>
+  <div class="dr-head">
     <button
       type="button"
-      class="icon-btn icon-btn-sm"
+      class="icon-btn icon-btn-sm dr-head-btn"
+      aria-label={app.tr('detail.prev')}
+      title={app.tr('detail.prev')}
+      disabled={!hasPrev}
+      onclick={() => step(-1)}
+    >
+      <Icon name="chevronLeft" size={18} />
+    </button>
+    <button
+      type="button"
+      class="icon-btn icon-btn-sm dr-head-btn"
+      aria-label={app.tr('detail.next')}
+      title={app.tr('detail.next')}
+      disabled={!hasNext}
+      onclick={() => step(1)}
+    >
+      <Icon name="chevronRight" size={18} />
+    </button>
+    {#if currentIndex >= 0 && orderedKeys.length > 0}
+      <span class="dr-pos">
+        {app.tr('detail.position', {
+          index: currentIndex + 1,
+          total: orderedKeys.length,
+        })}
+      </span>
+    {/if}
+    <span class="dr-spacer"></span>
+    <button
+      type="button"
+      class="icon-btn icon-btn-sm dr-head-btn pin-btn"
+      aria-pressed={pinned}
+      aria-label={pinned ? app.tr('detail.unpin') : app.tr('detail.pin')}
+      title={pinned ? app.tr('detail.unpin') : app.tr('detail.pin')}
+      onclick={togglePin}
+    >
+      <Icon name="pin" size={18} />
+    </button>
+    <a
+      class="icon-btn icon-btn-sm dr-head-btn"
+      {href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={app.tr('detail.openPixiv')}
+      title={app.tr('detail.openPixiv')}
+    >
+      <Icon name="external" size={18} />
+    </a>
+    <button
+      type="button"
+      class="icon-btn icon-btn-sm dr-head-btn"
       aria-label={app.tr('detail.close')}
       title={app.tr('detail.close')}
       onclick={() => app.closeDetail()}
@@ -346,7 +481,7 @@
     </button>
   </div>
 
-  <div class="detail-body">
+  <div class="dr-body">
     {#if isArchiveDetail}
       <div class="sub-origin">
         <Icon name="bookmark" size={14} />
@@ -373,9 +508,14 @@
         {:else}
           <div class="user-avatar placeholder"></div>
         {/if}
-        <a class="title-link" {href} target="_blank" rel="noopener noreferrer">
-          {app.itemTitle(item)}
-        </a>
+        <h2 class="dr-title">
+          <a class="title-link" {href} target="_blank" rel="noopener noreferrer">
+            {app.itemTitle(item)}
+          </a>
+        </h2>
+        <div class="dr-meta-strip">
+          <span class="dr-badge">{app.tr(`type.${kind}`)}</span>
+        </div>
         {#if isOwn}
           {@render ownRatingRow()}
         {/if}
@@ -386,11 +526,9 @@
       {/if}
 
       {#if isOwn}
-        <dl class="meta-list">
-          <div class="meta-row">
-            <dt>{app.tr('detail.added')}</dt>
-            <dd>{formatDate(item.addedAt, app.activeLang)}</dd>
-          </div>
+        <dl class="meta">
+          <dt>{app.tr('detail.added')}</dt>
+          <dd>{formatDate(item.addedAt, app.activeLang)}</dd>
         </dl>
       {/if}
 
@@ -405,7 +543,7 @@
         </button>
       {/if}
     {:else}
-      <div class="preview-box">
+      <div class="dr-preview">
         {#if kind === 'ugoira'}
           {#key item.key}
             <UgoiraPlayer
@@ -424,121 +562,139 @@
             src={thumbSrc}
             alt={app.itemTitle(item)}
           />
+          {#if blurred}
+            <span class="blur-label" aria-hidden="true">
+              {item.snapshot.xRestrict === 2
+                ? app.tr('badge.r18g')
+                : app.tr('badge.r18')}
+            </span>
+          {/if}
         {:else}
           <div class="preview-placeholder"></div>
         {/if}
       </div>
 
-      <div class="heading">
-        {#if item.snapshot.xRestrict > 0 || item.snapshot.aiType === 2 || (isOwn && isGone) || (isArchiveDetail && archiveRecord && (archiveRecord.deletedAt !== undefined || archiveRecord.removedAt !== undefined))}
-          <div class="flags-row">
-            {#if item.snapshot.xRestrict === 2}
-              <span class="badge badge-r18">{app.tr('badge.r18g')}</span>
-            {:else if item.snapshot.xRestrict === 1}
-              <span class="badge badge-r18">{app.tr('badge.r18')}</span>
-            {/if}
-            {#if item.snapshot.aiType === 2}
-              <span class="badge ai-badge">{app.tr('badge.ai')}</span>
-            {/if}
-            {#if (isOwn && isGone) || (isArchiveDetail && archiveRecord?.deletedAt !== undefined)}
-              <span class="badge ai-badge">{app.tr('badge.deleted')}</span>
-            {/if}
-            {#if isArchiveDetail && archiveRecord?.removedAt !== undefined}
-              <span class="badge ai-badge">{app.tr('badge.removed')}</span>
-            {/if}
-          </div>
-        {/if}
-        <a class="title-link" {href} target="_blank" rel="noopener noreferrer">
-          {app.itemTitle(item)}
-        </a>
-        {#if item.snapshot.userId}
-          <div class="author-row">
+      <div class="dr-heading">
+        <h2 class="dr-title">
+          <a class="title-link" {href} target="_blank" rel="noopener noreferrer">
+            {app.itemTitle(item)}
+          </a>
+        </h2>
+
+        <div class="dr-meta-strip">
+          {#if item.snapshot.userId}
             <a
-              class="author-link"
+              class="dr-author"
               href={pixivAuthorUrl(item.snapshot.userId)}
               target="_blank"
               rel="noopener noreferrer"
             >
-              {item.snapshot.userName || app.tr('unknownUser')}
+              {#if authorAvatarSrc}
+                <img class="av" src={authorAvatarSrc} alt="" />
+              {:else}
+                <span class="av av-fallback" aria-hidden="true">
+                  <Icon name="users" size={12} />
+                </span>
+              {/if}
+              <span class="dr-author-name">
+                {item.snapshot.userName || app.tr('unknownUser')}
+              </span>
             </a>
-          </div>
-        {/if}
+          {/if}
+
+          <span class="dr-badge">
+            {app.tr(`type.${kind}`)}{#if item.snapshot.pageCount > 1}
+              {' · '}
+              {item.type === 'image'
+                ? app.tr('detail.page', {
+                    page: item.page + 1,
+                    total: Math.max(1, item.snapshot.pageCount),
+                  })
+                : item.snapshot.pageCount}
+            {/if}
+          </span>
+
+          {#if item.snapshot.xRestrict === 2}
+            <span class="badge badge-r18">{app.tr('badge.r18g')}</span>
+          {:else if item.snapshot.xRestrict === 1}
+            <span class="badge badge-r18">{app.tr('badge.r18')}</span>
+          {/if}
+
+          {#if item.snapshot.aiType === 2}
+            <span class="dr-badge">{app.tr('badge.ai')}</span>
+          {/if}
+
+          {#if (isOwn && isGone) || (isArchiveDetail && archiveRecord?.deletedAt !== undefined)}
+            <span class="dr-badge dr-badge-del">{app.tr('badge.deleted')}</span>
+          {/if}
+
+          {#if isArchiveDetail && archiveRecord?.removedAt !== undefined}
+            <span class="dr-badge dr-badge-del">{app.tr('badge.removed')}</span>
+          {/if}
+        </div>
+
         {#if isOwn}
           {@render ownRatingRow()}
         {/if}
       </div>
 
-      <dl class="meta-list">
+      <dl class="meta">
         {#if item.type === 'image'}
-          <div class="meta-row">
-            <dt>{app.tr('type.image')}</dt>
-            <dd>
-              {app.tr('detail.page', {
-                page: item.page + 1,
-                total: Math.max(1, item.snapshot.pageCount),
-              })}
-            </dd>
-          </div>
+          <dt>{app.tr('type.image')}</dt>
+          <dd>
+            {app.tr('detail.page', {
+              page: item.page + 1,
+              total: Math.max(1, item.snapshot.pageCount),
+            })}
+          </dd>
         {/if}
         {#if item.snapshot.width > 0 && item.snapshot.height > 0}
-          <div class="meta-row">
-            <dt>px</dt>
-            <dd>
-              {app.tr('detail.size', {
-                width: item.snapshot.width,
-                height: item.snapshot.height,
-              })}
-            </dd>
-          </div>
+          <dt>px</dt>
+          <dd>
+            {app.tr('detail.size', {
+              width: item.snapshot.width,
+              height: item.snapshot.height,
+            })}
+          </dd>
         {/if}
         {#if item.snapshot.createDate}
-          <div class="meta-row">
-            <dt>{app.tr('detail.created')}</dt>
-            <dd>{formatDate(item.snapshot.createDate, app.activeLang)}</dd>
-          </div>
+          <dt>{app.tr('detail.created')}</dt>
+          <dd>{formatDate(item.snapshot.createDate, app.activeLang)}</dd>
         {/if}
         {#if isArchiveDetail && archiveRecord}
-          <div class="meta-row">
-            <dt>{app.tr('detail.firstSeen')}</dt>
-            <dd>{formatDate(archiveRecord.firstSeenAt, app.activeLang)}</dd>
-          </div>
-          <div class="meta-row">
-            <dt>{app.tr('detail.lastSeen')}</dt>
-            <dd>{formatDate(archiveRecord.lastSeenAt, app.activeLang)}</dd>
-          </div>
+          <dt>{app.tr('detail.firstSeen')}</dt>
+          <dd>{formatDate(archiveRecord.firstSeenAt, app.activeLang)}</dd>
+          <dt>{app.tr('detail.lastSeen')}</dt>
+          <dd>{formatDate(archiveRecord.lastSeenAt, app.activeLang)}</dd>
           {#if archiveRecord.deletedAt !== undefined}
-            <div class="meta-row">
-              <dt>{app.tr('detail.deletedAt')}</dt>
-              <dd>{formatDate(archiveRecord.deletedAt, app.activeLang)}</dd>
-            </div>
+            <dt>{app.tr('detail.deletedAt')}</dt>
+            <dd>{formatDate(archiveRecord.deletedAt, app.activeLang)}</dd>
           {/if}
           {#if archiveRecord.removedAt !== undefined}
-            <div class="meta-row">
-              <dt>{app.tr('detail.removedAt')}</dt>
-              <dd>{formatDate(archiveRecord.removedAt, app.activeLang)}</dd>
-            </div>
+            <dt>{app.tr('detail.removedAt')}</dt>
+            <dd>{formatDate(archiveRecord.removedAt, app.activeLang)}</dd>
           {/if}
         {:else if isOwn || item.addedAt > 0}
-          <div class="meta-row">
-            <dt>{app.tr('detail.added')}</dt>
-            <dd>{formatDate(item.addedAt, app.activeLang)}</dd>
-          </div>
+          <dt>{app.tr('detail.added')}</dt>
+          <dd>{formatDate(item.addedAt, app.activeLang)}</dd>
           {#if item.goneAt !== undefined}
-            <div class="meta-row">
-              <dt>{app.tr('detail.foundDeleted')}</dt>
-              <dd>{formatDate(item.goneAt, app.activeLang)}</dd>
-            </div>
+            <dt>{app.tr('detail.foundDeleted')}</dt>
+            <dd>{formatDate(item.goneAt, app.activeLang)}</dd>
           {/if}
         {/if}
       </dl>
 
       {#if item.snapshot.tags.length > 0}
-        <section class="section">
-          <h3 class="section-title">{app.tr('detail.tags')}</h3>
-          <div class="tags">
+        <section class="dr-sec">
+          <h3>{app.tr('detail.tags')}</h3>
+          <div class="chip-set">
             {#each item.snapshot.tags as tag (tag)}
-              <button type="button" class="tag" onclick={() => app.addTagFilter(tag)}>
-                {tag}
+              <button
+                type="button"
+                class="dr-tag"
+                onclick={() => app.addTagFilter(tag)}
+              >
+                #{tag}
               </button>
             {/each}
           </div>
@@ -547,19 +703,19 @@
     {/if}
 
     {#if isOwn}
-      <section class="section">
-        <div class="section-header">
-          <label class="section-title" for="detail-note">{app.tr('detail.note')}</label>
+      <section class="dr-sec">
+        <h3>
+          <label for="detail-note">{app.tr('detail.note')}</label>
           {#if noteSavedVisible}
             <span class="saved-badge">
               <Icon name="check" size={12} />
               {app.tr('detail.noteSaved')}
             </span>
           {/if}
-        </div>
+        </h3>
         <textarea
           id="detail-note"
-          class="textarea note-input"
+          class="note"
           rows="3"
           placeholder={app.tr('detail.notePlaceholder')}
           value={noteDraft}
@@ -568,35 +724,90 @@
         ></textarea>
       </section>
 
-      <section class="section">
-        <h3 class="section-title">{app.tr('detail.folders')}</h3>
-        <div class="folder-checks">
-          {#each groupedFolders as group, idx (idx)}
-            {#if group.label}
-              <div class="folder-group-label">{group.label}</div>
-            {/if}
-            {#each group.folders as folder (folder.id)}
-              <label class="check-row folder-check">
-                <input
-                  type="checkbox"
-                  checked={memberSet.has(folder.id)}
-                  disabled={folder.id === UNSORTED_FOLDER_ID}
-                  onchange={(ev) =>
-                    void toggleFolder(
-                      folder.id,
-                      (ev.currentTarget as HTMLInputElement).checked,
-                    )}
-                />
-                <span class="folder-check-name">{app.folderDisplayName(folder)}</span>
-              </label>
-            {/each}
+      <section class="dr-sec">
+        <h3>
+          <span>{app.tr('detail.folders')}</span>
+          <button
+            type="button"
+            class="btn-link"
+            aria-expanded={folderPickerOpen}
+            onclick={() => void toggleFolderPicker()}
+          >
+            {folderPickerOpen
+              ? app.tr('detail.folderPickerDone')
+              : `+ ${app.tr('detail.addToFolder')}`}
+          </button>
+        </h3>
+
+        <div class="chip-set">
+          {#each itemFolders as entry (entry.folder.id)}
+            <span class="folder-chip">
+              <span class="folder-chip-label">
+                {#if entry.categoryName}
+                  <span class="path">{entry.categoryName} › </span>
+                {/if}
+                {app.folderDisplayName(entry.folder)}
+              </span>
+              <button
+                type="button"
+                aria-label={app.tr('detail.removeFromFolder', {
+                  folder: app.folderDisplayName(entry.folder),
+                })}
+                onclick={() => void toggleFolder(entry.folder.id, false)}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </span>
+          {:else}
+            <span class="dr-empty">{app.tr('detail.noFolders')}</span>
           {/each}
         </div>
+
+        {#if folderPickerOpen}
+          <div class="fpicker">
+            <label class="visually-hidden" for="detail-folder-search">
+              {app.tr('detail.folderSearch')}
+            </label>
+            <input
+              id="detail-folder-search"
+              bind:this={folderSearchInput}
+              class="fpicker-field"
+              type="search"
+              placeholder={app.tr('detail.folderSearch')}
+              bind:value={folderSearch}
+            />
+            <div class="fpicker-list">
+              {#each pickerGroupedFolders as group, idx (idx)}
+                {#if group.label}
+                  <div class="fpicker-cat">{group.label}</div>
+                {/if}
+                {#each group.folders as folder (folder.id)}
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={memberSet.has(folder.id)}
+                      onchange={(ev) =>
+                        void toggleFolder(
+                          folder.id,
+                          (ev.currentTarget as HTMLInputElement).checked,
+                        )}
+                    />
+                    <span class="fpicker-name">
+                      {app.folderDisplayName(folder)}
+                    </span>
+                  </label>
+                {/each}
+              {:else}
+                <div class="fpicker-empty">{app.tr('picker.empty')}</div>
+              {/each}
+            </div>
+          </div>
+        {/if}
       </section>
     {:else}
       {#if item.rating !== undefined}
-        <section class="section">
-          <h3 class="section-title">{app.tr('rating.publisher')}</h3>
+        <section class="dr-sec">
+          <h3>{app.tr('rating.publisher')}</h3>
           <div
             class="rating-readonly"
             role="img"
@@ -613,134 +824,162 @@
       {/if}
 
       {#if item.note}
-        <section class="section">
-          <h3 class="section-title">{app.tr('detail.publisherNote')}</h3>
+        <section class="dr-sec">
+          <h3>{app.tr('detail.publisherNote')}</h3>
           <p class="readonly-note">{item.note}</p>
         </section>
       {/if}
     {/if}
+  </div>
 
-    <div class="actions">
-      <a class="btn btn-sm btn-primary btn-block" {href} target="_blank" rel="noopener noreferrer">
-        <Icon name="external" />
-        {app.tr('detail.openPixiv')}
-      </a>
-
-      {#if isOwn}
-        <div class="actions-row">
-          <button
-            type="button"
-            class="btn btn-sm"
-            disabled={refreshing}
-            onclick={() => void refresh()}
-          >
-            {#if refreshing}
-              <span class="spinner" aria-hidden="true"></span>
-              {app.tr('detail.refreshing')}
-            {:else}
-              <Icon name="refresh" />
-              {app.tr('detail.refresh')}
-            {/if}
-          </button>
-
-          <button
-            type="button"
-            class="btn btn-sm btn-danger-soft"
-            onclick={() => void deleteItem()}
-          >
-            <Icon name="trash" />
-            {app.tr('detail.delete')}
-          </button>
-        </div>
-      {:else}
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="add-folder-wrap" onclick={(ev) => ev.stopPropagation()}>
-          <button
-            type="button"
-            class="btn btn-sm btn-block"
-            aria-expanded={addFolderMenuOpen}
-            onclick={() => (addFolderMenuOpen = !addFolderMenuOpen)}
-          >
-            <Icon name="folderPlus" />
-            {app.tr('selection.addToFolder')}
-            <Icon name="chevronDown" size={14} />
-          </button>
-          {#if addFolderMenuOpen}
-            <div class="menu detail-folder-menu">
-              {#each groupedFolders as group, idx (idx)}
-                {#if group.label}
-                  <div class="menu-heading">{group.label}</div>
-                {/if}
-                {#each group.folders as folder (folder.id)}
-                  <button
-                    type="button"
-                    class="menu-item"
-                    onclick={() => void addToFolder(folder)}
-                  >
-                    <span class="menu-label">{app.folderDisplayName(folder)}</span>
-                  </button>
-                {/each}
-              {/each}
-            </div>
-          {/if}
-        </div>
-
-        {#if isArchiveDetail && archiveRecord}
-          <button
-            type="button"
-            class="btn btn-sm btn-block btn-danger-soft"
-            onclick={() => void deleteFromArchive()}
-          >
-            <Icon name="trash" />
-            {app.tr('archive.deleteFromArchive')}
-          </button>
+  <div class="dr-foot">
+    {#if isOwn}
+      <button
+        type="button"
+        class="btn btn-sm dr-btn-outline"
+        disabled={refreshing}
+        onclick={() => void refresh()}
+      >
+        {#if refreshing}
+          <span class="spinner" aria-hidden="true"></span>
+          {app.tr('detail.refreshing')}
+        {:else}
+          <Icon name="refresh" />
+          {app.tr('detail.refresh')}
         {/if}
+      </button>
+
+      <button
+        type="button"
+        class="btn btn-sm dr-btn-danger"
+        onclick={() => void deleteItem()}
+      >
+        <Icon name="trash" />
+        {app.tr('detail.delete')}
+      </button>
+    {:else}
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="add-folder-wrap" onclick={(ev) => ev.stopPropagation()}>
+        <button
+          type="button"
+          class="btn btn-sm dr-btn-outline"
+          aria-expanded={addFolderMenuOpen}
+          onclick={() => (addFolderMenuOpen = !addFolderMenuOpen)}
+        >
+          <Icon name="folderPlus" />
+          {app.tr('selection.addToFolder')}
+          <Icon name="chevronDown" size={14} />
+        </button>
+        {#if addFolderMenuOpen}
+          <div class="menu detail-folder-menu">
+            {#each groupedFolders as group, idx (idx)}
+              {#if group.label}
+                <div class="menu-heading">{group.label}</div>
+              {/if}
+              {#each group.folders as folder (folder.id)}
+                <button
+                  type="button"
+                  class="menu-item"
+                  onclick={() => void addToFolder(folder)}
+                >
+                  <span class="menu-label">{app.folderDisplayName(folder)}</span>
+                </button>
+              {/each}
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      {#if isArchiveDetail && archiveRecord}
+        <button
+          type="button"
+          class="btn btn-sm dr-btn-danger"
+          onclick={() => void deleteFromArchive()}
+        >
+          <Icon name="trash" />
+          {app.tr('archive.deleteFromArchive')}
+        </button>
       {/if}
-    </div>
+    {/if}
   </div>
 </aside>
 
 <style>
-  .detail {
-    width: 360px;
-    flex-shrink: 0;
+  .drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 25;
+    width: 400px;
+    max-width: 100%;
+    background: var(--bg-raised);
+    border-left: 1px solid var(--border);
+    box-shadow: var(--shadow-modal);
     display: flex;
     flex-direction: column;
-    height: 100%;
     overflow: hidden;
-    background: var(--bg-canvas);
-    border-left: 1px solid var(--border);
   }
 
-  .detail-header {
+  .drawer.pinned {
+    position: relative;
+    box-shadow: none;
+    flex: none;
+    z-index: 1;
+  }
+
+  .dr-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    min-height: 56px;
-    padding: 0 12px 0 24px;
+    gap: 2px;
+    padding: 10px 10px 10px 14px;
+    border-bottom: 1px solid var(--border);
     flex-shrink: 0;
   }
 
-  .kind-label {
-    font-weight: 700;
+  .dr-head-btn {
+    border-radius: var(--radius-md);
   }
 
-  .detail-body {
+  .dr-head-btn[aria-pressed='true'] {
+    background: var(--color-brand-tint);
+    color: var(--color-brand);
+  }
+
+  .dr-head-btn[aria-pressed='true']:hover:not(:disabled) {
+    background: var(--color-brand-tint-strong);
+  }
+
+  .dr-pos {
+    font-size: 12px;
+    color: var(--text-3);
+    margin: 0 8px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .dr-spacer {
+    flex: 1;
+  }
+
+  .dr-body {
     flex: 1;
     overflow-y: auto;
-    padding: 0 24px 24px;
+    padding: 18px;
     display: flex;
     flex-direction: column;
     gap: 20px;
   }
 
-  .preview-box {
+  .dr-preview {
+    position: relative;
     width: 100%;
-    max-height: 320px;
-    overflow: hidden;
+    max-height: 380px;
     border-radius: var(--radius-md);
+    overflow: hidden;
     background: var(--bg-surface);
+    margin: 0 auto;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -749,15 +988,30 @@
 
   .preview-img {
     display: block;
-    width: 100%;
-    max-height: 320px;
+    max-width: 100%;
+    max-height: 380px;
+    width: auto;
+    height: auto;
     object-fit: contain;
     transition: filter var(--dur-fast) var(--ease-standard);
   }
 
   .preview-img.blurred {
     filter: blur(22px);
-    transform: scale(1.06);
+    transform: scale(1.08);
+  }
+
+  .blur-label {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
   }
 
   .preview-placeholder {
@@ -769,8 +1023,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
-    padding-top: 8px;
+    gap: 10px;
+    padding-top: 4px;
     text-align: center;
   }
 
@@ -782,45 +1036,122 @@
     background: var(--bg-surface);
   }
 
-  .heading {
+  .dr-heading {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
+  }
+
+  .dr-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.35;
+    text-wrap: balance;
+    word-break: break-word;
   }
 
   .title-link {
-    font-size: 18px;
-    font-weight: 700;
-    line-height: 26px;
     color: var(--text-1);
     text-decoration: none;
-    word-break: break-word;
   }
 
   .title-link:hover {
     text-decoration: underline;
   }
 
-  .author-row {
+  .dr-meta-strip {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
+    flex-wrap: wrap;
   }
 
-  .author-link {
-    min-width: 0;
-    font-size: 14px;
+  .dr-author {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    padding: 0;
     color: var(--text-2);
     text-decoration: none;
+    font-size: 14px;
+  }
+
+  .dr-author:hover {
+    color: var(--color-brand);
+  }
+
+  .dr-author-name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .author-link:hover {
-    color: var(--text-1);
-    text-decoration: underline;
+  .dr-author .av {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: var(--bg-surface);
+  }
+
+  .dr-author .av-fallback {
+    display: inline-grid;
+    place-items: center;
+    background: var(--fill-hover);
+    color: var(--text-3);
+  }
+
+  .dr-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: var(--radius-sm);
+    background: var(--fill);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 22px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dr-badge-del {
+    background: var(--fill-hover);
+    color: var(--text-3);
+  }
+
+  .stars {
+    display: flex;
+    gap: 2px;
+  }
+
+  .stars button {
+    width: 32px;
+    height: 32px;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    color: var(--text-4);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition:
+      color var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .stars button.on {
+    color: var(--color-warning);
+  }
+
+  .stars button:hover {
+    background: var(--fill-hover);
   }
 
   .comment {
@@ -831,61 +1162,40 @@
     word-break: break-word;
   }
 
-  .flags-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .ai-badge {
-    border-radius: var(--radius-sm);
-    background: var(--fill-hover);
-    color: var(--text-2);
-  }
-
-  .meta-list {
+  .meta {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 16px;
     margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 12px;
-    line-height: 20px;
-  }
-
-  .meta-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .meta-row dt {
-    color: var(--text-3);
-  }
-
-  .meta-row dd {
-    margin: 0;
-    color: var(--text-2);
-    text-align: right;
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
   }
 
-  .section {
+  .meta dt {
+    color: var(--text-3);
+  }
+
+  .meta dd {
+    margin: 0;
+    color: var(--text-2);
+    text-align: right;
+  }
+
+  .dr-sec {
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
 
-  .section-header {
+  .dr-sec h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-3);
     display: flex;
     align-items: center;
     justify-content: space-between;
-  }
-
-  .section-title {
-    font-size: 14px;
-    font-weight: 700;
-    line-height: 22px;
-    color: var(--text-1);
+    gap: 8px;
   }
 
   .saved-badge {
@@ -897,62 +1207,203 @@
     font-weight: 700;
   }
 
-  .tags {
+  .chip-set {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
   }
 
-  .note-input {
+  .dr-tag {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: var(--radius-full);
+    border: 0;
+    background: var(--fill);
+    color: var(--text-2);
+    font-size: 13px;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+  }
+
+  .dr-tag:hover {
+    background: var(--color-brand-tint);
+    color: var(--color-brand);
+  }
+
+  .note {
+    width: 100%;
+    min-height: 72px;
+    resize: vertical;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-canvas);
+    color: var(--text-1);
     font-size: 13px;
     line-height: 20px;
+    outline: none;
+    transition:
+      border-color var(--dur-fast) var(--ease-standard),
+      box-shadow var(--dur-fast) var(--ease-standard);
   }
 
-  .folder-checks {
-    display: flex;
-    flex-direction: column;
-    max-height: 240px;
-    overflow-y: auto;
-    padding: 4px 0;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border);
-  }
-
-  .folder-group-label {
-    padding: 8px 12px 2px;
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 20px;
+  .note::placeholder {
     color: var(--text-3);
   }
 
-  .folder-check {
-    min-height: 36px;
-    padding: 0 12px;
-    font-size: 14px;
+  .note:focus {
+    border-color: var(--color-brand);
+    box-shadow: var(--focus-ring);
   }
 
-  .folder-check:hover {
+  .folder-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    max-width: 100%;
+    padding: 2px 4px 2px 10px;
+    border-radius: var(--radius-md);
     background: var(--fill);
+    color: var(--text-1);
+    font-size: 13px;
   }
 
-  .folder-check-name {
+  .folder-chip-label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .actions {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  .folder-chip .path {
+    color: var(--text-3);
   }
 
-  .actions-row {
+  .folder-chip button {
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-3);
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    place-items: center;
+    padding: 0;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+
+  .folder-chip button:hover {
+    background: var(--fill-hover);
+    color: var(--text-1);
+  }
+
+  .dr-empty {
+    color: var(--text-3);
+    font-size: 13px;
+  }
+
+  .fpicker {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--bg-canvas);
+  }
+
+  .fpicker-field {
+    width: 100%;
+    height: 34px;
+    padding: 0 12px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--bg-canvas);
+    color: var(--text-1);
+    font-size: 13px;
+    outline: none;
+  }
+
+  .fpicker-field::placeholder {
+    color: var(--text-3);
+  }
+
+  .fpicker-field:focus {
+    border-bottom-color: var(--color-brand);
+    box-shadow: none;
+  }
+
+  .fpicker-list {
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 4px;
+  }
+
+  .fpicker-cat {
+    font-size: 12px;
+    color: var(--text-3);
+    padding: 8px 8px 2px;
+  }
+
+  .fpicker label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 34px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: 13px;
+  }
+
+  .fpicker label:hover {
+    background: var(--fill-hover);
+  }
+
+  .fpicker-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fpicker-empty {
+    padding: 12px 8px;
+    font-size: 13px;
+    color: var(--text-3);
+    text-align: center;
+  }
+
+  .dr-foot {
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
     gap: 8px;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .dr-btn-outline {
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    color: var(--text-1);
+  }
+
+  .dr-btn-outline:hover:not(:disabled) {
+    background: var(--fill-hover);
+  }
+
+  .dr-btn-danger {
+    background: transparent;
+    border: 1px solid color-mix(in srgb, var(--color-danger) 40%, transparent);
+    color: var(--color-danger);
+  }
+
+  .dr-btn-danger:hover:not(:disabled) {
+    background: var(--color-danger-tint);
   }
 
   .sub-origin {
@@ -969,45 +1420,13 @@
 
   .readonly-note {
     padding: 8px 12px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     background: var(--bg-surface);
     color: var(--text-2);
     font-size: 13px;
     line-height: 20px;
     white-space: pre-wrap;
     word-break: break-word;
-  }
-
-  .rating-row {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    margin-top: 2px;
-  }
-
-  .rating-star {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: none;
-    border-radius: var(--radius-full);
-    background: transparent;
-    color: var(--text-3);
-    cursor: pointer;
-    transition:
-      color var(--dur-fast) var(--ease-standard),
-      background-color var(--dur-fast) var(--ease-standard);
-  }
-
-  .rating-star:hover {
-    background: var(--fill-hover);
-  }
-
-  .rating-star.filled {
-    color: var(--color-brand);
   }
 
   .rating-readonly {
@@ -1018,11 +1437,11 @@
 
   .rating-star-static {
     display: inline-flex;
-    color: var(--text-3);
+    color: var(--text-4);
   }
 
   .rating-star-static.filled {
-    color: var(--color-brand);
+    color: var(--color-warning);
   }
 
   .add-folder-wrap {
@@ -1031,8 +1450,26 @@
 
   .detail-folder-menu {
     left: 0;
-    right: 0;
+    min-width: 220px;
     bottom: 100%;
     margin-bottom: 4px;
+  }
+
+  @media (max-width: 1100px) {
+    .pin-btn {
+      display: none;
+    }
+
+    .drawer.pinned {
+      position: absolute;
+      box-shadow: var(--shadow-modal);
+      z-index: 25;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .drawer {
+      width: 100%;
+    }
   }
 </style>

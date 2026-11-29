@@ -165,6 +165,16 @@ const CLOUD_ERROR_CODES = new Set([
 const initialLang = resolveLanguage('auto');
 setLanguage(initialLang);
 
+export const SETTINGS_CATEGORIES = [
+  'general',
+  'hotkeys',
+  'pixiv',
+  'archive',
+  'storage',
+  'cloud',
+] as const;
+export type SettingsCategory = (typeof SETTINGS_CATEGORIES)[number];
+
 export class LibraryState {
   items = $state.raw<Item[]>([]);
   folderItems = $state.raw<FolderItem[]>([]);
@@ -193,6 +203,8 @@ export class LibraryState {
   archiveFilters = $state<ArchiveFilters>({ ...DEFAULT_ARCHIVE_FILTERS });
   sort = $state<Sort>('addedDesc');
   settingsOpen = $state<boolean>(false);
+  /** Category shown on the settings page. */
+  settingsCategory = $state<SettingsCategory>('general');
 
   /** Author view (SPEC 7.3): profile of the shown author, null while loading. */
   authorProfile = $state.raw<AuthorProfile | null>(null);
