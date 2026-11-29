@@ -84,7 +84,13 @@ export type ArchiveScanResult =
       counts: ArchiveScanCounts;
       changedOwnKeys: string[];
     }
-  | { ok: false; error: string; message?: string };
+  | {
+      ok: false;
+      error: string;
+      message?: string;
+      /** Own items whose `goneAt` was already written before the failure. */
+      changedOwnKeys?: string[];
+    };
 
 export function parseArchiveLastScan(raw: unknown): ArchiveLastScan | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -254,6 +260,7 @@ export async function scanBookmarks(
           ok: false,
           error: 'fetchFailed',
           message: err instanceof Error ? err.message : String(err),
+          changedOwnKeys: [...changedOwnKeys],
         };
       }
 

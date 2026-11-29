@@ -323,6 +323,7 @@ describe('scanBookmarks', () => {
       ok: false,
       error: 'fetchFailed',
       message: 'HTTP 403',
+      changedOwnKeys: [],
     });
     expect((await db.pixivBookmarks.get('2'))?.removedAt).toBeUndefined();
 

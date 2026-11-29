@@ -80,7 +80,7 @@ const BOOKMARK_PAGE_PATH_RE =
 
 /**
  * Reads the signed-in Pixiv user's id from `document.head` (`user_id:'...'`),
- * falling back to a `/users/{id}/bookmarks` link in the header or document.
+ * falling back to a `/users/{id}/bookmarks` link in the header.
  */
 export function detectOwnPixivUserId(doc: Document): string | null {
   const headHtml = doc.head?.innerHTML ?? '';
@@ -93,15 +93,6 @@ export function detectOwnPixivUserId(doc: Document): string | null {
     'header a[href*="/bookmarks"]',
   );
   for (const link of headerLinks) {
-    const href = link.getAttribute('href') ?? '';
-    const match = BOOKMARKS_HREF_RE.exec(href);
-    if (match?.[1]) return match[1];
-  }
-
-  const anyLinks = doc.querySelectorAll<HTMLAnchorElement>(
-    'a[href*="/users/"][href*="/bookmarks"]',
-  );
-  for (const link of anyLinks) {
     const href = link.getAttribute('href') ?? '';
     const match = BOOKMARKS_HREF_RE.exec(href);
     if (match?.[1]) return match[1];

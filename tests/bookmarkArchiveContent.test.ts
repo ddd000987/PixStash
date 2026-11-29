@@ -61,6 +61,13 @@ describe('detectOwnPixivUserId', () => {
     expect(detectOwnPixivUserId(doc)).toBe('98765');
   });
 
+  it('ignores /users/{id}/bookmarks links outside header', () => {
+    const doc = document.implementation.createHTMLDocument();
+    doc.body.innerHTML =
+      '<main><a href="/users/55555/bookmarks/artworks">Other User Bookmarks</a></main>';
+    expect(detectOwnPixivUserId(doc)).toBeNull();
+  });
+
   it('returns null when neither is present', () => {
     const doc = document.implementation.createHTMLDocument();
     expect(detectOwnPixivUserId(doc)).toBeNull();

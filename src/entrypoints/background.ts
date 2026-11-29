@@ -928,23 +928,25 @@ export default defineBackground(() => {
           if (archiveScanController !== null) {
             return { ok: false, error: 'busy' };
           }
-          const stored = await browser.storage.local.get(
-            PIXIV_USER_ID_STORAGE_KEY,
-          );
-          const rawUserId = stored[PIXIV_USER_ID_STORAGE_KEY];
-          const userId =
-            typeof rawUserId === 'string' && /^\d+$/.test(rawUserId)
-              ? rawUserId
-              : null;
-          if (!userId) {
-            return { ok: false, error: 'noUserId' };
-          }
-
-          await settingsReady;
-          const mode: ArchiveScanMode = msg.mode === 'quick' ? 'quick' : 'full';
+          // Claimed before the first await so a second request is refused.
           const controller = new AbortController();
           archiveScanController = controller;
           try {
+            const stored = await browser.storage.local.get(
+              PIXIV_USER_ID_STORAGE_KEY,
+            );
+            const rawUserId = stored[PIXIV_USER_ID_STORAGE_KEY];
+            const userId =
+              typeof rawUserId === 'string' && /^\d+$/.test(rawUserId)
+                ? rawUserId
+                : null;
+            if (!userId) {
+              return { ok: false, error: 'noUserId' };
+            }
+
+            await settingsReady;
+            const mode: ArchiveScanMode =
+              msg.mode === 'quick' ? 'quick' : 'full';
             const result = await scanBookmarks(userId, {
               db,
               getJson,
@@ -975,9 +977,11 @@ export default defineBackground(() => {
               await browser.storage.local.set({
                 [BOOKMARK_ARCHIVE_LAST_SCAN_KEY]: lastScan,
               });
-              if (result.changedOwnKeys.length > 0) {
-                void broadcastDbChanged(result.changedOwnKeys);
-              }
+            }
+            // Also after a failed scan: pages written before it stay written.
+            const changedOwnKeys = result.changedOwnKeys ?? [];
+            if (changedOwnKeys.length > 0) {
+              void broadcastDbChanged(changedOwnKeys);
             }
 
             const doneMsg: ArchiveScanDoneMessage = {
@@ -989,7 +993,9 @@ export default defineBackground(() => {
             });
             return result;
           } finally {
-            archiveScanController = null;
+            if (archiveScanController === controller) {
+              archiveScanController = null;
+            }
           }
         }
         case 'archiveCancel': {
