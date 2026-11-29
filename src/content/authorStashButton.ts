@@ -11,12 +11,15 @@ import type { RadialGestureSession } from './actions';
 import { attachPressGesture } from './pressGesture';
 
 /**
- * Pixiv's follow buttons. The label stays "follow" while following too; the
- * one in a user page's header also has a `gtm-profile-follow-button-*` class.
+ * Pixiv's follow buttons. The label stays "follow" while following too. The
+ * one in a user page's header has a `gtm-profile-follow-button-*` class only
+ * while not following, so it is also recognized by its user id attribute.
  */
 export const FOLLOW_BUTTON_SELECTOR = 'button[data-click-label="follow"]';
 export const PROFILE_FOLLOW_BUTTON_SELECTOR =
   'button[class*="gtm-profile-follow-button"]';
+/** The followed user's id, set on follow buttons when signed in. */
+const FOLLOW_USER_ID_ATTR = 'data-gtm-user-id';
 
 /** How many ancestors of a follow button are searched for its user link. */
 const USER_LINK_DEPTH = 3;
@@ -86,14 +89,34 @@ const ICON_SVG = `
 </svg>
 `;
 
+/** The user id Pixiv put on a follow button, if any. */
+function taggedUserId(button: Element): string | null {
+  const id = button.getAttribute(FOLLOW_USER_ID_ATTR);
+  return id && /^\d+$/.test(id) ? id : null;
+}
+
 /**
- * The user a follow button belongs to: the user page for the header's button,
- * else the only user linked from the button's row (or a few ancestors up).
+ * Whether a follow button is the one in a user page's header: it has the
+ * header's class (not following), or it follows the page's user.
+ */
+function isProfileFollowButton(button: Element, pageUserId: string): boolean {
+  return (
+    button.matches(PROFILE_FOLLOW_BUTTON_SELECTOR) ||
+    taggedUserId(button) === pageUserId
+  );
+}
+
+/**
+ * The user a follow button belongs to: the id Pixiv put on it, the user page
+ * for the header's button, else the only user linked from the button's row
+ * (or a few ancestors up).
  */
 export function followButtonUserId(
   button: Element,
   pathname: string,
 ): string | null {
+  const tagged = taggedUserId(button);
+  if (tagged) return tagged;
   if (button.matches(PROFILE_FOLLOW_BUTTON_SELECTOR)) {
     const pageUserId = parseUserIdFromPath(pathname);
     if (pageUserId) return pageUserId;
@@ -196,7 +219,8 @@ export function createAuthorStashButton(
         }
       },
       () => {
-        // Keep the last known state; the next change retries.
+        // Keep the last known state; the next scan or change retries.
+        if (requests.get(userId) === seq) requests.delete(userId);
       },
     );
   };
@@ -263,16 +287,24 @@ export function createAuthorStashButton(
     scanQueued = false;
     if (!enabled) return;
     const pathname = getPathname();
-    const onUserPage = parseUserIdFromPath(pathname) !== null;
+    const pageUserId = parseUserIdFromPath(pathname);
+    const onUserPage = pageUserId !== null;
     const onArtworkPage = parseArtworkIdFromPath(pathname) !== null;
     const seen = new Set<HTMLButtonElement>();
 
     if (onUserPage || onArtworkPage) {
-      const selector = onUserPage
-        ? PROFILE_FOLLOW_BUTTON_SELECTOR
-        : FOLLOW_BUTTON_SELECTOR;
       const found: [HTMLButtonElement, string][] = [];
-      for (const follow of doc.querySelectorAll<HTMLButtonElement>(selector)) {
+      const buttons = doc.querySelectorAll<HTMLButtonElement>(
+        `${FOLLOW_BUTTON_SELECTOR}, ${PROFILE_FOLLOW_BUTTON_SELECTOR}`,
+      );
+      for (const follow of buttons) {
+        if (pageUserId !== null) {
+          // Only the header's button; recommended users are left alone.
+          if (isProfileFollowButton(follow, pageUserId)) {
+            found.push([follow, pageUserId]);
+          }
+          continue;
+        }
         const userId = followButtonUserId(follow, pathname);
         if (userId) found.push([follow, userId]);
       }

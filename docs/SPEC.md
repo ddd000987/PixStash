@@ -231,8 +231,8 @@ Small floating panel near the target:
 ### 6.9 Author stash button
 
 - A "Stash author" button sits right after Pixiv's follow button, in the same row:
-  - On user pages (`/users/{id}` and its tabs), after the header's follow button (`button[class*="gtm-profile-follow-button"]`); the author is the page's user.
-  - On artwork pages, after the follow button in the author's row (`button[data-click-label="follow"]`; the label stays `follow` while following). The author is the only user linked from the button's row or up to 3 ancestors. Only the author of the first such row in `<main>` gets the button, so follow buttons of other users (recommendations) are left alone; other follow buttons for the same author get one too.
+  - On user pages (`/users/{id}` and its tabs), after the header's follow button; the author is the page's user. The header's button has a `gtm-profile-follow-button-*` class only while not following, so a follow button whose `data-gtm-user-id` is the page's user counts too. Follow buttons of other users (recommendations) are left alone.
+  - On artwork pages, after the follow button in the author's row (`button[data-click-label="follow"]`; the label stays `follow` while following). The author is the button's `data-gtm-user-id` (set when signed in), else the only user linked from the button's row or up to 3 ancestors. Only the author of the first such row in `<main>` gets the button, so follow buttons of other users (recommendations) are left alone; other follow buttons for the same author get one too.
   - It is not shown where there is no follow button (your own profile and works).
 - Click on the outlined button stashes the author into Unsorted, like `Shift+A` with no folder choice; the button then fills and reads "Author stashed". Click on the filled button removes the author, with Undo. Shift+click opens the folder picker for the author; press and hold (or press and drag) opens the radial menu (6.10) for the author.
 - The state is read with `getItemState` and refreshed on `dbChanged` for that author's key. A `MutationObserver` puts the button back when Pixiv re-renders the header or navigates to another user.

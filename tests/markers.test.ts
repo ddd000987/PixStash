@@ -104,4 +104,43 @@ describe('createStashStateStore', () => {
     await vi.advanceTimersByTimeAsync(50);
     expect(chunkSizes).toEqual([500, 120]);
   });
+
+  it('re-fetches ids invalidated while a request is in flight', async () => {
+    let resolveFirst!: (states: Record<string, WorkStashState>) => void;
+    const fetchStates = vi
+      .fn<
+        (ids: string[]) => Promise<Record<string, WorkStashState>>
+      >()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        '100': { work: true, pages: [], pageCount: 1 },
+      });
+
+    const store = createStashStateStore(fetchStates);
+    const onChange = vi.fn(() => {
+      if (store.get('100') === undefined) {
+        store.request(['100']);
+      }
+    });
+    store.subscribe(onChange);
+
+    store.request(['100']);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(fetchStates).toHaveBeenCalledTimes(1);
+
+    // Invalidate while the first fetch is still in flight.
+    store.invalidate(['100']);
+
+    // Stale response resolves and is discarded; a fresh fetch must follow.
+    resolveFirst({ '100': { work: false, pages: [], pageCount: 1 } });
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(fetchStates).toHaveBeenCalledTimes(2);
+    expect(store.get('100')).toEqual({ work: true, pages: [], pageCount: 1 });
+  });
 });

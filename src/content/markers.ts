@@ -75,14 +75,19 @@ export function createStashStateStore(
       void fetchStates(chunk)
         .then((states) => {
           let changed = false;
+          const discarded: string[] = [];
           for (const id of chunk) {
             inFlight.delete(id);
             if (generation !== startGen || invalidatedDuringFlight.has(id)) {
               invalidatedDuringFlight.delete(id);
+              discarded.push(id);
               continue;
             }
             cache.set(id, states[id] ?? null);
             changed = true;
+          }
+          if (discarded.length > 0) {
+            request(discarded);
           }
           if (changed) {
             notify();

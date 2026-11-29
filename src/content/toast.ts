@@ -211,6 +211,10 @@ export function showToast(
 
   const startTimer = () => {
     if (dismissed) return;
+    if (hideTimer !== null) {
+      window.clearTimeout(hideTimer);
+      hideTimer = null;
+    }
     timerStartedAt = Date.now();
     hideTimer = window.setTimeout(() => {
       hideTimer = null;

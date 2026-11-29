@@ -16,6 +16,18 @@ const USER_HEADER = `
     <div id="share"></div>
   </div>`;
 
+// While following, the header's button loses its gtm class.
+const FOLLOWED_USER_HEADER = `
+  <div id="row">
+    <button id="follow" data-click-label="follow" data-gtm-user-id="11"
+      class="charcoal-button">Following</button>
+    <div id="share"></div>
+  </div>
+  <ul id="recommended">
+    <li><a href="/users/8">A</a>
+      <button id="f8" data-click-label="follow" data-gtm-user-id="8">Follow</button></li>
+  </ul>`;
+
 const ARTWORK_AUTHOR = `
   <main>
     <div id="author">
@@ -72,6 +84,13 @@ describe('followButtonUserId', () => {
     expect(followButtonUserId(follow, '/artworks/5')).toBe('7');
   });
 
+  it('prefers the user id Pixiv put on the button', () => {
+    document.body.innerHTML = `
+      <div><a href="/users/1">A</a><a href="/users/2">B</a>
+        <button id="b" data-click-label="follow" data-gtm-user-id="3"></button></div>`;
+    expect(followButtonUserId(document.getElementById('b')!, '/artworks/5')).toBe('3');
+  });
+
   it('gives up when several users are linked around the button', () => {
     document.body.innerHTML = `
       <div><div><a href="/users/1">A</a><a href="/users/2">B</a>
@@ -87,6 +106,15 @@ describe('createAuthorStashButton', () => {
     expect(document.getElementById('follow')!.nextElementSibling).toBe(hosts()[0]);
     ctrl.dispose();
     expect(hosts()).toHaveLength(0);
+  });
+
+  it('sits after the header follow button of a followed user', async () => {
+    const { ctrl, asked, hosts } = setup(FOLLOWED_USER_HEADER, '/users/11');
+    await flush();
+    expect(hosts()).toHaveLength(1);
+    expect(document.getElementById('follow')!.nextElementSibling).toBe(hosts()[0]);
+    expect(asked).toEqual(['11']);
+    ctrl.dispose();
   });
 
   it('sits after the author follow button on an artwork page', async () => {

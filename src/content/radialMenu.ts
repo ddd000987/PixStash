@@ -613,6 +613,9 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
       folderIds: [],
     };
 
+  // Outermost ring drawn by the last render, so the caption hugs the menu.
+  let drawnRadius = INNER_OUTER;
+
   const positionCaption = () => {
     const curVw = window.innerWidth;
     const curVh = window.innerHeight;
@@ -623,8 +626,8 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
       VIEWPORT_MARGIN,
       Math.min(center.x - width / 2, curVw - width - VIEWPORT_MARGIN),
     );
-    const belowTop = center.y + RATING_OUTER + 10;
-    const aboveTop = center.y - RATING_OUTER - height - 10;
+    const belowTop = center.y + drawnRadius + 6;
+    const aboveTop = center.y - drawnRadius - height - 6;
     let top: number;
     if (belowTop + height <= curVh - VIEWPORT_MARGIN) {
       top = belowTop;
@@ -696,6 +699,7 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
 
   const render = () => {
     svg.textContent = '';
+    drawnRadius = INNER_OUTER;
     const target = currentTarget();
     const memberSet = new Set(target.folderIds);
     const cx = SVG_HALF;
@@ -758,6 +762,7 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
       if (expanded && expanded.kind === 'category') {
         const cells = buildOuterCells(expanded.folders);
         const angles = outerCellAngles(expanded.angle, cells.length);
+        if (cells.length > 0) drawnRadius = OUTER_OUTER;
 
         cells.forEach((cell, cellIndex) => {
           const cellAngle = angles[cellIndex]!;
@@ -838,6 +843,7 @@ export function openRadialMenu(opts: RadialMenuOptions): RadialMenuController {
             hostCell.kind === 'folder' &&
             hostAngle !== undefined
           ) {
+            drawnRadius = RATING_OUTER;
             const ratingAngles = ratingCellAngles(hostAngle);
             const currentRating = target.rating ?? 0;
 
