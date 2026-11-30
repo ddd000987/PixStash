@@ -84,4 +84,4 @@ PixStash handles Pixiv work and author metadata and thumbnails of items the user
 
 - Icon (128×128, 96×96 artwork with 16px padding): `assets/store/icon-128.png`
 - Small promo tile (440×280): `promo-small.png`
-- Screenshots (1280×800): `assets/store/screenshots/1-library.png` to `4-drive.png`, upload in that order.
+- Screenshots (1280×800): `assets/store/screenshots/1-library.png` to `4-drive.png`, upload in that order. The Traditional Chinese listing uses the same files from `assets/store/screenshots/zh-TW/`.

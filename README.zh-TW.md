@@ -6,7 +6,7 @@
 
 PixStash 是 Chrome 與 Edge 的擴充功能。你在 Pixiv 上找到的作品、單張圖片、動圖與作者，都能收進你自己整理的資料夾。所有資料只存在你的瀏覽器裡，完全不會動到你的 Pixiv 帳號。
 
-![PixStash 收藏庫](assets/screenshots/library.png)
+![PixStash 收藏庫](assets/screenshots/zh-TW/library.png)
 
 Pixiv 收藏是綁在帳號上的一整串清單，而且一次只能收整個作品。PixStash 讓你從 30 張的作品裡只留下喜歡的那一張，一件作品想放幾個資料夾都可以，離線時也能瀏覽整個收藏。
 
@@ -19,7 +19,7 @@ Pixiv 收藏是綁在帳號上的一整串清單，而且一次只能收整個�
 - 按住收藏按鈕會打開圓盤選單：選分類、選資料夾，順手再評 1 到 5 星，一個動作完成。
 - 已收藏的縮圖會有標記，只收藏部分圖片的作品會顯示如 `3/10` 的數量。
 
-![Pixiv 上的放射狀選單](assets/screenshots/radial.png)
+![Pixiv 上的放射狀選單](assets/screenshots/zh-TW/radial.png)
 
 ### 照你的方式分類
 
@@ -29,13 +29,13 @@ Pixiv 收藏是綁在帳號上的一整串清單，而且一次只能收整個�
 
 點瀏覽器工具列的 PixStash 圖示，或 Pixiv 頁面上的收藏庫按鈕，就能開啟收藏庫。作者、作品、單張圖都能評 1 到 5 星；可依評分、類型、標籤、作者、AI 或 R-18 篩選，也能搜尋和排序。滑鼠停在卡片上會顯示大圖預覽、停在作者名上會顯示作者卡片與最新作品，還能把項目拖曳到資料夾、寫備註、播放動圖，或一鍵模糊 R-18 內容。縮圖會快取在本機，所以收藏庫載入快，離線也能使用。
 
-![篩選與詳細資訊面板](assets/screenshots/detail.png)
+![詳細資訊面板與作者卡片](assets/screenshots/zh-TW/detail.png)
 
 ### 備份、同步與分享
 
 整個收藏庫、單一分類或資料夾，都能匯出成 JSON，或含縮圖的 ZIP。用 Google 帳號登入後，可以透過你自己的 Google 雲端硬碟在多台電腦之間同步。也能把分類或資料夾發布成連結，讓其他 PixStash 使用者訂閱。
 
-![Google 雲端硬碟同步](assets/screenshots/drive.png)
+![Google 雲端硬碟同步](assets/screenshots/zh-TW/drive.png)
 
 ### 隱私優先
 
