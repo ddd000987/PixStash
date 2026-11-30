@@ -53,13 +53,29 @@ PixStash 可以單獨使用，也能和 [PixivBatchDownloader](https://github.co
 
 ## 安裝
 
+從 [Chrome 線上應用程式商店](https://chromewebstore.google.com/detail/pixstash/nddnkldjgdfoelimbkeibhiediakbigp)安裝 PixStash，之後會自動更新。
+
+Edge 使用者也能從同一個頁面安裝。
+
+### 從 GitHub 手動安裝
+
 1. 從 [Releases](../../releases/latest) 下載最新的 `pixstash-*-chrome.zip` 並解壓縮。
 2. 開啟 `chrome://extensions`（或 `edge://extensions`），開啟「**開發人員模式**」。
 3. 點選「**載入未封裝項目**」，選擇解壓縮後的資料夾。
 
 這個資料夾請留著不要刪，瀏覽器每次啟動都會從這裡載入 PixStash。
 
-**更新。** 下載並解壓縮新版後，用新檔案覆蓋舊資料夾裡的檔案，再到 `chrome://extensions` 按 PixStash 卡片上的重新載入按鈕。每一版的擴充功能 ID 都相同，所以收藏庫會保留。請不要按 PixStash 的「**移除**」：移除擴充功能會連收藏庫一起刪掉。不放心的話，先匯出一份備份。
+**更新。** 下載並解壓縮新版後，用新檔案覆蓋舊資料夾裡的檔案，再到 `chrome://extensions` 按 PixStash 卡片上的重新載入按鈕。每一個 GitHub 版本的擴充功能 ID 都相同，所以收藏庫會保留。請不要按 PixStash 的「**移除**」：移除擴充功能會連收藏庫一起刪掉。不放心的話，先匯出一份備份。
+
+### 從 GitHub 版改用商店版
+
+商店版的擴充功能 ID 和 GitHub 版不同，安裝後是空的收藏庫，讀不到 GitHub 版的資料。要把收藏庫搬過去：
+
+1. 在 GitHub 版匯出整個收藏庫（「**設定 → 備份與雲端 → 備份檔**」）。有使用 Pixiv 收藏紀錄的話，記得勾選一併匯出。
+2. 安裝商店版，在同一個地方匯入這個檔案。
+3. 確認資料都在之後，再移除 GitHub 版。
+
+有使用 Google 雲端硬碟同步的話，也可以在商店版登入，從雲端硬碟拉回收藏庫。不過 Pixiv 收藏紀錄不會同步，要保留它請用匯出檔。
 
 若想自行建置，請參閱[開發](#開發)。
 
@@ -162,7 +178,7 @@ npm install
 npm run build
 ```
 
-接著依照[安裝](#安裝)的步驟，以「**載入未封裝項目**」載入 `.output/chrome-mv3`。
+接著依照[從 GitHub 手動安裝](#從-github-手動安裝)的步驟，以「**載入未封裝項目**」載入 `.output/chrome-mv3`。
 
 登入、同步與發布需要 Google OAuth 用戶端 ID。請把它寫進 `.env.local` 的 `WXT_GOOGLE_CLIENT_ID`（參閱 `.env.example` 和 [docs/google-cloud-setup.md](docs/google-cloud-setup.md)）。沒有設定時，這些功能會隱藏；從連結匯入與訂閱仍可使用。
 

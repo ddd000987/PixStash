@@ -16,7 +16,8 @@ Sign-in, library sync and publishing (phases 7–8) need one Google Cloud projec
 3. Audience: while testing, add your own Google accounts as test users; publish the app to "In production" before release.
 4. Credentials → Create credentials → **OAuth client ID** → type **Web application**. Authorized redirect URIs:
    - Development builds and the zips published on GitHub (`npm run dev`, `npm run build`, `npm run zip`; the id is fixed by the manifest `key` in `wxt.config.ts`): `https://faklnlahkkffdplfebfficecilaghgke.chromiumapp.org/`
-   - Store releases (`npm run zip:store`, no `key`): add `https://{store-id}.chromiumapp.org/` for the Chrome Web Store id and the Edge Add-ons id (they differ). Not needed while PixStash is only published on GitHub.
+   - Chrome Web Store release (`npm run zip:store`, no `key`; the id is assigned by the store): `https://nddnkldjgdfoelimbkeibhiediakbigp.chromiumapp.org/`
+   - An Edge Add-ons release would get its own id and need its own redirect URI. PixStash is not published there.
 5. Put the client id in `.env.local`:
 
    ```

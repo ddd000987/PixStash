@@ -53,13 +53,29 @@ PixStash works on its own, and it also fits in with [PixivBatchDownloader](https
 
 ## Install
 
+Install PixStash from the [Chrome Web Store](https://chromewebstore.google.com/detail/pixstash/nddnkldjgdfoelimbkeibhiediakbigp). Updates are installed automatically.
+
+Edge users can install it from the same page.
+
+### Manual install from GitHub
+
 1. Download the latest `pixstash-*-chrome.zip` from [Releases](../../releases/latest) and unzip it.
 2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
 3. Click **Load unpacked** and select the unzipped folder.
 
 Keep the folder where it is: the browser loads PixStash from it every time it starts.
 
-**Updating.** Download and unzip the new release, replace the files in the old folder with the new ones, and click the reload button on PixStash's card in `chrome://extensions`. Your library is kept, because every release has the same extension id. Do not click **Remove** on PixStash: removing the extension deletes its library. Export a backup first if you are unsure.
+**Updating.** Download and unzip the new release, replace the files in the old folder with the new ones, and click the reload button on PixStash's card in `chrome://extensions`. Your library is kept, because every GitHub release has the same extension id. Do not click **Remove** on PixStash: removing the extension deletes its library. Export a backup first if you are unsure.
+
+### Switching from the GitHub version to the store version
+
+The store version has a different extension id, so it starts with an empty library and does not see the library of the GitHub version. To move your library over:
+
+1. In the GitHub version, export the whole library (**Settings → Backup & cloud → Backup files**). Turn on the Pixiv bookmark archive option if you use it.
+2. Install the store version and import that file in the same place.
+3. Once everything is there, remove the GitHub version.
+
+If you sync with Google Drive, you can instead sign in to the store version and pull your library from Drive. The Pixiv bookmark archive is not synced, so use an export file if you want to keep it.
 
 To build PixStash yourself instead, see [Development](#development).
 
@@ -162,7 +178,7 @@ npm install
 npm run build
 ```
 
-Then load `.output/chrome-mv3` with **Load unpacked** as described in [Install](#install).
+Then load `.output/chrome-mv3` with **Load unpacked** as described in [Manual install from GitHub](#manual-install-from-github).
 
 Sign-in, sync and publishing need a Google OAuth client id. Put it in `.env.local` as `WXT_GOOGLE_CLIENT_ID` (see `.env.example` and [docs/google-cloud-setup.md](docs/google-cloud-setup.md)). Without it these features are hidden. Import from a link and subscriptions still work.
 
